@@ -5,7 +5,6 @@ import { chats, messages } from "@/db/schema";
 import { eq, and, desc, asc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -79,5 +78,5 @@ export async function deleteChatSession(chatId: string) {
     .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)));
 
   revalidatePath("/chat");
-  redirect("/chat");
+  // Không dùng redirect() ở đây — client-side sẽ xử lý điều hướng
 }

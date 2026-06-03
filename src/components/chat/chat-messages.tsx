@@ -1,17 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import type { UIMessage } from "ai";
 import ChatMessage from "./chat-message";
 import { Sparkles, ArrowRight } from "lucide-react";
 
-interface Message {
-  id?: string;
-  role: "system" | "user" | "assistant" | "tool";
-  content: string;
-}
-
 interface ChatMessagesProps {
-  messages: Message[];
+  messages: UIMessage[];
   isLoading: boolean;
   onSelectSuggestion: (text: string) => void;
 }
@@ -88,7 +83,17 @@ export default function ChatMessages({
         /* Render danh sách tin nhắn */
         <div className="w-full">
           {messages.map((msg, index) => (
-            <ChatMessage key={msg.id || index} message={msg} />
+            <ChatMessage
+              key={msg.id || index}
+              message={{
+                id: msg.id,
+                role: msg.role,
+                content: msg.parts
+                  .filter((part) => part.type === "text")
+                  .map((part) => part.text)
+                  .join(""),
+              }}
+            />
           ))}
 
           {/* Hiển thị hiệu ứng loading khi AI đang trả lời nhưng chưa stream chữ */}

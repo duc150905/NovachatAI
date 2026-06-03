@@ -3,7 +3,9 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 
+// Đăng nhập bằng Email/Password
 export async function login(prevState: any, formData: FormData) {
   const supabase = await createClient();
 
@@ -24,9 +26,12 @@ export async function login(prevState: any, formData: FormData) {
   }
 
   revalidatePath("/", "layout");
-  redirect("/chat");
+  
+  // Không gọi redirect("/chat") ở đây nữa để phía Client có thể hiển thị Modal thành công trước khi chuyển trang
+  return { success: true };
 }
 
+// Đăng ký bằng Email/Password
 export async function signup(prevState: any, formData: FormData) {
   const supabase = await createClient();
 
@@ -42,12 +47,14 @@ export async function signup(prevState: any, formData: FormData) {
     return { error: "Mật khẩu xác nhận không khớp." };
   }
 
+  const origin = (await headers()).get("origin") || "http://localhost:3000";
+
   const { error, data } = await supabase.auth.signUp({
     email,
     password,
     options: {
-      // Chuyển hướng người dùng về trang chat sau khi xác nhận email (nếu bật email confirmation)
-      emailRedirectTo: `${process.env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/callback`,
+      // Chuyển hướng người dùng về trang callback của ứng dụng Next.js để xử lý session
+      emailRedirectTo: `${origin}/auth/callback`,
     },
   });
 
@@ -55,15 +62,44 @@ export async function signup(prevState: any, formData: FormData) {
     return { error: error.message };
   }
 
-  // Nếu Supabase tự động đăng nhập khi đăng ký thành công (không bật email confirmation)
+  revalidatePath("/", "layout");
+
+  // Nếu Supabase cấu hình tự động đăng nhập sau khi đăng ký (không cần xác nhận email)
   if (data.session) {
-    revalidatePath("/", "layout");
-    redirect("/chat");
+    return { success: true };
   }
 
-  return { success: "Đăng ký thành công! Vui lòng kiểm tra email của bạn để xác nhận tài khoản (nếu Supabase của bạn yêu cầu)." };
+  // Nếu cần xác nhận email
+  return { 
+    success: true, 
+    needsVerification: true,
+    message: "Đăng ký thành công! Vui lòng kiểm tra hộp thư email của bạn để xác nhận tài khoản." 
+  };
 }
 
+// Đăng nhập bằng mạng xã hội (Google, GitHub, Apple)
+export async function signInWithOAuthAction(provider: "google" | "github" | "apple", origin: string) {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: {
+      // Điểm trả về sau khi đăng nhập thành công ở cổng OAuth
+      redirectTo: `${origin}/auth/callback`,
+    },
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  if (data.url) {
+    // Chuyển hướng trình duyệt đến trang đăng nhập của Provider (Google, GitHub, Apple)
+    redirect(data.url);
+  }
+}
+
+// Đăng xuất
 export async function logout() {
   const supabase = await createClient();
   await supabase.auth.signOut();

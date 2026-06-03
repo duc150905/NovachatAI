@@ -15,7 +15,7 @@ export default function Home() {
             <Sparkles className="h-5 w-5 text-white" />
           </div>
           <span className="font-extrabold text-lg tracking-wide bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
-            NOVACHAT AI
+            NovaChat AI
           </span>
         </div>
         <div className="flex items-center gap-4">
@@ -40,16 +40,16 @@ export default function Home() {
           <Sparkles className="h-3.5 w-3.5" />
           Trải nghiệm Trí Tuệ Nhân Tạo chuẩn chỉnh nhất
         </div>
-        
+
         <h1 className="text-4xl md:text-6xl font-black tracking-tight leading-tight max-w-3xl">
           Trò chuyện thông minh cùng{" "}
           <span className="bg-gradient-to-r from-purple-400 via-purple-300 to-blue-400 bg-clip-text text-transparent">
             NovaChat AI
           </span>
         </h1>
-        
+
         <p className="text-slate-400 text-base md:text-lg max-w-xl leading-relaxed">
-          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 1.5 Flash cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
+          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 2.5 Flash cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 pt-4">

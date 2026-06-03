@@ -1,97 +1,346 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { login } from "../actions";
-import { Sparkles, ArrowRight, Loader2 } from "lucide-react";
+import { login, signup, signInWithOAuthAction } from "../actions";
+import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft } from "lucide-react";
 
 export default function LoginPage() {
-  const [state, formAction, isPending] = useActionState(login, null);
+  const [step, setStep] = useState<"email" | "password">("email");
+  const [email, setEmail] = useState("");
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isPendingAction, startTransition] = useTransition();
+
+  // Xử lý khi nhấn nút Tiếp tục ở bước nhập Email
+  const handleEmailSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      setError("Email không đúng định dạng.");
+      return;
+    }
+
+    setError(null);
+    setStep("password");
+  };
+
+  // Xử lý gửi Form đăng nhập hoặc đăng ký lên Server Actions
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!password) {
+      setError("Vui lòng nhập mật khẩu.");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("email", email);
+    formData.append("password", password);
+
+    startTransition(async () => {
+      if (isRegistering) {
+        if (password !== confirmPassword) {
+          setError("Mật khẩu xác nhận không khớp.");
+          return;
+        }
+        formData.append("confirmPassword", confirmPassword);
+
+        const res = await signup(null, formData);
+        if (res?.error) {
+          setError(res.error);
+        } else if (res?.success) {
+          if (res.needsVerification) {
+            setError(res.message);
+          } else {
+            setShowSuccessModal(true);
+            setTimeout(() => {
+              window.location.href = "/chat";
+            }, 1500);
+          }
+        }
+      } else {
+        const res = await login(null, formData);
+        if (res?.error) {
+          setError(res.error);
+        } else if (res?.success) {
+          setShowSuccessModal(true);
+          setTimeout(() => {
+            window.location.href = "/chat";
+          }, 1500);
+        }
+      }
+    });
+  };
+
+  // Xử lý đăng nhập OAuth
+  const handleOAuthLogin = async (provider: "google" | "github" | "apple") => {
+    try {
+      await signInWithOAuthAction(provider, window.location.origin);
+    } catch (err) {
+      console.error(`Lỗi đăng ký/đăng nhập qua ${provider}:`, err);
+    }
+  };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] p-4 text-slate-100">
-      {/* Background Glow effects */}
+    <div className="min-h-screen flex items-center justify-center bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] p-4 text-slate-100 font-sans relative overflow-hidden">
+      {/* Khôi phục lại các đốm sáng màu tím/xanh nhạt làm mờ phía sau */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
 
-      <div className="w-full max-w-md bg-white/5 border border-white/10 backdrop-blur-xl rounded-2xl p-8 shadow-2xl relative overflow-hidden">
-        {/* Header */}
-        <div className="flex flex-col items-center mb-8">
-          <div className="h-12 w-12 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 mb-4">
-            <Sparkles className="h-6 w-6 text-white" />
+      {/* Card đăng nhập Glassmorphism bo tròn sang trọng */}
+      <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-10 shadow-2xl relative z-10">
+
+        {/* Nút đóng (X) góc trên bên phải */}
+        <Link href="/" className="absolute top-6 right-6 text-slate-400 hover:text-white transition duration-200">
+          <X className="h-5 w-5" />
+        </Link>
+
+        {/* Khung giao diện bước nhập Email */}
+        <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+          step === "email"
+            ? "grid-rows-[1fr] opacity-100"
+            : "grid-rows-[0fr] opacity-0 pointer-events-none"
+        }`}>
+          <div className="overflow-hidden">
+            <div className="space-y-6">
+              {/* Header: Khôi phục Logo lấp lánh và Tiêu đề NovaChat AI gốc */}
+              <div className="flex flex-col items-center text-center">
+                <div className="h-12 w-12 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 mb-4 animate-pulse">
+                  <Sparkles className="h-6 w-6 text-white" />
+                </div>
+                <h1 className="text-3xl font-extrabold tracking-tight text-white">
+                  <span className="bg-gradient-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">NovaChat AI</span>
+                </h1>
+                <p className="text-sm text-slate-400 mt-2 max-w-[280px] leading-relaxed">
+                  Đăng nhập để bắt đầu trò chuyện với AI
+                </p>
+              </div>
+
+              {/* Cổng đăng nhập OAuth dạng Pill Buttons */}
+              <div className="space-y-3">
+                {/* Google */}
+                <button
+                  type="button"
+                  onClick={() => handleOAuthLogin("google")}
+                  className="w-full flex items-center justify-center gap-3 bg-slate-950/50 hover:bg-slate-900/50 text-white border border-white/10 rounded-full py-3.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition duration-200"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                    <path
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      fill="#4285F4"
+                    />
+                    <path
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      fill="#34A853"
+                    />
+                    <path
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      fill="#FBBC05"
+                    />
+                    <path
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                      fill="#EA4335"
+                    />
+                  </svg>
+                  Continue with Google
+                </button>
+
+                {/* Apple */}
+                <button
+                  type="button"
+                  onClick={() => handleOAuthLogin("apple")}
+                  className="w-full flex items-center justify-center gap-3 bg-slate-950/50 hover:bg-slate-900/50 text-white border border-white/10 rounded-full py-3.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition duration-200"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 4.17c.66-.81 1.11-1.93.99-3.06-1 .04-2.2.67-2.92 1.49-.62.71-1.16 1.85-1.02 2.96 1.1.09 2.22-.56 2.95-1.39z" />
+                  </svg>
+                  Continue with Apple
+                </button>
+
+                {/* GitHub */}
+                <button
+                  type="button"
+                  onClick={() => handleOAuthLogin("github")}
+                  className="w-full flex items-center justify-center gap-3 bg-slate-950/50 hover:bg-slate-900/50 text-white border border-white/10 rounded-full py-3.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition duration-200"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                    <path fillRule="evenodd" clipRule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482C19.138 20.197 22 16.44 22 12.017 22 6.484 17.522 2 12 2z" />
+                  </svg>
+                  Continue with GitHub
+                </button>
+              </div>
+
+              {/* Phân cách OR */}
+              <div className="relative flex py-2 items-center justify-center">
+                <div className="w-[120px] border-t border-white/10"></div>
+                <span className="mx-4 text-xs font-semibold text-slate-500 uppercase tracking-widest bg-transparent">
+                  OR
+                </span>
+                <div className="w-[120px] border-t border-white/10"></div>
+              </div>
+
+              {/* Form Email */}
+              <form onSubmit={handleEmailSubmit} className="space-y-4">
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email address"
+                  className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+                />
+
+                {error && (
+                  <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                {/* Khôi phục lại nút bấm gradient tím xanh tuyệt đẹp */}
+                <button
+                  type="submit"
+                  className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2"
+                >
+                  Tiếp tục
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+            </div>
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
-            NovaChat AI
-          </h1>
-          <p className="text-sm text-slate-400 mt-2">
-            Đăng nhập để bắt đầu trò chuyện với AI
-          </p>
         </div>
 
-        {/* Form */}
-        <form action={formAction} className="space-y-5">
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-              Email
-            </label>
-            <input
-              type="email"
-              name="email"
-              required
-              placeholder="ten@example.com"
-              className="w-full bg-slate-900/50 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition duration-200 placeholder-slate-500 text-white"
-            />
-          </div>
+        {/* Khung giao diện bước nhập Mật khẩu */}
+        <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+          step === "password"
+            ? "grid-rows-[1fr] opacity-100"
+            : "grid-rows-[0fr] opacity-0 pointer-events-none"
+        }`}>
+          <div className="overflow-hidden">
+            <div className="space-y-6 pt-1">
+              {/* Nút quay lại */}
+              <button
+                onClick={() => {
+                  setStep("email");
+                  setError(null);
+                }}
+                className="flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white transition duration-200 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" /> Quay lại
+              </button>
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-              Mật khẩu
-            </label>
-            <input
-              type="password"
-              name="password"
-              required
-              placeholder="••••••••"
-              className="w-full bg-slate-900/50 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition duration-200 placeholder-slate-500 text-white"
-            />
-          </div>
+              {/* Header */}
+              <div className="space-y-1">
+                <h2 className="text-2xl font-bold tracking-tight text-white">
+                  {isRegistering ? "Tạo tài khoản mới" : "Nhập mật khẩu"}
+                </h2>
+                <p className="text-sm text-slate-400">{email}</p>
+              </div>
 
-          {state?.error && (
-            <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-400 text-center">
-              {state.error}
+              {/* Form Password */}
+              <form onSubmit={handlePasswordSubmit} className="space-y-4">
+                <input
+                  type="password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Mật khẩu"
+                  className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+                />
+
+                <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${
+                  isRegistering
+                    ? "grid-rows-[1fr] opacity-100"
+                    : "grid-rows-[0fr] opacity-0 pointer-events-none"
+                }`}>
+                  <div className="overflow-hidden">
+                    <div className="pt-4">
+                      <input
+                        type="password"
+                        required={isRegistering}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Xác nhận mật khẩu"
+                        className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {error && (
+                  <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs text-red-400 text-center">
+                    {error}
+                  </div>
+                )}
+
+                {/* Nút bấm gradient tím xanh */}
+                <button
+                  type="submit"
+                  disabled={isPendingAction}
+                  className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
+                >
+                  {isPendingAction ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Đang xử lý...
+                    </>
+                  ) : (
+                    <>
+                      {isRegistering ? "Đăng ký" : "Đăng nhập"}
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+
+              {/* Nút chuyển đổi giữa Đăng nhập / Đăng ký */}
+              <div className="text-center pt-2">
+                <button
+                  onClick={() => {
+                    setIsRegistering(!isRegistering);
+                    setError(null);
+                    setPassword("");
+                    setConfirmPassword("");
+                  }}
+                  className="text-xs text-purple-400 hover:text-purple-300 font-semibold underline underline-offset-4 cursor-pointer"
+                >
+                  {isRegistering
+                    ? "Đã có tài khoản? Đăng nhập ngay"
+                    : "Chưa có tài khoản? Đăng ký ngay"}
+                </button>
+              </div>
             </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isPending}
-            className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-semibold rounded-lg py-3 text-sm flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-purple-600/20 hover:shadow-purple-600/30 active:scale-[0.98] transition-all disabled:opacity-50 disabled:pointer-events-none"
-          >
-            {isPending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Đang xử lý...
-              </>
-            ) : (
-              <>
-                Đăng nhập
-                <ArrowRight className="h-4 w-4" />
-              </>
-            )}
-          </button>
-        </form>
-
-        {/* Footer */}
-        <div className="mt-8 text-center text-xs text-slate-400">
-          Chưa có tài khoản?{" "}
-          <Link
-            href="/signup"
-            className="text-purple-400 hover:text-purple-300 font-semibold underline underline-offset-4 transition"
-          >
-            Đăng ký ngay
-          </Link>
+          </div>
         </div>
       </div>
+
+      {/* Success Modal (Tích xanh đăng nhập/đăng ký thành công) */}
+      {showSuccessModal && (
+        <div className="absolute inset-0 bg-[#0d0d15]/85 backdrop-blur-md flex items-center justify-center z-50 animate-fade-in">
+          <div className="bg-[#171717]/90 border border-white/10 p-8 rounded-2xl shadow-2xl flex flex-col items-center max-w-sm w-full text-center space-y-4 animate-in scale-in duration-300">
+            <div className="h-16 w-16 bg-emerald-500/10 rounded-full flex items-center justify-center border border-emerald-500/20 shadow-lg shadow-emerald-500/10">
+              <CheckCircle2 className="h-10 w-10 text-emerald-500 animate-[bounce_1s_infinite]" />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="text-xl font-bold text-white tracking-tight">
+                {isRegistering ? "Đăng ký thành công!" : "Đăng nhập thành công!"}
+              </h3>
+              <p className="text-xs text-slate-400">
+                Đang chuyển hướng bạn đến phòng chat...
+              </p>
+            </div>
+            <div className="w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
+              <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-purple-500 to-blue-500 w-full animate-[shimmer_1.5s_infinite]" style={{ backgroundSize: '200% 100%' }}></div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

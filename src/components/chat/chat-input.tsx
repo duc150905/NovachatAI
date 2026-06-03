@@ -13,7 +13,7 @@ interface ChatInputProps {
 }
 
 export default function ChatInput({
-  input,
+  input = "",
   handleInputChange,
   handleSubmit,
   isLoading,
@@ -22,6 +22,7 @@ export default function ChatInput({
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const trimmedInput = input.trim();
 
   // Tự động thay đổi chiều cao của textarea dựa trên nội dung nhập vào
   useEffect(() => {
@@ -37,14 +38,14 @@ export default function ChatInput({
     // Enter gửi tin nhắn, Shift + Enter xuống dòng mới
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (input.trim() || isLoading) {
+      if (trimmedInput || isLoading) {
         formRef.current?.requestSubmit();
       }
     }
   };
 
   return (
-    <div className="p-4 relative z-10 ${className}">
+    <div className={`p-4 relative z-10 ${className}`}>
       <form
         ref={formRef}
         onSubmit={handleSubmit}
@@ -83,7 +84,7 @@ export default function ChatInput({
         ) : (
           <button
             type="submit"
-            disabled={!input.trim()}
+            disabled={!trimmedInput}
             className="p-2.5 bg-gradient-to-tr from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-600 disabled:opacity-50 text-white rounded-xl cursor-pointer transition duration-200 shadow-md shadow-purple-600/10 active:scale-[0.95] disabled:pointer-events-none"
           >
             <SendHorizontal className="h-4.5 w-4.5" />
