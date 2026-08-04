@@ -14,7 +14,20 @@ export const runtime = "nodejs";
 
 export const dynamic = "force-dynamic";
 
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.1-flash-lite";
+const ALLOWED_MODELS = ["gemini-2.5-flash", "gemini-2.5-pro"] as const;
+type AllowedModel = (typeof ALLOWED_MODELS)[number];
+
+function isAllowedModel(value: unknown): value is AllowedModel {
+  return typeof value === "string" && (ALLOWED_MODELS as readonly string[]).includes(value);
+}
+
+const DEFAULT_MODEL: AllowedModel = isAllowedModel(process.env.GEMINI_MODEL)
+  ? process.env.GEMINI_MODEL
+  : "gemini-2.5-flash";
+
+function resolveModel(requested: unknown): AllowedModel {
+  return isAllowedModel(requested) ? requested : DEFAULT_MODEL;
+}
 
 function getMessageText(message: UIMessage | undefined) {
   return (
@@ -27,7 +40,8 @@ function getMessageText(message: UIMessage | undefined) {
 
 export async function POST(req: Request) {
   try {
-    const { messages, chatId }: { messages?: UIMessage[]; chatId?: string } = await req.json();
+    const { messages, chatId, model }: { messages?: UIMessage[]; chatId?: string; model?: string } =
+      await req.json();
 
     if (!messages?.length || !chatId) {
       return new Response("Missing messages or chatId", { status: 400 });
@@ -58,7 +72,7 @@ export async function POST(req: Request) {
     const modelMessages = await convertToModelMessages(messages);
 
     const result = streamText({
-      model: google(GEMINI_MODEL),
+      model: google(resolveModel(model)),
       messages: modelMessages,
       system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
