@@ -6,6 +6,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
+import { useSelectedModel } from "@/hooks/use-selected-model";
 
 interface DBMessage {
   id: string;
@@ -32,17 +33,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
   const [input, setInput] = useState("");
-  const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("nc_model");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring persisted preference on mount, matches existing pattern in chat-sidebar.tsx
-    if (saved) setSelectedModel(saved);
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("nc_model", selectedModel);
-  }, [selectedModel]);
+  const [selectedModel, setSelectedModel] = useSelectedModel();
 
   const initialUIMessages = useMemo<UIMessage[]>(
     () =>

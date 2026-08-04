@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
 import { Loader2, CheckCircle2 } from "lucide-react";
+import { useSelectedModel } from "@/hooks/use-selected-model";
 
 export default function ChatLandingPage() {
   const router = useRouter();
@@ -13,17 +14,7 @@ export default function ChatLandingPage() {
   const [userName, setUserName] = useState<string>("bạn");
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationType, setVerificationType] = useState<"login" | "signup" | null>(null);
-  const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash");
-
-  useEffect(() => {
-    const saved = localStorage.getItem("nc_model");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring persisted preference on mount, matches existing pattern in chat-sidebar.tsx
-    if (saved) setSelectedModel(saved);
-  }, []);
-
-  useEffect(() => {
-    localStorage.setItem("nc_model", selectedModel);
-  }, [selectedModel]);
+  const [selectedModel, setSelectedModel] = useSelectedModel();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
