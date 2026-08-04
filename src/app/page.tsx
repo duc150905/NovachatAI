@@ -26,7 +26,7 @@ export default function Home() {
             Đăng nhập
           </Link>
           <Link
-            href="/signup"
+            href="/login"
             className="text-sm font-semibold bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl px-4 py-2 transition"
           >
             Đăng ký
@@ -80,7 +80,7 @@ export default function Home() {
             </div>
             <h3 className="font-semibold text-slate-200">Trí tuệ Gemini</h3>
             <p className="text-slate-400 text-xs leading-relaxed">
-              Vận hành bởi Gemini 1.5 Flash – mô hình mạnh mẽ, hiệu quả và tối ưu của Google.
+              Vận hành bởi Gemini 2.5 Flash – mô hình mạnh mẽ, hiệu quả và tối ưu của Google.
             </p>
           </div>
 

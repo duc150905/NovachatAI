@@ -15,13 +15,12 @@ export default async function ChatLayout({
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#0a0a0f] text-slate-100 font-sans">
-      {/* Sidebar hiển thị danh sách phòng chat và thông tin người dùng */}
+    <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
+      {/* Sidebar */}
       <ChatSidebar initialSessions={sessions} />
 
-      {/* Vùng nội dung chat chính ở bên phải */}
-      <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-[#0e0e16]">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(120,119,198,0.05),transparent_50%)] pointer-events-none" />
+      {/* Main chat area */}
+      <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
         {children}
       </main>
     </div>

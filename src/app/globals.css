@@ -1,44 +1,200 @@
+@import url("https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Google+Sans+Text:wght@400;500&display=swap");
 @import "tailwindcss";
 
+/* ═══════════════════════════════════════
+   LIGHT MODE (default)
+═══════════════════════════════════════ */
 :root {
+  /* Sidebar */
+  --nc-sidebar-bg:     #f0f4f9;
+  --nc-sidebar-hover:  #e3e8f0;
+  --nc-sidebar-active: #d3e3fd;
+  --nc-sidebar-border: #c4c7c5;
+  --nc-sidebar-text:   #1f1f1f;
+  --nc-sidebar-muted:  #5f6368;
+
+  /* Main chat area */
+  --nc-outer-bg: #f8f9fa;
+  --nc-main-bg:  #ffffff;
+
+  /* Input box */
+  --nc-input-bg:           #f0f4f9;
+  --nc-input-border:       #c4c7c5;
+  --nc-input-border-focus: #8e918f;
+  --nc-input-text:         #1f1f1f;
+  --nc-input-placeholder:  #8e918f;
+
+  /* Messages */
+  --nc-user-msg-bg:     rgba(0, 0, 0, 0.06);
+  --nc-user-msg-border: rgba(0, 0, 0, 0.08);
+  --nc-msg-text:        #1f1f1f;
+  --nc-msg-subtext:     #444746;
+  --nc-divider:         rgba(0, 0, 0, 0.08);
+
+  /* Popup / dropdown */
+  --nc-popup-bg:    #f0f4f9;
+  --nc-popup-border:#c4c7c5;
+  --nc-popup-hover: #e3e8f0;
+  --nc-popup-text:  #1f1f1f;
+
+  /* Code blocks */
+  --nc-code-bg:      #f6f8fa;
+  --nc-code-header:  #eaeef2;
+
+  --code-keyword:   #cf222e; 
+  --code-function:  #8250df; 
+  --code-string:    #22863a; 
+  --code-comment:   #6e7781; 
+  --code-number:    #0550ae; 
+  --code-builtin:   #005cc5; 
+  --code-operator:  #cf222e; 
+  --code-variable:  #e36209; 
+
+  /* Scrollbar */
+  --nc-scrollbar: rgba(0, 0, 0, 0.18);
+
+  /* Tailwind compat */
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #1f1f1f;
 }
 
+/* ═══════════════════════════════════════
+   DARK MODE
+═══════════════════════════════════════ */
+.dark {
+  /* Sidebar */
+  --nc-sidebar-bg:     #1e1f20;
+  --nc-sidebar-hover:  #2d2f30;
+  --nc-sidebar-active: #2d2f30;
+  --nc-sidebar-border: #2d2f30;
+  --nc-sidebar-text:   #e3e3e3;
+  --nc-sidebar-muted:  #8e918f;
+
+  /* Main chat area */
+  --nc-outer-bg: #0a0a0f;
+  --nc-main-bg:  #131314;
+
+  /* Input box */
+  --nc-input-bg:           #1e1f20;
+  --nc-input-border:       #3c4043;
+  --nc-input-border-focus: #5f6368;
+  --nc-input-text:         #e3e3e3;
+  --nc-input-placeholder:  #8e918f;
+
+  /* Messages */
+  --nc-user-msg-bg:     rgba(255, 255, 255, 0.06);
+  --nc-user-msg-border: rgba(255, 255, 255, 0.06);
+  --nc-msg-text:        #e3e3e3;
+  --nc-msg-subtext:     #c4c7c5;
+  --nc-divider:         rgba(255, 255, 255, 0.06);
+
+  /* Popup / dropdown */
+  --nc-popup-bg:    #2d2f30;
+  --nc-popup-border:#3c4043;
+  --nc-popup-hover: #3c4043;
+  --nc-popup-text:  #e3e3e3;
+
+  /* Code blocks */
+  --nc-code-bg:     #1a1b1e;
+  --nc-code-header: #25262a;
+
+  /* Scrollbar */
+  --nc-scrollbar: rgba(255, 255, 255, 0.10);
+
+  /* Tailwind compat */
+  --background: #131314;
+  --foreground: #e3e3e3;
+
+  --code-keyword:   #f47db5; /* Hồng neon nhạt */
+  --code-function:  #bc85ff; /* Tím pastel */
+  --code-string:    #7ee787; /* Xanh lá sáng */
+  --code-comment:   #8b949e; /* Xám nhạt dễ đọc */
+  --code-number:    #ffab70; /* Cam nhạt */
+  --code-builtin:   #66b2ff; /* Xanh dương sáng */
+  --code-operator:  #ff7b72; /* Đỏ cam sáng */
+  --code-variable:  #9cdcfe; /* Xanh da trời sáng */
+}
+
+/* ═══════════════════════════════════════
+   BASE
+═══════════════════════════════════════ */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --variant-dark: (.dark &);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--nc-outer-bg);
+  color: var(--nc-msg-text);
+  font-family: "Google Sans Text", "Google Sans", Arial, Helvetica, sans-serif;
 }
 
+/* ═══════════════════════════════════════
+   UTILITY CLASSES (theme-aware)
+═══════════════════════════════════════ */
+@layer utilities {
+  /* Sidebar */
+  .bg-nc-sidebar        { background-color: var(--nc-sidebar-bg); }
+  .bg-nc-sidebar-hover  { background-color: var(--nc-sidebar-hover); }
+  .bg-nc-sidebar-active { background-color: var(--nc-sidebar-active); }
+  .border-nc-sidebar    { border-color: var(--nc-sidebar-border); }
+  .text-nc-sidebar      { color: var(--nc-sidebar-text); }
+  .text-nc-muted        { color: var(--nc-sidebar-muted); }
+  .hover\:bg-nc-hover:hover { background-color: var(--nc-sidebar-hover); }
+
+  /* Main areas */
+  .bg-nc-outer { background-color: var(--nc-outer-bg); }
+  .bg-nc-main  { background-color: var(--nc-main-bg); }
+
+  /* Input */
+  .bg-nc-input          { background-color: var(--nc-input-bg); }
+  .border-nc-input      { border-color: var(--nc-input-border); }
+  .text-nc-input        { color: var(--nc-input-text); }
+
+  /* Popup */
+  .bg-nc-popup          { background-color: var(--nc-popup-bg); }
+  .border-nc-popup      { border-color: var(--nc-popup-border); }
+  .hover\:bg-nc-popup-hover:hover { background-color: var(--nc-popup-hover); }
+  .text-nc-popup        { color: var(--nc-popup-text); }
+
+  /* Divider */
+  .border-nc-divider    { border-color: var(--nc-divider); }
+
+}
+
+/* ═══════════════════════════════════════
+   SCROLLBAR
+═══════════════════════════════════════ */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--nc-scrollbar);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover { filter: brightness(1.2); }
+
+/* ═══════════════════════════════════════
+   ANIMATIONS
+═══════════════════════════════════════ */
 @keyframes fadeIn {
   from { opacity: 0; }
-  to { opacity: 1; }
+  to   { opacity: 1; }
 }
-
 @keyframes scaleIn {
   from { transform: scale(0.95); opacity: 0; }
-  to { transform: scale(1); opacity: 1; }
+  to   { transform: scale(1);    opacity: 1; }
+}
+@keyframes blink {
+  0%, 100% { opacity: 0.3; }
+  50%       { opacity: 1;   }
 }
 
-.animate-fade-in {
-  animation: fadeIn 0.2s ease-out forwards;
-}
+.animate-fade-in  { animation: fadeIn  0.15s ease-out forwards; }
+.animate-scale-in { animation: scaleIn 0.2s  cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
 
-.animate-scale-in {
-  animation: scaleIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
-}
+.typing-dot:nth-child(1) { animation: blink 1.2s 0.0s infinite; }
+.typing-dot:nth-child(2) { animation: blink 1.2s 0.2s infinite; }
+.typing-dot:nth-child(3) { animation: blink 1.2s 0.4s infinite; }

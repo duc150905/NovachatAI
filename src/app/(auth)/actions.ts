@@ -26,8 +26,6 @@ export async function login(prevState: any, formData: FormData) {
   }
 
   revalidatePath("/", "layout");
-  
-  // Không gọi redirect("/chat") ở đây nữa để phía Client có thể hiển thị Modal thành công trước khi chuyển trang
   return { success: true };
 }
 
@@ -54,7 +52,7 @@ export async function signup(prevState: any, formData: FormData) {
     password,
     options: {
       // Chuyển hướng người dùng về trang callback của ứng dụng Next.js để xử lý session
-      emailRedirectTo: `${origin}/auth/callback`,
+      emailRedirectTo: `${origin}/auth/callback?type=signup`,
     },
   });
 
@@ -73,19 +71,19 @@ export async function signup(prevState: any, formData: FormData) {
   return { 
     success: true, 
     needsVerification: true,
-    message: "Đăng ký thành công! Vui lòng kiểm tra hộp thư email của bạn để xác nhận tài khoản." 
+    message: "Vui lòng kiểm tra hộp thư email của bạn để xác nhận tài khoản." 
   };
 }
 
 // Đăng nhập bằng mạng xã hội (Google, GitHub, Apple)
-export async function signInWithOAuthAction(provider: "google" | "github" | "apple", origin: string) {
+export async function signInWithOAuthAction(provider: "google" | "github" , origin: string) {
   const supabase = await createClient();
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
       // Điểm trả về sau khi đăng nhập thành công ở cổng OAuth
-      redirectTo: `${origin}/auth/callback`,
+      redirectTo: `${origin}/auth/callback?type=login`,
     },
   });
 

@@ -1,14 +1,21 @@
-"use client";
-
 import { useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { User, Sparkles, Copy, Check } from "lucide-react";
+import {
+  Sparkles,
+  Copy,
+  Check,
+  ThumbsUp,
+  ThumbsDown,
+  RefreshCw,
+  MoreHorizontal,
+} from "lucide-react";
 
 interface Message {
   id?: string;
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  isStreaming?: boolean;
 }
 
 interface ChatMessageProps {
@@ -17,171 +24,279 @@ interface ChatMessageProps {
 
 export default function ChatMessage({ message }: ChatMessageProps) {
   const isUser = message.role === "user";
+  const [copied, setCopied] = useState(false);
+  const [liked, setLiked] = useState<boolean | null>(null);
 
+  const handleCopyMessage = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      console.error("Copy error:", err);
+    }
+  };
+
+  /* ── User message ── */
+  if (isUser) {
+    return (
+      <div className="flex w-full justify-end py-3">
+        <div className="w-full max-w-3xl mx-auto flex justify-end px-4">
+          <div
+            className="max-w-[70%] rounded-[20px] px-4 py-3 text-[15px] leading-relaxed break-words shadow-sm whitespace-pre-wrap"
+            style={{
+              backgroundColor: "var(--nc-user-msg-bg)",
+              border: "1px solid var(--nc-user-msg-border)",
+              color: "var(--nc-msg-text)",
+            }}
+          >
+            {message.content}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── AI message ── */
   return (
-    <div
-      className={`flex w-full px-4 py-5 transition-colors duration-200 ${
-        isUser ? "justify-end" : "justify-start bg-white/2"
-      }`}
-    >
-      <div
-        className={`flex w-full max-w-4xl gap-3 ${
-          isUser ? "flex-row-reverse justify-start" : "justify-start"
-        }`}
-      >
-        <div className="flex-shrink-0 pt-1">
-          {isUser ? (
-            <div className="h-9 w-9 bg-slate-800 border border-slate-700 text-slate-300 rounded-lg flex items-center justify-center shadow-md">
-              <User className="h-5 w-5" />
-            </div>
-          ) : (
-            <div className="h-9 w-9 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-lg flex items-center justify-center shadow-lg shadow-purple-500/10">
-              <Sparkles className="h-5 w-5" />
-            </div>
-          )}
+    <div className="flex w-full justify-start py-5 bg-transparent">
+      <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
+        {/* Avatar */}
+        <div className="flex-shrink-0 pt-0.5">
+          <div className="h-7 w-7 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-full flex items-center justify-center shadow-lg shadow-purple-500/10">
+            <Sparkles className="h-4 w-4" />
+          </div>
         </div>
 
-        <div
-          className={`min-w-0 space-y-1.5 overflow-hidden ${
-            isUser ? "max-w-[78%] text-right" : "flex-1"
-          }`}
-        >
+        {/* Content */}
+        <div className="flex-1 min-w-0 space-y-3.5 overflow-hidden">
           <div
-            className={`text-xs font-bold uppercase tracking-wider ${
-              isUser ? "text-slate-300" : "text-slate-400"
-            }`}
+            className="text-[15px] leading-relaxed break-words"
+            style={{ color: "var(--nc-msg-text)" }}
           >
-            {isUser ? "Bạn" : "NovaChat AI"}
-          </div>
-
-          <div
-            className={`prose prose-invert max-w-none text-[15px] leading-relaxed break-words ${
-              isUser
-                ? "rounded-2xl rounded-tr-md border border-purple-400/20 bg-purple-600/25 px-4 py-3 text-left text-slate-50 shadow-lg shadow-purple-950/10"
-                : "text-slate-200"
-            }`}
-          >
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                code({ className, children, ...props }) {
-                  const match = /language-(\w+)/.exec(className || "");
-                  const codeValue = String(children).replace(/\n$/, "");
-                  const isInline = !className;
-
-                  return isInline ? (
-                    <code
-                      className="bg-slate-800/80 text-purple-300 px-1.5 py-0.5 rounded font-mono text-[13px] border border-slate-700/50"
-                      {...props}
+            {message.isStreaming ? (
+              /* While streaming: plain text for smooth rendering */
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            ) : (
+              /* After done: full Markdown */
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  code({ className, children, ...props }) {
+                    const match = /language-(\w+)/.exec(className || "");
+                    const codeValue = String(children).replace(/\n$/, "");
+                    const isInline = !className;
+                    return isInline ? (
+                      <code
+                        {...props}
+                        className="inline-code px-1.5 py-0.5 rounded font-mono text-[13px]"
+                        style={{
+                          backgroundColor: "var(--nc-code-bg)",
+                          color: "var(--nc-msg-text)",
+                          border: "1px solid var(--nc-divider)",
+                        }}
+                      >
+                        {children}
+                      </code>
+                    ) : (
+                      <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
+                    );
+                  },
+                  p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+                  ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
+                  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
+                  a: ({ href, children }) => (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-purple-500 hover:text-purple-400 underline font-medium"
                     >
                       {children}
-                    </code>
-                  ) : (
-                    <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
-                  );
-                },
-                p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
-                ul: ({ children }) => (
-                  <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>
-                ),
-                ol: ({ children }) => (
-                  <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>
-                ),
-                a: ({ href, children }) => (
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-purple-400 hover:text-purple-300 underline font-medium"
-                  >
-                    {children}
-                  </a>
-                ),
-                table: ({ children }) => (
-                  <div className="overflow-x-auto my-4 rounded-xl border border-white/10">
-                    <table className="min-w-full divide-y divide-white/10 text-sm bg-white/2">
+                    </a>
+                  ),
+                  table: ({ children }) => (
+                    <div
+                      className="overflow-x-auto my-4 rounded-xl"
+                      style={{ border: "1px solid var(--nc-divider)" }}
+                    >
+                      <table className="min-w-full divide-y text-sm">{children}</table>
+                    </div>
+                  ),
+                  thead: ({ children }) => (
+                    <thead style={{ backgroundColor: "var(--nc-user-msg-bg)" }}>{children}</thead>
+                  ),
+                  th: ({ children }) => (
+                    <th
+                      className="px-4 py-3 font-semibold text-left"
+                      style={{ color: "var(--nc-msg-text)" }}
+                    >
                       {children}
-                    </table>
-                  </div>
-                ),
-                thead: ({ children }) => <thead className="bg-white/5">{children}</thead>,
-                th: ({ children }) => (
-                  <th className="px-4 py-3 font-semibold text-slate-300 text-left">
-                    {children}
-                  </th>
-                ),
-                td: ({ children }) => (
-                  <td className="px-4 py-2 border-t border-white/5 text-slate-400">
-                    {children}
-                  </td>
-                ),
-              }}
-            >
-              {message.content}
-            </ReactMarkdown>
+                    </th>
+                  ),
+                  td: ({ children }) => (
+                    <td
+                      className="px-4 py-2"
+                      style={{
+                        borderTop: "1px solid var(--nc-divider)",
+                        color: "var(--nc-msg-subtext)",
+                      }}
+                    >
+                      {children}
+                    </td>
+                  ),
+                }}
+              >
+                {message.content}
+              </ReactMarkdown>
+            )}
           </div>
+
+          {/* Feedback bar — only when not streaming */}
+          {!message.isStreaming && (
+            <div
+              className="flex items-center gap-1 pt-1"
+              style={{ color: "var(--nc-sidebar-muted)" }}
+            >
+              <button
+                onClick={() => setLiked(liked === true ? null : true)}
+                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === true ? "text-purple-500" : ""
+                  }`}
+                title="Thích"
+              >
+                <ThumbsUp className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setLiked(liked === false ? null : false)}
+                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === false ? "text-red-500" : ""
+                  }`}
+                title="Không thích"
+              >
+                <ThumbsDown className="h-4 w-4" />
+              </button>
+              <button
+                className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
+                title="Thử lại"
+              >
+                <RefreshCw className="h-4 w-4" />
+              </button>
+              <button
+                onClick={handleCopyMessage}
+                className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
+                title="Sao chép"
+              >
+                {copied ? (
+                  <Check className="h-4 w-4 text-emerald-500 animate-scale-in" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
+                title="Lựa chọn khác"
+              >
+                <MoreHorizontal className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
+/* ── Code block component ── */
+// Keywords list for JS/TS/Python/Go/C++ etc.
+const KEYWORDS = new Set([
+  "async", "await", "break", "case", "catch", "class", "const", "continue",
+  "default", "do", "else", "export", "extends", "finally", "for", "from",
+  "function", "if", "import", "in", "instanceof", "interface", "let", "new",
+  "private", "protected", "public", "return", "static", "switch", "this",
+  "throw", "try", "type", "var", "void", "while", "int", "long", "float",
+  "double", "char", "bool", "boolean"
+]);
+
+const BUILTINS = new Set([
+  "string", "number", "true", "false", "null", "undefined"
+]);
+
+// Token pattern for syntax highlighting including comments, strings, keywords, numbers, function calls, and operators/punctuation
 const CODE_TOKEN_PATTERN =
-  /(\/\/.*|\/\*[\s\S]*?\*\/|#.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b(?:async|await|break|case|catch|class|const|continue|default|do|else|export|extends|false|finally|for|from|function|if|import|in|instanceof|interface|let|new|null|private|protected|public|return|static|string|switch|this|throw|true|try|type|undefined|var|void|while|int|long|float|double|char|bool|boolean|number)\b|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*(?=\s*\())/g;
+  /(\/\/.*|\/\*[\s\S]*?\*\/|#.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b[a-zA-Z_]\w*\b|\b\d+(?:\.\d+)?\b|[+\-*/%&|^!=<>:~;.,[\]{}()])/g;
 
-function getTokenClass(token: string) {
-  CODE_TOKEN_PATTERN.lastIndex = 0;
-
+// Map token type to CSS variable color via inline style
+function getTokenStyle(token: string, isFunctionCall: boolean): React.CSSProperties {
+  // Comments
   if (token.startsWith("//") || token.startsWith("/*") || token.startsWith("#")) {
-    return "text-slate-500 italic";
+    return { color: "var(--code-comment)", fontStyle: "italic" };
   }
-
+  // Strings
   if (token.startsWith('"') || token.startsWith("'") || token.startsWith("`")) {
-    return "text-emerald-300";
+    return { color: "var(--code-string)" };
   }
-
+  // Numbers
   if (/^\d/.test(token)) {
-    return "text-amber-300";
+    return { color: "var(--code-number)" };
   }
-
-  if (/^(true|false|null|undefined)$/.test(token)) {
-    return "text-pink-300";
+  // Keywords
+  if (KEYWORDS.has(token)) {
+    return { color: "var(--code-keyword)", fontWeight: "bold" };
   }
-
-  if (/^[A-Za-z_]\w*$/.test(token) && !CODE_TOKEN_PATTERN.test(token)) {
-    return "text-cyan-300";
+  // Builtins
+  if (BUILTINS.has(token)) {
+    return { color: "var(--code-builtin)" };
   }
-
-  return "text-violet-300";
+  // Operators & Punctuation
+  if (/^[+\-*/%&|^!=<>:~;.,[\]{}()]$/.test(token)) {
+    return { color: "var(--code-operator)" };
+  }
+  // Function calls
+  if (isFunctionCall) {
+    return { color: "var(--code-function)" };
+  }
+  // Variables/Identifiers (any other word token)
+  if (/^[A-Za-z_]\w*$/.test(token)) {
+    return { color: "var(--code-variable)" };
+  }
+  // Default text
+  return { color: "var(--nc-msg-text)" };
 }
 
 function highlightCode(value: string) {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
-
   CODE_TOKEN_PATTERN.lastIndex = 0;
-
+  
+  // We need to check if the identifier is followed by an open parenthesis to classify it as a function call
   for (const match of value.matchAll(CODE_TOKEN_PATTERN)) {
     const token = match[0];
     const index = match.index ?? 0;
+    
+    // Determine if it is a function call: it must be a valid identifier and followed by '(' optionally with spaces
+    let isFunctionCall = false;
+    if (/^[A-Za-z_]\w*$/.test(token) && !KEYWORDS.has(token) && !BUILTINS.has(token)) {
+      const remainingText = value.slice(index + token.length);
+      const matchParenthesis = /^\s*\(/.test(remainingText);
+      if (matchParenthesis) {
+        isFunctionCall = true;
+      }
+    }
 
     if (index > lastIndex) {
       nodes.push(value.slice(lastIndex, index));
     }
-
+    
     nodes.push(
-      <span key={`${index}-${token}`} className={getTokenClass(token)}>
+      <span key={`${index}-${token}`} style={getTokenStyle(token, isFunctionCall)}>
         {token}
       </span>
     );
-
     lastIndex = index + token.length;
   }
-
+  
   if (lastIndex < value.length) {
     nodes.push(value.slice(lastIndex));
   }
-
   return nodes;
 }
 
@@ -193,36 +308,53 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
       await navigator.clipboard.writeText(value);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Lỗi khi copy code:", err);
-    }
+    } catch { }
   };
 
   return (
-    <div className="my-4 rounded-xl overflow-hidden border border-white/10 bg-slate-950/80 shadow-lg">
-      <div className="flex items-center justify-between px-4 py-2 bg-slate-900 border-b border-white/5 text-xs text-slate-400 font-mono">
-        <span className="uppercase font-semibold tracking-wider text-purple-400/80">
+    <div
+      className="my-4 rounded-xl overflow-hidden shadow-lg"
+      style={{
+        border: "1px solid var(--nc-divider)",
+        backgroundColor: "var(--nc-code-bg)",
+      }}
+    >
+      {/* Header */}
+      <div
+        className="flex items-center justify-between px-4 py-2 border-b text-xs font-mono"
+        style={{
+          backgroundColor: "var(--nc-code-header)",
+          borderColor: "var(--nc-divider)",
+          color: "var(--nc-sidebar-muted)",
+        }}
+      >
+        <span className="uppercase font-semibold tracking-wider text-purple-400">
           {language}
         </span>
         <button
           onClick={handleCopy}
-          className="flex items-center gap-1.5 hover:text-white transition duration-200 hover:bg-white/5 px-2 py-1 rounded cursor-pointer"
+          className="flex items-center gap-1.5 hover:bg-nc-sidebar-hover px-2 py-1 rounded cursor-pointer transition"
+          style={{ color: "var(--nc-sidebar-muted)" }}
         >
           {copied ? (
             <>
-              <Check className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-emerald-400 font-medium">Đã sao chép!</span>
+              <Check className="h-3.5 w-3.5 text-emerald-500" />
+              <span className="text-emerald-500 font-medium">Đã sao chép!</span>
             </>
           ) : (
             <>
               <Copy className="h-3.5 w-3.5" />
-              <span>Copy code</span>
+              <span>Copy</span>
             </>
           )}
         </button>
       </div>
 
-      <div className="p-4 overflow-x-auto font-mono text-sm leading-relaxed text-slate-300">
+      {/* Code body */}
+      <div
+        className="p-4 overflow-x-auto font-mono text-sm leading-relaxed"
+        style={{ color: "var(--nc-msg-text)" }}
+      >
         <pre>
           <code>{highlightCode(value)}</code>
         </pre>

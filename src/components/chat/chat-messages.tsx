@@ -1,126 +1,122 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
 import ChatMessage from "./chat-message";
-import { Sparkles, ArrowRight } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
 interface ChatMessagesProps {
   messages: UIMessage[];
   isLoading: boolean;
+  status?: string;
   onSelectSuggestion: (text: string) => void;
+  chatInputComponent: React.ReactNode;
 }
-
-const SUGGESTIONS = [
-  {
-    title: "Giải thích khái niệm",
-    desc: "Cơ chế hoạt động của lượng tử",
-    prompt: "Giải thích cơ chế hoạt động của máy tính lượng tử một cách đơn giản, dễ hiểu.",
-  },
-  {
-    title: "Soạn thảo văn bản",
-    desc: "Viết email xin nghỉ ốm",
-    prompt: "Viết một email xin nghỉ ốm ngắn gọn gửi cho sếp bằng tiếng Việt lịch sự.",
-  },
-  {
-    title: "Sửa lỗi lập trình",
-    desc: "React Hook useEffect bị lặp vô hạn",
-    prompt: "Tại sao React Hook useEffect bị lặp vô hạn và cách khắc phục lỗi này?",
-  },
-  {
-    title: "Sáng tạo nội dung",
-    desc: "Ý tưởng làm video ngắn",
-    prompt: "Gợi ý 5 ý tưởng làm video ngắn về chủ đề học lập trình cho người mới bắt đầu.",
-  },
-];
 
 export default function ChatMessages({
   messages,
   isLoading,
+  status,
   onSelectSuggestion,
+  chatInputComponent,
 }: ChatMessagesProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [userName, setUserName] = useState<string>("bạn");
 
-  // Tự động cuộn xuống cuối màn hình khi có tin nhắn mới
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) {
+        const name = user.user_metadata?.full_name || user.email?.split("@")[0] || "bạn";
+        setUserName(name.split(" ").slice(0, 2).join(" "));
+      }
+    });
+  }, []);
+
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isLoading]);
 
+  const lastMsg = messages[messages.length - 1];
+  const showTypingDots =
+    isLoading && (status === "submitted" || (lastMsg && lastMsg.role === "user"));
+
+  // 🌟 ĐỒNG BỘ TUYỆT ĐỐI: Nếu chưa có tin nhắn, trả về Layout tràn viền giống hệt trang Landing
+  if (messages.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center h-full w-full relative overflow-hidden bg-nc-main transition-colors duration-200">
+
+        {/* 🌟 Lớp phủ quầng sáng: Light Mode (Hồng - Tím dịu) | Dark Mode (Xanh - Tím đậm đà) */}
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[650px] pointer-events-none z-0 rounded-full blur-[140px] transition-all
+          bg-gradient-to-tr from-pink-400/15 via-purple-400/20 to-blue-400/15 
+          dark:from-blue-600/22 dark:via-purple-600/25 dark:to-indigo-600/20"
+        />
+
+        {/* Khung giới hạn nội dung */}
+        <div className="w-full max-w-3xl mx-auto px-4 space-y-8 z-10 flex flex-col items-center">
+          {/* Màu chữ linh hoạt: text-neutral-900 (Light) và dark:text-white (Dark) */}
+          <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight max-w-3xl text-center mx-auto text-neutral-900 dark:text-neutral-100 transition-colors">
+            <span className="block mb-2 text-neutral-900 dark:text-neutral-100">
+              Trò chuyện thông minh cùng
+            </span>
+            <span className="inline-block bg-gradient-to-r from-pink-500 via-purple-500 to-blue-500 dark:from-purple-400 dark:via-purple-300 dark:to-blue-400 bg-clip-text !text-transparent">
+              NovaChat AI
+            </span>
+          </h1>
+
+          <div className="w-full">
+            {chatInputComponent}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Layout danh sách tin nhắn khi đã bắt đầu chat ──
   return (
-    <div className="flex-1 overflow-y-auto divide-y divide-white/5 scrollbar-thin scrollbar-thumb-white/5">
-      {messages.length === 0 ? (
-        /* Empty State: Gợi ý câu hỏi */
-        <div className="max-w-2xl mx-auto px-4 py-16 flex flex-col items-center justify-center min-h-[70vh] space-y-8">
-          <div className="flex flex-col items-center text-center space-y-3">
-            <div className="h-14 w-14 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-2xl flex items-center justify-center shadow-xl shadow-purple-500/10 mb-2">
-              <Sparkles className="h-7 w-7 text-white" />
-            </div>
-            <h2 className="text-2xl font-bold text-white tracking-tight">
-              Hôm nay tui có thể giúp gì cho bạn?
-            </h2>
-            <p className="text-slate-400 text-sm max-w-md">
-              Chọn một câu hỏi gợi ý bên dưới hoặc tự nhập tin nhắn để bắt đầu trò chuyện cùng NovaChat.
-            </p>
-          </div>
+    <div
+      className="flex-1 overflow-y-auto"
+      style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
+    >
+      <div className="w-full pb-4">
+        {messages.map((msg, index) => (
+          <ChatMessage
+            key={msg.id || index}
+            message={{
+              id: msg.id,
+              role: msg.role,
+              content: msg.parts
+                .filter((part) => part.type === "text")
+                .map((part) => part.text)
+                .join(""),
+            }}
+          />
+        ))}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full pt-4">
-            {SUGGESTIONS.map((sug, i) => (
-              <button
-                key={i}
-                onClick={() => onSelectSuggestion(sug.prompt)}
-                className="group p-4 bg-white/5 hover:bg-white/10 border border-white/5 hover:border-white/10 rounded-2xl text-left cursor-pointer transition duration-300 relative overflow-hidden active:scale-[0.98]"
-              >
-                <h4 className="text-sm font-semibold text-slate-200 group-hover:text-white flex items-center justify-between">
-                  {sug.title}
-                  <ArrowRight className="h-3.5 w-3.5 text-slate-500 group-hover:text-purple-400 group-hover:translate-x-1 transition-all" />
-                </h4>
-                <p className="text-xs text-slate-400 mt-1">{sug.desc}</p>
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : (
-        /* Render danh sách tin nhắn */
-        <div className="w-full">
-          {messages.map((msg, index) => (
-            <ChatMessage
-              key={msg.id || index}
-              message={{
-                id: msg.id,
-                role: msg.role,
-                content: msg.parts
-                  .filter((part) => part.type === "text")
-                  .map((part) => part.text)
-                  .join(""),
-              }}
-            />
-          ))}
-
-          {/* Hiển thị hiệu ứng loading khi AI đang trả lời nhưng chưa stream chữ */}
-          {isLoading && messages[messages.length - 1]?.role === "user" && (
-            <div className="flex w-full gap-4 p-6 bg-white/2">
-              <div className="flex-shrink-0">
-                <div className="h-9 w-9 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-lg flex items-center justify-center shadow-lg animate-pulse">
-                  <Sparkles className="h-5 w-5 animate-spin" style={{ animationDuration: '3s' }} />
+        {/* ── Typing dots ── */}
+        {showTypingDots && (
+          <div className="flex w-full justify-start py-5">
+            <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
+              <div className="flex-shrink-0 pt-0.5">
+                <div className="h-7 w-7 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-full flex items-center justify-center shadow-lg">
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
                 </div>
               </div>
-              <div className="flex-1 space-y-2 mt-1">
-                <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                  NovaChat AI
-                </div>
-                <div className="flex space-x-1.5 items-center pt-2">
-                  <div className="w-2.5 h-2.5 bg-purple-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                  <div className="w-2.5 h-2.5 bg-purple-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                  <div className="w-2.5 h-2.5 bg-purple-300 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-                </div>
+
+              <div className="flex items-center gap-1.5 py-2">
+                <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
+                <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
+                <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
               </div>
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
-      {/* Anchor để scroll-to-bottom */}
-      <div ref={messagesEndRef} className="h-8" />
+      {/* Scroll anchor */}
+      <div ref={messagesEndRef} className="h-4" />
     </div>
   );
 }

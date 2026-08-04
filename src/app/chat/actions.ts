@@ -80,3 +80,38 @@ export async function deleteChatSession(chatId: string) {
   revalidatePath("/chat");
   // Không dùng redirect() ở đây — client-side sẽ xử lý điều hướng
 }
+// 5. Lưu một tin nhắn mới vào database (Cả tin nhắn của User và AI)
+export async function saveChatMessage({
+  chatId,
+  role,
+  content,
+}: {
+  chatId: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+}) {
+  const user = await getRequiredUser();
+
+  // Kiểm tra an ninh: Đảm bảo ông đang đòi lưu tin nhắn này đúng là chủ của phòng chat đó
+  const chatSession = await db
+    .select()
+    .from(chats)
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
+    .limit(1);
+
+  if (chatSession.length === 0) {
+    throw new Error("Không có quyền thêm tin nhắn vào cuộc trò chuyện này");
+  }
+
+  // Chạy lệnh INSERT vào bảng messages dưới Supabase
+  const [newMessage] = await db
+    .insert(messages)
+    .values({
+      chatId,
+      role,
+      content,
+    })
+    .returning();
+
+  return newMessage;
+}

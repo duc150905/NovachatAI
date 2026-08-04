@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
@@ -27,6 +27,7 @@ function isChatUIMessage(message: DBMessage): message is DBMessage & { role: Cha
 }
 
 export default function ChatClient({ chatId, initialMessages }: ChatClientProps) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
@@ -57,9 +58,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     id: chatId,
     transport,
     messages: initialUIMessages,
-
     onError: (err) => {
       console.error("Chat error:", err);
+    },
+    onFinish: () => {
+      router.refresh();
     },
   });
 
@@ -91,31 +94,44 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [submitText]
   );
 
+  // Khai báo component ChatInput để dùng chung ở cả 2 vị trí
+  const renderChatInput = (
+    <ChatInput
+      input={input}
+      handleInputChange={(e) => setInput(e.target.value)}
+      handleSubmit={(e) => {
+        e.preventDefault();
+        submitText(input);
+      }}
+      isLoading={isLoading}
+      stop={stop}
+    />
+  );
+
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden relative">
+    /* ĐỒNG BỘ: Ép layout cha của Client cũng phải tràn viền w-full h-full, không có padding bóp nghẹt input */
+    <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative">
       {error && (
-        <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center">
+        <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50">
           Có lỗi xảy ra khi kết nối với AI. Vui lòng thử lại.
         </div>
       )}
 
+      {/* TRUYỀN THÊM ô nhập liệu vào làm prop cho ChatMessages */}
       <ChatMessages
         messages={messages}
         isLoading={isLoading}
+        status={status}
         onSelectSuggestion={handleSelectSuggestion}
+        chatInputComponent={renderChatInput} 
       />
 
-      <ChatInput
-        input={input}
-        handleInputChange={(e) => setInput(e.target.value)}
-        handleSubmit={(e) => {
-          e.preventDefault();
-          submitText(input);
-        }}
-        isLoading={isLoading}
-        stop={stop}
-        className="bg-[#0a0a0f] border-t border-white/5"
-      />
+      {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
+      {messages.length > 0 && (
+        <div className="w-full max-w-3xl mx-auto px-4 pb-4 flex-shrink-0">
+          {renderChatInput}
+        </div>
+      )}
     </div>
   );
 }
