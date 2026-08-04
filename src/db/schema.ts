@@ -1,12 +1,19 @@
-import { pgTable, uuid, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, jsonb } from "drizzle-orm/pg-core";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
 export const chats = pgTable("chats", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull(), // Liên kết với ID người dùng từ Supabase Auth
   title: text("title").notNull(),     // Tiêu đề cuộc chat (ví dụ: "Hỏi về Next.js")
+  pinned: boolean("pinned").notNull().default(false), // Ghim cuộc trò chuyện lên đầu danh sách
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export type MessageAttachment = {
+  mediaType: string;
+  filename?: string;
+  url: string;
+};
 
 // Bảng lưu trữ chi tiết các tin nhắn trong mỗi phiên chat
 export const messages = pgTable("messages", {
@@ -16,5 +23,6 @@ export const messages = pgTable("messages", {
     .references(() => chats.id, { onDelete: "cascade" }), // Tự động xóa tin nhắn nếu xóa phiên chat
   role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(), // Vai trò của người gửi
   content: text("content").notNull(), // Nội dung văn bản của tin nhắn
+  attachments: jsonb("attachments").$type<MessageAttachment[]>(), // Ảnh đính kèm (nếu có)
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
