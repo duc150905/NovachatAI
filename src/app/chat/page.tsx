@@ -13,6 +13,17 @@ export default function ChatLandingPage() {
   const [userName, setUserName] = useState<string>("bạn");
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationType, setVerificationType] = useState<"login" | "signup" | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>("gemini-2.5-flash");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("nc_model");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring persisted preference on mount, matches existing pattern in chat-sidebar.tsx
+    if (saved) setSelectedModel(saved);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("nc_model", selectedModel);
+  }, [selectedModel]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -127,6 +138,8 @@ export default function ChatLandingPage() {
             }}
             isLoading={isPending}
             stop={() => { }}
+            model={selectedModel}
+            onModelChange={setSelectedModel}
             className="bg-transparent w-full !p-0"
           />
         </div>
