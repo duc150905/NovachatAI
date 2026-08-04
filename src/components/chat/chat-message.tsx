@@ -22,16 +22,25 @@ interface Message {
 interface ChatMessageProps {
   message: Message;
   isLast?: boolean;
+  isLoading?: boolean;
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, text: string) => void;
 }
 
-export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: ChatMessageProps) {
+export default function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
+
+  const openEditor = () => {
+    // Re-seed from the latest content every time the editor is opened, so a
+    // stale value from a previous edit session (e.g. one silently dropped
+    // while a response was streaming) never lingers in the textarea.
+    setEditValue(message.content);
+    setIsEditing(true);
+  };
 
   const handleCopyMessage = async () => {
     try {
@@ -46,6 +55,7 @@ export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: C
   /* ── User message ── */
   if (isUser) {
     const submitEdit = () => {
+      if (isLoading) return;
       const trimmed = editValue.trim();
       if (!trimmed || !message.id) {
         setIsEditing(false);
@@ -70,6 +80,7 @@ export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: C
                 autoFocus
                 rows={2}
                 value={editValue}
+                disabled={isLoading}
                 onChange={(e) => setEditValue(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey) {
@@ -81,7 +92,7 @@ export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: C
                     setIsEditing(false);
                   }
                 }}
-                className="w-full bg-transparent border-0 outline-none text-[15px] leading-relaxed resize-none"
+                className="w-full bg-transparent border-0 outline-none text-[15px] leading-relaxed resize-none disabled:opacity-50"
                 style={{ color: "var(--nc-msg-text)" }}
               />
               <div className="flex justify-end gap-2 pt-2">
@@ -97,7 +108,8 @@ export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: C
                 </button>
                 <button
                   onClick={submitEdit}
-                  className="text-xs px-3 py-1.5 rounded-full bg-purple-600 text-white cursor-pointer"
+                  disabled={isLoading}
+                  className="text-xs px-3 py-1.5 rounded-full bg-purple-600 text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   Gửi
                 </button>
@@ -113,8 +125,9 @@ export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: C
         <div className="w-full max-w-3xl mx-auto flex justify-end items-start gap-1.5 px-4">
           {message.id && (
             <button
-              onClick={() => setIsEditing(true)}
-              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg transition cursor-pointer mt-1.5"
+              onClick={openEditor}
+              disabled={isLoading}
+              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg transition cursor-pointer mt-1.5 disabled:opacity-30 disabled:cursor-not-allowed"
               style={{ color: "var(--nc-sidebar-muted)" }}
               title="Sửa tin nhắn"
             >

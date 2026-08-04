@@ -95,6 +95,7 @@ export default function ChatMessages({
                 .join(""),
             }}
             isLast={index === messages.length - 1}
+            isLoading={isLoading}
             onRegenerate={onRegenerate}
             onEdit={onEdit}
           />
