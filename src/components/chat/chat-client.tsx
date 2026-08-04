@@ -54,7 +54,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [chatId]
   );
 
-  const { messages, sendMessage, status, stop, error } = useChat({
+  const { messages, sendMessage, regenerate, status, stop, error } = useChat({
     id: chatId,
     transport,
     messages: initialUIMessages,
@@ -112,8 +112,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     /* ĐỒNG BỘ: Ép layout cha của Client cũng phải tràn viền w-full h-full, không có padding bóp nghẹt input */
     <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative">
       {error && (
-        <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50">
-          Có lỗi xảy ra khi kết nối với AI. Vui lòng thử lại.
+        <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
+          <span>Có lỗi xảy ra khi kết nối với AI.</span>
+          <button
+            onClick={() => regenerate()}
+            className="underline font-medium hover:text-red-300 cursor-pointer"
+          >
+            Thử lại
+          </button>
         </div>
       )}
 
@@ -123,7 +129,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         isLoading={isLoading}
         status={status}
         onSelectSuggestion={handleSelectSuggestion}
-        chatInputComponent={renderChatInput} 
+        chatInputComponent={renderChatInput}
+        onRegenerate={(messageId) => regenerate({ messageId })}
       />
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}

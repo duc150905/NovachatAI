@@ -20,9 +20,11 @@ interface Message {
 
 interface ChatMessageProps {
   message: Message;
+  isLast?: boolean;
+  onRegenerate?: (messageId: string) => void;
 }
 
-export default function ChatMessage({ message }: ChatMessageProps) {
+export default function ChatMessage({ message, isLast, onRegenerate }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
@@ -174,12 +176,15 @@ export default function ChatMessage({ message }: ChatMessageProps) {
               >
                 <ThumbsDown className="h-4 w-4" />
               </button>
-              <button
-                className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
-                title="Thử lại"
-              >
-                <RefreshCw className="h-4 w-4" />
-              </button>
+              {isLast && message.id && (
+                <button
+                  onClick={() => onRegenerate?.(message.id!)}
+                  className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
+                  title="Tạo lại phản hồi"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                </button>
+              )}
               <button
                 onClick={handleCopyMessage}
                 className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
