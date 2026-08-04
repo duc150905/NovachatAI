@@ -2,12 +2,14 @@ import { google } from "@ai-sdk/google";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
+  isFileUIPart,
   streamText,
   type UIMessage,
 } from "ai";
 import { createClient } from "@/lib/supabase/server";
 import { db } from "@/db";
 import { chats, messages as dbMessages } from "@/db/schema";
+import type { MessageAttachment } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -36,6 +38,16 @@ function getMessageText(message: UIMessage | undefined) {
       .map((part) => part.text)
       .join("") ?? ""
   );
+}
+
+function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
+  const fileParts = message.parts.filter(isFileUIPart);
+  if (fileParts.length === 0) return null;
+  return fileParts.map((part) => ({
+    mediaType: part.mediaType,
+    filename: part.filename,
+    url: part.url,
+  }));
 }
 
 export async function POST(req: Request) {
@@ -80,24 +92,35 @@ Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị 
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.`,
       onFinish: async ({ text }) => {
         try {
-          if (!lastUserMessageText || !text) return;
+          const baseTime = Date.now();
+          const rows = messages.map((message, index) => ({
+            chatId,
+            role: message.role,
+            content: getMessageText(message),
+            attachments: getMessageAttachments(message),
+            createdAt: new Date(baseTime + index),
+          }));
 
-          await db.insert(dbMessages).values([
-            {
+          if (text) {
+            rows.push({
               chatId,
-              role: "user",
-              content: lastUserMessageText,
-            },
-            {
-              chatId,
-              role: "assistant",
+              role: "assistant" as const,
               content: text,
-            },
-          ]);
+              attachments: null,
+              createdAt: new Date(baseTime + rows.length),
+            });
+          }
+
+          await db.transaction(async (tx) => {
+            await tx.delete(dbMessages).where(eq(dbMessages.chatId, chatId));
+            if (rows.length > 0) {
+              await tx.insert(dbMessages).values(rows);
+            }
+          });
 
           // Cập nhật tiêu đề cuộc trò chuyện nếu tiêu đề hiện tại là mặc định "Cuộc trò chuyện mới"
           const currentChat = chatSession[0];
-          if (currentChat && currentChat.title === "Cuộc trò chuyện mới") {
+          if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
             const words = lastUserMessageText.trim().split(/\s+/);
             const newTitle = words.slice(0, 5).join(" ") + (words.length > 5 ? "..." : "");
             await db
