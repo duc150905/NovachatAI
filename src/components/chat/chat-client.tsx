@@ -79,6 +79,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [isLoading, sendMessage]
   );
 
+  const handleEditMessage = useCallback(
+    (messageId: string, text: string) => {
+      if (isLoading) return;
+      sendMessage({ text, messageId });
+    },
+    [isLoading, sendMessage]
+  );
+
   useEffect(() => {
     if (promptParam && !didSendInitialPrompt.current && initialMessages.length === 0) {
       didSendInitialPrompt.current = true;
@@ -131,6 +139,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         onSelectSuggestion={handleSelectSuggestion}
         chatInputComponent={renderChatInput}
         onRegenerate={(messageId) => regenerate({ messageId })}
+        onEdit={handleEditMessage}
       />
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}

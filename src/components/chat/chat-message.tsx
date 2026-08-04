@@ -9,6 +9,7 @@ import {
   ThumbsDown,
   RefreshCw,
   MoreHorizontal,
+  Pencil,
 } from "lucide-react";
 
 interface Message {
@@ -22,12 +23,15 @@ interface ChatMessageProps {
   message: Message;
   isLast?: boolean;
   onRegenerate?: (messageId: string) => void;
+  onEdit?: (messageId: string, text: string) => void;
 }
 
-export default function ChatMessage({ message, isLast, onRegenerate }: ChatMessageProps) {
+export default function ChatMessage({ message, isLast, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(message.content);
 
   const handleCopyMessage = async () => {
     try {
@@ -41,9 +45,82 @@ export default function ChatMessage({ message, isLast, onRegenerate }: ChatMessa
 
   /* ── User message ── */
   if (isUser) {
+    const submitEdit = () => {
+      const trimmed = editValue.trim();
+      if (!trimmed || !message.id) {
+        setIsEditing(false);
+        return;
+      }
+      onEdit?.(message.id, trimmed);
+      setIsEditing(false);
+    };
+
+    if (isEditing) {
+      return (
+        <div className="flex w-full justify-end py-3">
+          <div className="w-full max-w-3xl mx-auto flex justify-end px-4">
+            <div
+              className="max-w-[70%] w-full rounded-[20px] px-4 py-3"
+              style={{
+                backgroundColor: "var(--nc-user-msg-bg)",
+                border: "1px solid var(--nc-user-msg-border)",
+              }}
+            >
+              <textarea
+                autoFocus
+                rows={2}
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    submitEdit();
+                  }
+                  if (e.key === "Escape") {
+                    setEditValue(message.content);
+                    setIsEditing(false);
+                  }
+                }}
+                className="w-full bg-transparent border-0 outline-none text-[15px] leading-relaxed resize-none"
+                style={{ color: "var(--nc-msg-text)" }}
+              />
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  onClick={() => {
+                    setEditValue(message.content);
+                    setIsEditing(false);
+                  }}
+                  className="text-xs px-3 py-1.5 rounded-full cursor-pointer"
+                  style={{ color: "var(--nc-sidebar-muted)" }}
+                >
+                  Hủy
+                </button>
+                <button
+                  onClick={submitEdit}
+                  className="text-xs px-3 py-1.5 rounded-full bg-purple-600 text-white cursor-pointer"
+                >
+                  Gửi
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
-      <div className="flex w-full justify-end py-3">
-        <div className="w-full max-w-3xl mx-auto flex justify-end px-4">
+      <div className="flex w-full justify-end py-3 group">
+        <div className="w-full max-w-3xl mx-auto flex justify-end items-start gap-1.5 px-4">
+          {message.id && (
+            <button
+              onClick={() => setIsEditing(true)}
+              className="opacity-0 group-hover:opacity-100 p-1.5 rounded-lg transition cursor-pointer mt-1.5"
+              style={{ color: "var(--nc-sidebar-muted)" }}
+              title="Sửa tin nhắn"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          )}
           <div
             className="max-w-[70%] rounded-[20px] px-4 py-3 text-[15px] leading-relaxed break-words shadow-sm whitespace-pre-wrap"
             style={{

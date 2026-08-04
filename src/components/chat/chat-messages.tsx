@@ -12,6 +12,7 @@ interface ChatMessagesProps {
   onSelectSuggestion: (text: string) => void;
   chatInputComponent: React.ReactNode;
   onRegenerate: (messageId: string) => void;
+  onEdit: (messageId: string, text: string) => void;
 }
 
 export default function ChatMessages({
@@ -21,6 +22,7 @@ export default function ChatMessages({
   onSelectSuggestion,
   chatInputComponent,
   onRegenerate,
+  onEdit,
 }: ChatMessagesProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const [userName, setUserName] = useState<string>("bạn");
@@ -94,6 +96,7 @@ export default function ChatMessages({
             }}
             isLast={index === messages.length - 1}
             onRegenerate={onRegenerate}
+            onEdit={onEdit}
           />
         ))}
 
