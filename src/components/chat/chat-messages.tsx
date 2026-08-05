@@ -27,6 +27,7 @@ export default function ChatMessages({
 }: ChatMessagesProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const bottomAnchorRef = useRef<HTMLDivElement>(null);
   // Người dùng cuộn lên đọc lại thì ngừng tự kéo; cuộn về sát đáy thì bật lại.
   const stickToBottomRef = useRef(true);
   const [userName, setUserName] = useState<string>("bạn");
@@ -56,21 +57,33 @@ export default function ChatMessages({
   // lần nội dung nở ra, dù do token mới về hay do animation hiện thêm chữ.
   useEffect(() => {
     const content = contentRef.current;
-    const container = scrollContainerRef.current;
-    if (!content || !container) return;
+    if (!content) return;
 
-    const observer = new ResizeObserver(() => {
+    const scrollToBottom = () => {
       if (!stickToBottomRef.current) return;
-      // Đặt thẳng scrollTop thay vì scrollIntoView({ behavior: "smooth" }):
-      // nội dung nở vài pixel mỗi khung hình nên cuộn tức thì đã đủ mượt, còn
-      // cuộn "smooth" sẽ xếp chồng hàng chục animation mỗi giây gây giật.
-      container.scrollTop = container.scrollHeight;
-    });
 
+      // KHÔNG gán thẳng scrollTop cho một phần tử đã chọn sẵn: nếu phần tử đó
+      // không phải nơi cuộn thật (chuỗi flex lồng nhau rất dễ khiến vùng cuộn
+      // rơi vào một thẻ cha khác), lệnh gán sẽ im lặng không làm gì.
+      // `scrollIntoView` để trình duyệt tự tìm đúng vùng cuộn — đây cũng là cách
+      // code cũ hoạt động được. Dùng "auto" (tức thì) vì nội dung nở vài pixel
+      // mỗi khung hình, cuộn "smooth" sẽ xếp chồng hàng chục animation mỗi giây.
+      bottomAnchorRef.current?.scrollIntoView({ block: "end", behavior: "auto" });
+
+      // Bổ sung cho trường hợp vùng cuộn đúng là thẻ này: rẻ và vô hại nếu không.
+      const container = scrollContainerRef.current;
+      if (container && container.scrollHeight > container.clientHeight) {
+        container.scrollTop = container.scrollHeight;
+      }
+    };
+
+    const observer = new ResizeObserver(scrollToBottom);
     observer.observe(content);
+    scrollToBottom();
+
     return () => observer.disconnect();
     // Phụ thuộc vào việc danh sách đã được render hay chưa: khi chat còn trống,
-    // component trả về sớm màn hình chào nên hai ref trên chưa gắn vào DOM.
+    // component trả về sớm màn hình chào nên các ref trên chưa gắn vào DOM.
     // Không có dep này thì cuộc trò chuyện mới sẽ không bao giờ tự cuộn.
   }, [hasMessages]);
 
@@ -177,7 +190,8 @@ export default function ChatMessages({
       </div>
 
       {/* Scroll anchor */}
-      <div className="h-4" />
+      {/* Mốc neo để scrollIntoView bám vào đáy danh sách */}
+      <div ref={bottomAnchorRef} className="h-4" />
     </div>
   );
 }
