@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Git worktrees (e.g. .worktrees/<branch>) are nested full checkouts
+    // with their own .next/node_modules — ".next/**" above only matches
+    // the root-level folder, not nested ones, so exclude worktrees outright.
+    ".worktrees/**",
   ]),
 ]);
 
