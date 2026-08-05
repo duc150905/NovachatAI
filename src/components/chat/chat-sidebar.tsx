@@ -248,10 +248,10 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         <button
           onClick={handleNewChat}
           disabled={creatingId || isPending}
-          className={`w-full flex items-center gap-2 rounded-lg h-9 text-[14px] font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+          className={`w-full flex items-center gap-2 rounded-lg h-9 text-[14px] transition-colors cursor-pointer disabled:opacity-50 ${
             isCollapsed ? "justify-center px-0" : "px-2"
           }`}
-          style={{ color: "var(--nc-sb-text)" }}
+          style={{ color: "var(--nc-sb-muted)" }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           title="Cuộc trò chuyện mới"
