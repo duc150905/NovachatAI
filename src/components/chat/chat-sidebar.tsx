@@ -216,7 +216,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             >
               <Sparkles className="h-3 w-3 text-white" />
             </div>
-            <span className="font-medium text-[14px] truncate" style={{ color: "var(--nc-sb-text)" }}>
+            <span className="font-medium text-[15px] truncate" style={{ color: "var(--nc-sb-text)" }}>
               NovaChat
             </span>
           </Link>
@@ -239,7 +239,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         <button
           onClick={handleNewChat}
           disabled={creatingId || isPending}
-          className={`w-full flex items-center gap-2 rounded-lg h-8 text-[13px] transition-colors cursor-pointer disabled:opacity-50 ${
+          className={`w-full flex items-center gap-2 rounded-lg h-9 text-[14px] transition-colors cursor-pointer disabled:opacity-50 ${
             isCollapsed ? "justify-center px-0" : "px-2"
           }`}
           style={{ color: "var(--nc-sb-text)" }}
@@ -262,7 +262,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               localStorage.setItem("sidebar_collapsed", "false");
               setTimeout(() => document.getElementById("sidebar-search")?.focus(), 150);
             }}
-            className="w-full flex items-center justify-center rounded-lg h-8 transition-colors cursor-pointer"
+            className="w-full flex items-center justify-center rounded-lg h-9 transition-colors cursor-pointer"
             style={{ color: "var(--nc-sb-muted)" }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
@@ -271,7 +271,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             <Search className="h-4 w-4" />
           </button>
         ) : (
-          <div className="flex items-center gap-2 rounded-lg h-8 px-2">
+          <div className="flex items-center gap-2 rounded-lg h-9 px-2">
             <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
             <input
               id="sidebar-search"
@@ -279,7 +279,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               placeholder="Tìm kiếm"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 bg-transparent border-0 outline-none text-[13px] focus:ring-0 min-w-0"
+              className="flex-1 bg-transparent border-0 outline-none text-[14px] focus:ring-0 min-w-0"
               style={{ color: "var(--nc-sb-text)" }}
             />
           </div>
@@ -289,7 +289,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       {/* ── DANH SÁCH CHAT ── */}
       <div className="flex-1 overflow-y-auto px-2 pb-2" style={{ scrollbarWidth: "none" }}>
         {!isCollapsed && (
-          <p className="text-[11px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
+          <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             Gần đây
           </p>
         )}
@@ -316,7 +316,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             })}
           </div>
         ) : filteredSessions.length === 0 ? (
-          <p className="text-[12px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
+          <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
         ) : (
@@ -417,7 +417,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
-              className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[13px] cursor-pointer transition-all"
+              className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] cursor-pointer transition-all"
               style={{ backgroundImage: ACCENT_GRADIENT }}
               title={fullName}
             >
@@ -433,17 +433,17 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
             >
               <div
-                className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[13px] flex-shrink-0"
+                className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] flex-shrink-0"
                 style={{ backgroundImage: ACCENT_GRADIENT }}
               >
                 {initialLetter}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-medium truncate" style={{ color: "var(--nc-sb-text)" }}>
+                <p className="text-[14px] font-medium truncate" style={{ color: "var(--nc-sb-text)" }}>
                   {fullName}
                 </p>
                 {email && (
-                  <p className="text-[11px] truncate" style={{ color: "var(--nc-sb-muted)" }}>
+                  <p className="text-[12px] truncate" style={{ color: "var(--nc-sb-muted)" }}>
                     {email}
                   </p>
                 )}

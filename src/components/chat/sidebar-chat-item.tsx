@@ -56,11 +56,11 @@ export default function SidebarChatItem({
   if (isEditing) {
     return (
       <div
-        className="flex items-center gap-2 rounded-lg px-2 h-8"
+        className="flex items-center gap-2 rounded-lg px-2 h-9"
         style={{ backgroundColor: "var(--nc-sb-hover)" }}
       >
         <PencilLine
-          className="h-3.5 w-3.5 flex-shrink-0"
+          className="h-4 w-4 flex-shrink-0"
           style={{ color: "var(--nc-sb-muted)" }}
         />
         <input
@@ -72,7 +72,7 @@ export default function SidebarChatItem({
             if (e.key === "Escape") onCancelRename();
           }}
           onBlur={() => onConfirmRename(session.id)}
-          className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px]"
+          className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px]"
           style={{ color: "var(--nc-sb-text)" }}
         />
       </div>
@@ -85,11 +85,11 @@ export default function SidebarChatItem({
     <div className="relative">
       <Link
         href={`/chat/${session.id}`}
-        className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-8 text-[13px] transition-colors ${
+        className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-9 text-[14px] transition-colors ${
           isDeleting ? "opacity-50 pointer-events-none" : ""
         }`}
         style={{
-          color: isActive ? "var(--nc-sb-text)" : "var(--nc-sb-muted)",
+          color: isActive ? "var(--nc-sb-text)" : "var(--nc-sb-text-dim)",
           // Chat đang mở: nền gradient tím mờ + vạch tím bên trái để đánh dấu rõ.
           backgroundImage: isActive
             ? "linear-gradient(135deg, rgba(139,92,246,.28), rgba(99,102,241,.18))"
@@ -104,7 +104,7 @@ export default function SidebarChatItem({
         }}
       >
         <LeadingIcon
-          className="h-3.5 w-3.5 flex-shrink-0"
+          className="h-4 w-4 flex-shrink-0"
           style={{ color: isActive ? ACCENT : "var(--nc-sb-muted)" }}
         />
 
@@ -126,9 +126,9 @@ export default function SidebarChatItem({
           aria-label="Tuỳ chọn cuộc trò chuyện"
         >
           {isDeleting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <MoreHorizontal className="h-3.5 w-3.5" />
+            <MoreHorizontal className="h-4 w-4" />
           )}
         </button>
       </Link>
@@ -140,7 +140,7 @@ export default function SidebarChatItem({
             onClick={() => onToggleMenu(null)}
           />
           <div
-            className="absolute right-1 top-8 z-50 w-44 rounded-xl border p-1 shadow-xl animate-scale-in"
+            className="absolute right-1 top-9 z-50 w-44 rounded-xl border p-1 shadow-xl animate-scale-in"
             style={{
               backgroundColor: "var(--nc-popup-bg)",
               borderColor: "var(--nc-popup-border)",
@@ -194,7 +194,7 @@ function MenuItem({
     <button
       type="button"
       onClick={onClick}
-      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition cursor-pointer text-left"
+      className="w-full flex items-center gap-2.5 px-3 py-2 text-[14px] rounded-lg transition cursor-pointer text-left"
       style={{ color: danger ? "#ef4444" : "var(--nc-popup-text)" }}
       onMouseEnter={(e) => {
         e.currentTarget.style.backgroundColor = danger

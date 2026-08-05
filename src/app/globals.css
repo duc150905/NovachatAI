@@ -18,7 +18,11 @@
      liệu và vài chỗ khác dùng chung; đổi thẳng vào đó sẽ kéo theo cả vùng chat. */
   --nc-sb-bg:     #faf9f5;
   --nc-sb-hover:  #f0efe7;
-  --nc-sb-text:   #3d3d3a;
+  --nc-sb-text:   #2a2a28;
+  /* Tên chat chưa chọn: sáng hơn --nc-sb-muted khá nhiều. Dùng màu chữ phụ cho
+     tên chat sẽ khiến cả danh sách trông mờ; --nc-sb-muted chỉ để cho nhãn mục,
+     icon và email. */
+  --nc-sb-text-dim: #57554f;
   --nc-sb-muted:  #73716c;
   --nc-sb-border: #e8e6dc;
 
@@ -82,7 +86,8 @@
   /* Sidebar — tông ấm (xem ghi chú ở khối :root) */
   --nc-sb-bg:     #262624;
   --nc-sb-hover:  #2f2f2c;
-  --nc-sb-text:   #f5f4ef;
+  --nc-sb-text:   #ffffff;
+  --nc-sb-text-dim: #d6d3cc;
   --nc-sb-muted:  #8a8780;
   --nc-sb-border: #35352f;
 
