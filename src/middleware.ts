@@ -14,7 +14,12 @@ export const config = {
      * - _next/image (tệp tối ưu hóa hình ảnh)
      * - favicon.ico (tệp favicon)
      * - Các tệp hình ảnh tĩnh (svg, png, jpg, jpeg, gif, webp)
+     * - api/* — các route handler tự xác thực bằng supabase.auth.getUser().
+     *   Để middleware chạy ở đây nghĩa là mỗi request chat phải chờ THÊM một
+     *   vòng gọi mạng tới Supabase trước khi model được gọi, làm chậm rõ rệt
+     *   thời gian bắt đầu trả lời. (`/auth/callback` không nằm dưới /api nên
+     *   vẫn được middleware xử lý bình thường.)
      */
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

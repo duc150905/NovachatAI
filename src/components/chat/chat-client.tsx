@@ -110,10 +110,24 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [isLoading, pendingFile, sendMessage]
   );
 
+  // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
+  // handleEditMessage có tham chiếu ổn định, nhờ đó memo của ChatMessage
+  // không bị vô hiệu ở mọi tin nhắn cũ mỗi lần có token mới.
+  const messagesRef = useRef(messages);
+  const isLoadingRef = useRef(isLoading);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    isLoadingRef.current = isLoading;
+  }, [isLoading]);
+
   const handleEditMessage = useCallback(
     (messageId: string, text: string) => {
-      if (isLoading) return;
-      const target = messages.find((m) => m.id === messageId);
+      if (isLoadingRef.current) return;
+      const target = messagesRef.current.find((m) => m.id === messageId);
       const existingFileParts = target?.parts.filter(isFileUIPart) ?? [];
       if (existingFileParts.length > 0) {
         sendMessage({ text, files: existingFileParts, messageId });
@@ -121,7 +135,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         sendMessage({ text, messageId });
       }
     },
-    [isLoading, sendMessage, messages]
+    [sendMessage]
+  );
+
+  const handleRegenerate = useCallback(
+    (messageId: string) => {
+      regenerate({ messageId });
+    },
+    [regenerate]
   );
 
   useEffect(() => {
@@ -182,7 +203,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         status={status}
         onSelectSuggestion={handleSelectSuggestion}
         chatInputComponent={renderChatInput}
-        onRegenerate={(messageId) => regenerate({ messageId })}
+        onRegenerate={handleRegenerate}
         onEdit={handleEditMessage}
       />
 

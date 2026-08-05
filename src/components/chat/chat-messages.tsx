@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { UIMessage } from "ai";
+import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import ChatMessage from "./chat-message";
 import { createClient } from "@/lib/supabase/client";
@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 interface ChatMessagesProps {
   messages: UIMessage[];
   isLoading: boolean;
-  status?: string;
+  status?: ChatStatus;
   onSelectSuggestion: (text: string) => void;
   chatInputComponent: React.ReactNode;
   onRegenerate: (messageId: string) => void;
@@ -39,7 +39,10 @@ export default function ChatMessages({
   }, []);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    // Trong lúc stream, `messages` đổi theo từng token. Dùng "smooth" ở đây sẽ
+    // xếp chồng hàng chục animation cuộn mỗi giây gây giật; chỉ cuộn mượt khi
+    // đã stream xong (hoặc khi vừa thêm tin nhắn mới).
+    messagesEndRef.current?.scrollIntoView({ behavior: isLoading ? "auto" : "smooth" });
   }, [messages, isLoading]);
 
   const lastMsg = messages[messages.length - 1];
@@ -84,28 +87,34 @@ export default function ChatMessages({
       style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
     >
       <div className="w-full pb-4">
-        {messages.map((msg, index) => (
-          <ChatMessage
-            key={msg.id || index}
-            message={{
-              id: msg.id,
-              role: msg.role,
-              content: msg.parts
-                .filter((part) => part.type === "text")
-                .map((part) => part.text)
-                .join(""),
-              attachments: msg.parts.filter(isFileUIPart).map((part) => ({
-                mediaType: part.mediaType,
-                filename: part.filename,
-                url: part.url,
-              })),
-            }}
-            isLast={index === messages.length - 1}
-            isLoading={isLoading}
-            onRegenerate={onRegenerate}
-            onEdit={onEdit}
-          />
-        ))}
+        {messages.map((msg, index) => {
+          const isLast = index === messages.length - 1;
+          return (
+            <ChatMessage
+              key={msg.id || index}
+              message={{
+                id: msg.id,
+                role: msg.role,
+                content: msg.parts
+                  .filter((part) => part.type === "text")
+                  .map((part) => part.text)
+                  .join(""),
+                // Bật cờ này cho tin nhắn cuối khi AI đang trả lời, để ChatMessage
+                // render text thường thay vì parse lại toàn bộ Markdown mỗi token.
+                isStreaming: isLast && msg.role === "assistant" && status === "streaming",
+                attachments: msg.parts.filter(isFileUIPart).map((part) => ({
+                  mediaType: part.mediaType,
+                  filename: part.filename,
+                  url: part.url,
+                })),
+              }}
+              isLast={isLast}
+              isLoading={isLoading}
+              onRegenerate={onRegenerate}
+              onEdit={onEdit}
+            />
+          );
+        })}
 
         {/* ── Typing dots ── */}
         {showTypingDots && (

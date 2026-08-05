@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -28,7 +28,7 @@ interface ChatMessageProps {
   onEdit?: (messageId: string, text: string) => void;
 }
 
-export default function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
+function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
@@ -311,6 +311,26 @@ export default function ChatMessage({ message, isLast, isLoading, onRegenerate, 
     </div>
   );
 }
+
+// `message` là object literal mới ở mỗi lần render của ChatMessages, nên so sánh
+// nông mặc định của memo luôn trượt. So sánh theo giá trị để các tin nhắn cũ
+// không phải parse lại Markdown mỗi khi tin nhắn đang stream nhận thêm token.
+export default memo(ChatMessage, (prev, next) => {
+  const a = prev.message;
+  const b = next.message;
+  return (
+    a.id === b.id &&
+    a.role === b.role &&
+    a.content === b.content &&
+    a.isStreaming === b.isStreaming &&
+    prev.isLast === next.isLast &&
+    prev.isLoading === next.isLoading &&
+    prev.onRegenerate === next.onRegenerate &&
+    prev.onEdit === next.onEdit &&
+    (a.attachments?.length ?? 0) === (b.attachments?.length ?? 0) &&
+    (a.attachments ?? []).every((att, i) => att.url === b.attachments?.[i]?.url)
+  );
+});
 
 /* ── Code block component ── */
 // Keywords list for JS/TS/Python/Go/C++ etc.

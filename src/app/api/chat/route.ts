@@ -93,9 +93,10 @@ export async function POST(req: Request) {
 
     const result = streamText({
       model: google(GEMINI_MODEL),
-      // Model mới GA thường gặp quá tải tạm thời; tăng số lần thử lại (mặc định
-      // SDK là 2 = 3 lần gọi) để tự phục hồi sau khi Gemini báo "high demand".
-      maxRetries: 4,
+      // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
+      // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
+      // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
+      maxRetries: 2,
       messages: modelMessages,
       system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
