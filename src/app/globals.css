@@ -13,6 +13,15 @@
   --nc-sidebar-text:   #1f1f1f;
   --nc-sidebar-muted:  #5f6368;
 
+  /* Sidebar — tông ấm riêng cho khung bên trái.
+     Tách hẳn khỏi --nc-sidebar-* ở trên vì bộ đó còn được popup của ô nhập
+     liệu và vài chỗ khác dùng chung; đổi thẳng vào đó sẽ kéo theo cả vùng chat. */
+  --nc-sb-bg:     #faf9f5;
+  --nc-sb-hover:  #f0efe7;
+  --nc-sb-text:   #3d3d3a;
+  --nc-sb-muted:  #73716c;
+  --nc-sb-border: #e8e6dc;
+
   /* Main chat area */
   --nc-outer-bg: #f8f9fa;
   --nc-main-bg:  #ffffff;
@@ -69,6 +78,13 @@
   --nc-sidebar-border: #2d2f30;
   --nc-sidebar-text:   #e3e3e3;
   --nc-sidebar-muted:  #8e918f;
+
+  /* Sidebar — tông ấm (xem ghi chú ở khối :root) */
+  --nc-sb-bg:     #262624;
+  --nc-sb-hover:  #2f2f2c;
+  --nc-sb-text:   #f5f4ef;
+  --nc-sb-muted:  #8a8780;
+  --nc-sb-border: #35352f;
 
   /* Main chat area */
   --nc-outer-bg: #0a0a0f;

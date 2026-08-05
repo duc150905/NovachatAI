@@ -6,8 +6,9 @@ import { useParams, useRouter } from "next/navigation";
 import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
 import { logout } from "@/app/(auth)/actions";
 import { createClient } from "@/lib/supabase/client";
+import type { User } from "@supabase/supabase-js";
+import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import {
-  Trash2,
   LogOut,
   Sparkles,
   Loader2,
@@ -16,24 +17,17 @@ import {
   Sun,
   Moon,
   Plus,
-  PencilLine,
-  AlignJustify,
+  PanelLeft,
   MessageSquare,
   Pin,
-  PinOff,
 } from "lucide-react";
-
-interface ChatSession {
-  id: string;
-  userId: string;
-  title: string;
-  pinned: boolean;
-  createdAt: Date;
-}
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
 }
+
+const ACCENT = "#8B5CF6";
+const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
 
 // Helper: apply theme to <html>
 function applyTheme(theme: "light" | "dark") {
@@ -60,30 +54,35 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
-  const [user, setUser] = useState<any>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
   const [currentTheme, setCurrentTheme] = useState<"light" | "dark">("dark");
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
+  // Chỉ một menu "..." được mở tại một thời điểm, nên giữ ở đây thay vì để mỗi
+  // hàng tự quản lý state riêng.
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
   // ── Init ──────────────────────────────────────────────
   useEffect(() => {
-    // 1. Fetch user
     const supabase = createClient();
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) setUser(user);
     });
 
-    // 2. Restore collapse state
     const collapsed = localStorage.getItem("sidebar_collapsed") === "true";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục tuỳ chọn đã lưu khi mount
     setIsCollapsed(collapsed);
 
-    // 3. Restore theme (default: dark)
     const saved = (localStorage.getItem("theme") as "light" | "dark") || "dark";
     setCurrentTheme(saved);
     applyTheme(saved);
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- đồng bộ khi server trả danh sách mới
     setSessions(initialSessions);
   }, [initialSessions]);
 
@@ -117,9 +116,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   }, [creatingId, isPending, router]);
 
   const handleDeleteChat = useCallback(
-    (e: React.MouseEvent, chatId: string) => {
-      e.preventDefault();
-      e.stopPropagation();
+    (chatId: string) => {
       if (!confirm("Xóa cuộc trò chuyện này?")) return;
       setDeletingId(chatId);
       startTransition(async () => {
@@ -137,12 +134,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     [activeChatId, router]
   );
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editValue, setEditValue] = useState("");
-
-  const handleStartRename = useCallback((e: React.MouseEvent, session: ChatSession) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleStartRename = useCallback((session: ChatSession) => {
     setEditingId(session.id);
     setEditValue(session.title);
   }, []);
@@ -164,9 +156,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     [editValue]
   );
 
-  const handleTogglePin = useCallback((e: React.MouseEvent, session: ChatSession) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleTogglePin = useCallback((session: ChatSession) => {
     const nextPinned = !session.pinned;
     setSessions((prev) => prev.map((s) => (s.id === session.id ? { ...s, pinned: nextPinned } : s)));
     startTransition(async () => {
@@ -189,238 +179,167 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     if (confirm("Bạn muốn đăng xuất chứ?")) logout();
   }, []);
 
+  // Danh sách phẳng: chat đã ghim tự nổi lên đầu nhờ orderBy trong
+  // getChatSessions(), không cần tách mục riêng.
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
-  const pinnedSessions = filteredSessions.filter((s) => s.pinned);
-  const unpinnedSessions = filteredSessions.filter((s) => !s.pinned);
 
   const fullName =
     user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Người dùng";
   const email = user?.email || "";
   const initialLetter = fullName.charAt(0).toUpperCase();
 
-  const renderSessionItem = (session: ChatSession) => {
-    const isActive = activeChatId === session.id;
-    const isDeleting = deletingId === session.id;
-    const isEditingThis = editingId === session.id;
-
-    if (isEditingThis) {
-      return (
-        <div
-          key={session.id}
-          className="flex items-center gap-2 rounded-full px-3 py-2 bg-nc-sidebar-hover"
-        >
-          <input
-            autoFocus
-            value={editValue}
-            onChange={(e) => setEditValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleConfirmRename(session.id);
-              if (e.key === "Escape") setEditingId(null);
-            }}
-            onBlur={() => handleConfirmRename(session.id)}
-            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px] text-nc-sidebar"
-          />
-        </div>
-      );
-    }
-
-    return (
-      <Link
-        key={session.id}
-        href={`/chat/${session.id}`}
-        className={`group flex items-center justify-between rounded-full px-3 py-2.5 text-[13px] transition-colors ${
-          isActive
-            ? "bg-nc-sidebar-active text-nc-sidebar font-medium"
-            : "text-nc-muted hover:bg-nc-sidebar-hover hover:text-nc-sidebar"
-        } ${isDeleting ? "opacity-50 pointer-events-none" : ""}`}
-      >
-        <span className="truncate flex-1 pr-2">{session.title}</span>
-        <div className="flex items-center gap-0.5 flex-shrink-0">
-          <button
-            onClick={(e) => handleTogglePin(e, session)}
-            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-purple-500 transition-all cursor-pointer"
-            title={session.pinned ? "Bỏ ghim" : "Ghim"}
-          >
-            {session.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            onClick={(e) => handleStartRename(e, session)}
-            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-nc-sidebar transition-all cursor-pointer"
-            title="Đổi tên"
-          >
-            <PencilLine className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={(e) => handleDeleteChat(e, session.id)}
-            disabled={isDeleting}
-            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-red-500 transition-all cursor-pointer"
-            title="Xóa"
-          >
-            {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-      </Link>
-    );
-  };
-
   // ── Render ────────────────────────────────────────────
   return (
     <aside
-      className={`h-full flex flex-col relative z-20 flex-shrink-0 transition-all duration-300 bg-nc-sidebar border-r border-nc-sidebar ${
+      className={`h-full flex flex-col relative z-20 flex-shrink-0 transition-all duration-300 border-r ${
         isCollapsed ? "w-[68px]" : "w-[272px]"
       }`}
+      style={{
+        backgroundColor: "var(--nc-sb-bg)",
+        borderColor: "var(--nc-sb-border)",
+        color: "var(--nc-sb-text)",
+      }}
     >
       {/* ── HEADER ── */}
       <div
-        className={`flex items-center gap-2 px-3 py-3 ${
+        className={`flex items-center gap-2 px-2 py-3 ${
           isCollapsed ? "justify-center flex-col" : "justify-between"
         }`}
       >
-        {/* Toggle collapse */}
+        {!isCollapsed && (
+          <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
+            <div
+              className="h-[22px] w-[22px] rounded-md flex items-center justify-center flex-shrink-0"
+              style={{ backgroundImage: ACCENT_GRADIENT }}
+            >
+              <Sparkles className="h-3 w-3 text-white" />
+            </div>
+            <span className="font-medium text-[14px] truncate" style={{ color: "var(--nc-sb-text)" }}>
+              NovaChat
+            </span>
+          </Link>
+        )}
+
         <button
           onClick={toggleCollapse}
-          className="p-2 rounded-full text-nc-muted hover:bg-nc-sidebar-hover transition-colors cursor-pointer flex-shrink-0"
+          className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
+          style={{ color: "var(--nc-sb-muted)" }}
+          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
+          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           title={isCollapsed ? "Mở rộng" : "Thu gọn"}
         >
-          <AlignJustify className="h-5 w-5" />
+          <PanelLeft className="h-[18px] w-[18px]" />
         </button>
-
-        {!isCollapsed && (
-          <>
-            {/* Logo + Brand */}
-            <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 group">
-              <div className="h-8 w-8 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-lg flex items-center justify-center flex-shrink-0">
-                <Sparkles className="h-4 w-4 text-white" />
-              </div>
-              <span className="font-bold text-[15px] text-nc-sidebar truncate">NovaChat</span>
-            </Link>
-
-            {/* New chat button */}
-            <button
-              onClick={handleNewChat}
-              disabled={creatingId || isPending}
-              className="p-2 rounded-full text-nc-muted hover:bg-nc-sidebar-hover transition-colors cursor-pointer flex-shrink-0 disabled:opacity-50"
-              title="Cuộc trò chuyện mới"
-            >
-              {creatingId ? (
-                <Loader2 className="h-5 w-5 animate-spin text-purple-500" />
-              ) : (
-                <PencilLine className="h-5 w-5" />
-              )}
-            </button>
-          </>
-        )}
-
-        {/* Collapsed: new chat button */}
-        {isCollapsed && (
-          <button
-            onClick={handleNewChat}
-            disabled={creatingId || isPending}
-            className="p-2 rounded-full text-nc-muted hover:bg-nc-sidebar-hover transition-colors cursor-pointer disabled:opacity-50"
-            title="Cuộc trò chuyện mới"
-          >
-            {creatingId ? (
-              <Loader2 className="h-5 w-5 animate-spin text-purple-500" />
-            ) : (
-              <PencilLine className="h-5 w-5" />
-            )}
-          </button>
-        )}
       </div>
 
-      {/* ── SEARCH ── */}
-      {!isCollapsed ? (
-        <div className="px-3 pb-3">
-          <div className="flex items-center gap-2 bg-nc-sidebar-hover rounded-full px-4 py-2.5 hover:bg-nc-sidebar-active transition-colors">
-            <Search className="h-4 w-4 text-nc-muted flex-shrink-0" />
+      {/* ── HÀNG: TRÒ CHUYỆN MỚI + TÌM KIẾM ── */}
+      <div className="px-2 pb-2 space-y-0.5">
+        <button
+          onClick={handleNewChat}
+          disabled={creatingId || isPending}
+          className={`w-full flex items-center gap-2 rounded-lg h-8 text-[13px] transition-colors cursor-pointer disabled:opacity-50 ${
+            isCollapsed ? "justify-center px-0" : "px-2"
+          }`}
+          style={{ color: "var(--nc-sb-text)" }}
+          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
+          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+          title="Cuộc trò chuyện mới"
+        >
+          {creatingId ? (
+            <Loader2 className="h-4 w-4 animate-spin flex-shrink-0" style={{ color: ACCENT }} />
+          ) : (
+            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: ACCENT }} />
+          )}
+          {!isCollapsed && <span>Cuộc trò chuyện mới</span>}
+        </button>
+
+        {isCollapsed ? (
+          <button
+            onClick={() => {
+              setIsCollapsed(false);
+              localStorage.setItem("sidebar_collapsed", "false");
+              setTimeout(() => document.getElementById("sidebar-search")?.focus(), 150);
+            }}
+            className="w-full flex items-center justify-center rounded-lg h-8 transition-colors cursor-pointer"
+            style={{ color: "var(--nc-sb-muted)" }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+            title="Tìm kiếm"
+          >
+            <Search className="h-4 w-4" />
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 rounded-lg h-8 px-2">
+            <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
             <input
               id="sidebar-search"
               type="text"
               placeholder="Tìm kiếm"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="flex-1 bg-transparent border-0 outline-none text-nc-sidebar text-sm focus:ring-0 placeholder-[color:var(--nc-sidebar-muted)] min-w-0"
+              className="flex-1 bg-transparent border-0 outline-none text-[13px] focus:ring-0 min-w-0"
+              style={{ color: "var(--nc-sb-text)" }}
             />
           </div>
-        </div>
-      ) : (
-        <div className="px-2 pb-3 flex justify-center">
-          <button
-            onClick={() => {
-              setIsCollapsed(false);
-              setTimeout(() => document.getElementById("sidebar-search")?.focus(), 150);
-            }}
-            className="p-2 rounded-full text-nc-muted hover:bg-nc-sidebar-hover transition-colors cursor-pointer"
-            title="Tìm kiếm"
-          >
-            <Search className="h-5 w-5" />
-          </button>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* ── RECENT CHATS ── */}
-      <div
-        className="flex-1 overflow-y-auto px-2 pb-2 border-t border-nc-sidebar"
-        style={{ scrollbarWidth: "none" }}
-      >
+      {/* ── DANH SÁCH CHAT ── */}
+      <div className="flex-1 overflow-y-auto px-2 pb-2" style={{ scrollbarWidth: "none" }}>
         {!isCollapsed && (
-          <div className="px-3 py-2">
-            <span className="text-[11px] font-semibold text-nc-muted uppercase tracking-widest">
-              Gần đây
-            </span>
-          </div>
+          <p className="text-[11px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
+            Gần đây
+          </p>
         )}
 
         {isCollapsed ? (
-          /* Collapsed: show icon-only chat indicators */
-          <div className="flex flex-col items-center gap-1 pt-2">
+          <div className="flex flex-col items-center gap-0.5 pt-2">
             {filteredSessions.slice(0, 8).map((session) => {
               const isActive = activeChatId === session.id;
+              const Icon = session.pinned ? Pin : MessageSquare;
               return (
                 <Link
                   key={session.id}
                   href={`/chat/${session.id}`}
                   title={session.title}
-                  className={`p-2 rounded-full transition-colors ${
-                    isActive
-                      ? "bg-nc-sidebar-active text-nc-sidebar"
-                      : "text-nc-muted hover:bg-nc-sidebar-hover hover:text-nc-sidebar"
-                  }`}
+                  className="p-2 rounded-lg transition-colors"
+                  style={{
+                    color: isActive ? ACCENT : "var(--nc-sb-muted)",
+                    backgroundColor: isActive ? "var(--nc-sb-hover)" : "transparent",
+                  }}
                 >
-                  <MessageSquare className="h-5 w-5" />
+                  <Icon className="h-4 w-4" />
                 </Link>
               );
             })}
           </div>
         ) : filteredSessions.length === 0 ? (
-          <p className="text-[12px] text-nc-muted text-center py-6 px-3">
+          <p className="text-[12px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
         ) : (
-          <>
-            {pinnedSessions.length > 0 && (
-              <div className="px-3 pt-1 pb-1">
-                <span className="text-[11px] font-semibold text-nc-muted uppercase tracking-widest">
-                  Đã ghim
-                </span>
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {pinnedSessions.map((session) => renderSessionItem(session))}
-            </div>
-            {pinnedSessions.length > 0 && unpinnedSessions.length > 0 && (
-              <div className="px-3 pt-3 pb-1">
-                <span className="text-[11px] font-semibold text-nc-muted uppercase tracking-widest">
-                  Khác
-                </span>
-              </div>
-            )}
-            <div className="space-y-0.5">
-              {unpinnedSessions.map((session) => renderSessionItem(session))}
-            </div>
-          </>
+          <div className="space-y-0.5">
+            {filteredSessions.map((session) => (
+              <SidebarChatItem
+                key={session.id}
+                session={session}
+                isActive={activeChatId === session.id}
+                isDeleting={deletingId === session.id}
+                isEditing={editingId === session.id}
+                isMenuOpen={openMenuId === session.id}
+                editValue={editValue}
+                onEditValueChange={setEditValue}
+                onConfirmRename={handleConfirmRename}
+                onCancelRename={() => setEditingId(null)}
+                onToggleMenu={setOpenMenuId}
+                onStartRename={handleStartRename}
+                onTogglePin={handleTogglePin}
+                onDelete={handleDeleteChat}
+              />
+            ))}
+          </div>
         )}
       </div>
 
@@ -447,18 +366,20 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                       key={t}
                       onClick={() => handleThemeChange(t)}
                       className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left ${
-                        currentTheme === t ? "text-blue-500 font-semibold" : "text-nc-popup"
+                        currentTheme === t ? "font-semibold" : "text-nc-popup"
                       }`}
+                      style={currentTheme === t ? { color: ACCENT } : undefined}
                     >
                       {t === "light" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                       <span>{t === "light" ? "Sáng" : "Tối"}</span>
-                      {currentTheme === t && <span className="ml-auto text-blue-500 text-xs">✓</span>}
+                      {currentTheme === t && (
+                        <span className="ml-auto text-xs" style={{ color: ACCENT }}>✓</span>
+                      )}
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="space-y-0.5">
-                  {/* Theme toggle */}
                   <button
                     onClick={() => setShowThemeSubmenu(true)}
                     className="w-full flex items-center justify-between px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
@@ -478,7 +399,6 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
 
                   <div className="border-t border-nc-popup my-1" />
 
-                  {/* Logout */}
                   <button
                     onClick={handleLogout}
                     className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl text-red-500 hover:bg-red-500/10 transition cursor-pointer text-left"
@@ -494,29 +414,41 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
 
         {/* ── USER PROFILE ── */}
         {isCollapsed ? (
-          <div className="p-2 flex justify-center border-t border-nc-sidebar">
+          <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
-              className="h-9 w-9 bg-purple-600 rounded-full flex items-center justify-center text-white font-bold text-sm shadow cursor-pointer hover:ring-2 hover:ring-purple-400/40 transition-all"
+              className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[13px] cursor-pointer transition-all"
+              style={{ backgroundImage: ACCENT_GRADIENT }}
               title={fullName}
             >
               {initialLetter}
             </button>
           </div>
         ) : (
-          <div className="px-3 py-2 border-t border-nc-sidebar">
+          <div className="px-2 py-2 border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
-              className="w-full flex items-center gap-3 rounded-full px-2 py-2 hover:bg-nc-sidebar-hover transition-colors cursor-pointer text-left group"
+              className="w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition-colors cursor-pointer text-left group"
+              onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
+              onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
             >
-              <div className="h-9 w-9 bg-purple-600 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow">
+              <div
+                className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[13px] flex-shrink-0"
+                style={{ backgroundImage: ACCENT_GRADIENT }}
+              >
                 {initialLetter}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold text-nc-sidebar truncate">{fullName}</p>
-                {email && <p className="text-[11px] text-nc-muted truncate">{email}</p>}
+                <p className="text-[13px] font-medium truncate" style={{ color: "var(--nc-sb-text)" }}>
+                  {fullName}
+                </p>
+                {email && (
+                  <p className="text-[11px] truncate" style={{ color: "var(--nc-sb-muted)" }}>
+                    {email}
+                  </p>
+                )}
               </div>
-              <Settings className="h-4 w-4 text-nc-muted group-hover:text-nc-sidebar flex-shrink-0 transition-colors" />
+              <Settings className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
             </button>
           </div>
         )}

@@ -1,0 +1,210 @@
+"use client";
+
+import Link from "next/link";
+import {
+  Loader2,
+  MessageSquare,
+  MoreHorizontal,
+  PencilLine,
+  Pin,
+  PinOff,
+  Trash2,
+} from "lucide-react";
+
+export interface ChatSession {
+  id: string;
+  userId: string;
+  title: string;
+  pinned: boolean;
+  createdAt: Date;
+}
+
+interface SidebarChatItemProps {
+  session: ChatSession;
+  isActive: boolean;
+  isDeleting: boolean;
+  isEditing: boolean;
+  isMenuOpen: boolean;
+  editValue: string;
+  onEditValueChange: (value: string) => void;
+  onConfirmRename: (chatId: string) => void;
+  onCancelRename: () => void;
+  onToggleMenu: (chatId: string | null) => void;
+  onStartRename: (session: ChatSession) => void;
+  onTogglePin: (session: ChatSession) => void;
+  onDelete: (chatId: string) => void;
+}
+
+const ACCENT = "#8B5CF6";
+
+export default function SidebarChatItem({
+  session,
+  isActive,
+  isDeleting,
+  isEditing,
+  isMenuOpen,
+  editValue,
+  onEditValueChange,
+  onConfirmRename,
+  onCancelRename,
+  onToggleMenu,
+  onStartRename,
+  onTogglePin,
+  onDelete,
+}: SidebarChatItemProps) {
+  // ── Chế độ đổi tên: thay cả hàng bằng ô nhập ──
+  if (isEditing) {
+    return (
+      <div
+        className="flex items-center gap-2 rounded-lg px-2 h-8"
+        style={{ backgroundColor: "var(--nc-sb-hover)" }}
+      >
+        <PencilLine
+          className="h-3.5 w-3.5 flex-shrink-0"
+          style={{ color: "var(--nc-sb-muted)" }}
+        />
+        <input
+          autoFocus
+          value={editValue}
+          onChange={(e) => onEditValueChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onConfirmRename(session.id);
+            if (e.key === "Escape") onCancelRename();
+          }}
+          onBlur={() => onConfirmRename(session.id)}
+          className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px]"
+          style={{ color: "var(--nc-sb-text)" }}
+        />
+      </div>
+    );
+  }
+
+  const LeadingIcon = session.pinned ? Pin : MessageSquare;
+
+  return (
+    <div className="relative">
+      <Link
+        href={`/chat/${session.id}`}
+        className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-8 text-[13px] transition-colors ${
+          isDeleting ? "opacity-50 pointer-events-none" : ""
+        }`}
+        style={{
+          color: isActive ? "var(--nc-sb-text)" : "var(--nc-sb-muted)",
+          // Chat đang mở: nền gradient tím mờ + vạch tím bên trái để đánh dấu rõ.
+          backgroundImage: isActive
+            ? "linear-gradient(135deg, rgba(139,92,246,.28), rgba(99,102,241,.18))"
+            : "none",
+          borderLeft: isActive ? `2px solid ${ACCENT}` : "2px solid transparent",
+        }}
+        onMouseEnter={(e) => {
+          if (!isActive) e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)";
+        }}
+        onMouseLeave={(e) => {
+          if (!isActive) e.currentTarget.style.backgroundColor = "transparent";
+        }}
+      >
+        <LeadingIcon
+          className="h-3.5 w-3.5 flex-shrink-0"
+          style={{ color: isActive ? ACCENT : "var(--nc-sb-muted)" }}
+        />
+
+        <span className="truncate flex-1">{session.title}</span>
+
+        <button
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleMenu(isMenuOpen ? null : session.id);
+          }}
+          // Giữ nút hiện khi menu đang mở, nếu không nó biến mất ngay lúc chuột
+          // rời hàng để đi xuống menu.
+          className={`flex-shrink-0 p-1 rounded transition-opacity cursor-pointer ${
+            isMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+          }`}
+          style={{ color: "var(--nc-sb-muted)" }}
+          title="Tuỳ chọn"
+          aria-label="Tuỳ chọn cuộc trò chuyện"
+        >
+          {isDeleting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          )}
+        </button>
+      </Link>
+
+      {isMenuOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => onToggleMenu(null)}
+          />
+          <div
+            className="absolute right-1 top-8 z-50 w-44 rounded-xl border p-1 shadow-xl animate-scale-in"
+            style={{
+              backgroundColor: "var(--nc-popup-bg)",
+              borderColor: "var(--nc-popup-border)",
+              color: "var(--nc-popup-text)",
+            }}
+          >
+            <MenuItem
+              icon={session.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+              label={session.pinned ? "Bỏ ghim" : "Ghim"}
+              onClick={() => {
+                onTogglePin(session);
+                onToggleMenu(null);
+              }}
+            />
+            <MenuItem
+              icon={<PencilLine className="h-4 w-4" />}
+              label="Đổi tên"
+              onClick={() => {
+                onStartRename(session);
+                onToggleMenu(null);
+              }}
+            />
+            <MenuItem
+              icon={<Trash2 className="h-4 w-4" />}
+              label="Xóa"
+              danger
+              onClick={() => {
+                onToggleMenu(null);
+                onDelete(session.id);
+              }}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({
+  icon,
+  label,
+  onClick,
+  danger = false,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-2.5 px-3 py-2 text-[13px] rounded-lg transition cursor-pointer text-left"
+      style={{ color: danger ? "#ef4444" : "var(--nc-popup-text)" }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.backgroundColor = danger
+          ? "rgba(239,68,68,.1)"
+          : "var(--nc-popup-hover)";
+      }}
+      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
