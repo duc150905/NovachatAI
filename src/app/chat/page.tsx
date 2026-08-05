@@ -9,7 +9,6 @@ import { Loader2, CheckCircle2 } from "lucide-react";
 export default function ChatLandingPage() {
   const router = useRouter();
   const [input, setInput] = useState("");
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [isPending, startTransition] = useTransition();
   const [userName, setUserName] = useState<string>("bạn");
   const [isVerifying, setIsVerifying] = useState(false);
@@ -129,9 +128,10 @@ export default function ChatLandingPage() {
             isLoading={isPending}
             stop={() => { }}
             className="bg-transparent w-full !p-0"
-            pendingFile={pendingFile}
-            onFileSelect={setPendingFile}
-            onClearFile={() => setPendingFile(null)}
+            pendingFile={null}
+            onFileSelect={() => {}}
+            onClearFile={() => {}}
+            disableAttachments
           />
         </div>
 

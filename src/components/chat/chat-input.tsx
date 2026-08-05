@@ -20,6 +20,7 @@ interface ChatInputProps {
   pendingFile: File | null;
   onFileSelect: (file: File) => void;
   onClearFile: () => void;
+  disableAttachments?: boolean;
 }
 
 export default function ChatInput({
@@ -33,6 +34,7 @@ export default function ChatInput({
   pendingFile,
   onFileSelect,
   onClearFile,
+  disableAttachments = false,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -83,7 +85,11 @@ export default function ChatInput({
   };
 
   const stopListening = () => { recognitionRef.current?.stop(); setIsListening(false); };
-  const handleUploadClick = () => { fileInputRef.current?.click(); setShowPlusMenu(false); };
+  const handleUploadClick = () => {
+    if (disableAttachments) return;
+    fileInputRef.current?.click();
+    setShowPlusMenu(false);
+  };
 
   const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -160,10 +166,15 @@ export default function ChatInput({
                   color: "var(--nc-popup-text)",
                 }}
               >
-                <button type="button" onClick={handleUploadClick}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition cursor-pointer text-left font-medium"
-                  onMouseEnter={e => (e.currentTarget.style.backgroundColor = "var(--nc-sidebar-hover)")}
+                <button
+                  type="button"
+                  onClick={handleUploadClick}
+                  disabled={disableAttachments}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition text-left font-medium ${disableAttachments ? "opacity-40 cursor-not-allowed" : "cursor-pointer"
+                    }`}
+                  onMouseEnter={e => { if (!disableAttachments) e.currentTarget.style.backgroundColor = "var(--nc-sidebar-hover)"; }}
                   onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}
+                  title={disableAttachments ? "Hãy bắt đầu cuộc trò chuyện trước khi đính kèm ảnh" : undefined}
                 >
                   <Paperclip className="h-4 w-4 text-purple-500" />
                   <span>Tải tệp lên</span>
