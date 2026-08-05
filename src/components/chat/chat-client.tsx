@@ -161,7 +161,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative">
       {error && (
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
-          <span>Có lỗi xảy ra khi kết nối với AI.</span>
+          <span>
+            {/^Failed after \d+ attempts/.test(error.message)
+              ? "Model AI đang quá tải tạm thời, vui lòng thử lại sau ít phút."
+              : "Có lỗi xảy ra khi kết nối với AI."}
+          </span>
           <button
             onClick={() => regenerate()}
             className="underline font-medium hover:text-red-300 cursor-pointer"
