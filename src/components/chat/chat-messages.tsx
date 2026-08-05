@@ -25,7 +25,10 @@ export default function ChatMessages({
   onRegenerate,
   onEdit,
 }: ChatMessagesProps) {
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Người dùng cuộn lên đọc lại thì ngừng tự kéo; cuộn về sát đáy thì bật lại.
+  const stickToBottomRef = useRef(true);
   const [userName, setUserName] = useState<string>("bạn");
 
   useEffect(() => {
@@ -38,12 +41,45 @@ export default function ChatMessages({
     });
   }, []);
 
+  const hasMessages = messages.length > 0;
+
+  // Vừa có tin nhắn mới (người dùng gửi, hoặc AI bắt đầu trả lời) thì luôn kéo
+  // về đáy, kể cả khi trước đó người dùng đã cuộn lên đọc lại.
   useEffect(() => {
-    // Trong lúc stream, `messages` đổi theo từng token. Dùng "smooth" ở đây sẽ
-    // xếp chồng hàng chục animation cuộn mỗi giây gây giật; chỉ cuộn mượt khi
-    // đã stream xong (hoặc khi vừa thêm tin nhắn mới).
-    messagesEndRef.current?.scrollIntoView({ behavior: isLoading ? "auto" : "smooth" });
-  }, [messages, isLoading]);
+    stickToBottomRef.current = true;
+  }, [messages.length]);
+
+  // Bám đáy theo CHIỀU CAO THẬT của nội dung, không theo `messages`.
+  // Chữ được hiện dần bằng animation trong ChatMessage (xem use-smooth-text.ts),
+  // nên `messages` không đổi ở phần lớn các khung hình — nếu cuộn theo `messages`
+  // thì nội dung cứ cao dần mà thanh cuộn đứng yên. ResizeObserver bắt đúng mọi
+  // lần nội dung nở ra, dù do token mới về hay do animation hiện thêm chữ.
+  useEffect(() => {
+    const content = contentRef.current;
+    const container = scrollContainerRef.current;
+    if (!content || !container) return;
+
+    const observer = new ResizeObserver(() => {
+      if (!stickToBottomRef.current) return;
+      // Đặt thẳng scrollTop thay vì scrollIntoView({ behavior: "smooth" }):
+      // nội dung nở vài pixel mỗi khung hình nên cuộn tức thì đã đủ mượt, còn
+      // cuộn "smooth" sẽ xếp chồng hàng chục animation mỗi giây gây giật.
+      container.scrollTop = container.scrollHeight;
+    });
+
+    observer.observe(content);
+    return () => observer.disconnect();
+    // Phụ thuộc vào việc danh sách đã được render hay chưa: khi chat còn trống,
+    // component trả về sớm màn hình chào nên hai ref trên chưa gắn vào DOM.
+    // Không có dep này thì cuộc trò chuyện mới sẽ không bao giờ tự cuộn.
+  }, [hasMessages]);
+
+  const handleScroll = () => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
 
   const lastMsg = messages[messages.length - 1];
   const showTypingDots =
@@ -83,10 +119,12 @@ export default function ChatMessages({
   // ── Layout danh sách tin nhắn khi đã bắt đầu chat ──
   return (
     <div
+      ref={scrollContainerRef}
+      onScroll={handleScroll}
       className="flex-1 overflow-y-auto"
       style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
     >
-      <div className="w-full pb-4">
+      <div ref={contentRef} className="w-full pb-4">
         {messages.map((msg, index) => {
           const isLast = index === messages.length - 1;
           return (
@@ -139,7 +177,7 @@ export default function ChatMessages({
       </div>
 
       {/* Scroll anchor */}
-      <div ref={messagesEndRef} className="h-4" />
+      <div className="h-4" />
     </div>
   );
 }
