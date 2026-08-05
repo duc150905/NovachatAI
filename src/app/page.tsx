@@ -49,7 +49,7 @@ export default function Home() {
         </h1>
 
         <p className="text-slate-400 text-base md:text-lg max-w-xl leading-relaxed">
-          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 3.5 Flash Lite cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
+          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 3.5 Flash-Lite cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 pt-4">
