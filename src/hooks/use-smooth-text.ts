@@ -17,7 +17,13 @@ import { useEffect, useRef, useState } from "react";
  *
  * Tốc độ hiện chữ tự thích ứng: mỗi khung hình hiện một phần tỉ lệ với lượng
  * chữ đang chờ, nên khi model trả nhanh thì nó cũng hiện nhanh theo, không bao
- * giờ bị tụt lại phía sau luồng dữ liệu.
+ * giờ bị tụt lại quá xa phía sau luồng dữ liệu.
+ *
+ * QUAN TRỌNG: animation phải chạy nốt SAU KHI luồng đã đóng. Câu trả lời ngắn
+ * về hết chỉ trong ~350ms (~21 khung hình) — không đủ để hiện hết chữ. Nếu cứ
+ * hễ luồng đóng là nhảy sang hiện toàn bộ thì phần chưa kịp hiện sẽ đổ ra một
+ * cục, đúng triệu chứng "vẫn quăng ra hết câu trả lời". Vì vậy hook tự theo dõi
+ * việc mình còn nợ chữ hay không, và chỉ báo hết animation khi đã hiện trọn vẹn.
  */
 
 // Số khung hình để hiện hết phần chữ đang chờ. Nhỏ hơn = bám luồng sát hơn
@@ -26,16 +32,29 @@ const CATCH_UP_FRAMES = 8;
 // Luôn hiện ít nhất ngần này ký tự mỗi khung, để đoạn cuối không bị lê thê.
 const MIN_CHARS_PER_FRAME = 2;
 
-export function useSmoothText(fullText: string, enabled: boolean): string {
-  const [revealedLength, setRevealedLength] = useState(0);
+export function useSmoothText(
+  fullText: string,
+  isStreaming: boolean
+): { text: string; isAnimating: boolean } {
+  // Tin nhắn cũ tải từ DB đã có sẵn đủ chữ ngay lúc mount -> hiện luôn, không
+  // animate. Tin nhắn đang stream lúc mount còn rỗng -> tự nhiên bắt đầu từ 0.
+  const [revealedLength, setRevealedLength] = useState(fullText.length);
 
   // Giữ văn bản mới nhất trong ref để vòng lặp animation đọc được giá trị hiện
   // tại mà không phải khởi động lại mỗi khi có token mới về.
   const fullTextRef = useRef(fullText);
   fullTextRef.current = fullText;
 
+  // Đánh dấu tin nhắn này có stream, để phân biệt với tin nhắn cũ tải từ DB.
+  const everStreamedRef = useRef(false);
+  if (isStreaming) everStreamedRef.current = true;
+
+  // Còn nợ chữ chưa hiện thì vẫn phải chạy tiếp, kể cả luồng đã đóng.
+  const isCatchingUp = everStreamedRef.current && revealedLength < fullText.length;
+  const isAnimating = isStreaming || isCatchingUp;
+
   useEffect(() => {
-    if (!enabled) return;
+    if (!isAnimating) return;
 
     let frameId = requestAnimationFrame(function step() {
       setRevealedLength((current) => {
@@ -55,10 +74,12 @@ export function useSmoothText(fullText: string, enabled: boolean): string {
     });
 
     return () => cancelAnimationFrame(frameId);
-  }, [enabled]);
+  }, [isAnimating]);
 
-  // Khi đã stream xong, hiện trọn vẹn — không để animation giữ lại chữ nào.
-  if (!enabled) return fullText;
+  // Tin nhắn chưa từng stream (tải từ lịch sử): hiện nguyên văn, không cắt.
+  if (!everStreamedRef.current) {
+    return { text: fullText, isAnimating: false };
+  }
 
-  return fullText.slice(0, revealedLength);
+  return { text: fullText.slice(0, revealedLength), isAnimating };
 }

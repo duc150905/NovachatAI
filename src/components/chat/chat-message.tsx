@@ -32,7 +32,12 @@ interface ChatMessageProps {
 function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
-  const streamedContent = useSmoothText(message.content, message.isStreaming === true);
+  // `isAnimating` vẫn true một lúc sau khi luồng đóng, để hiện nốt phần chữ
+  // chưa kịp hiện thay vì quăng ra một cục.
+  const { text: streamedContent, isAnimating } = useSmoothText(
+    message.content,
+    message.isStreaming === true
+  );
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -181,7 +186,7 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
             className="text-[15px] leading-relaxed break-words"
             style={{ color: "var(--nc-msg-text)" }}
           >
-            {message.isStreaming ? (
+            {isAnimating ? (
               /* While streaming: plain text for smooth rendering */
               <p className="whitespace-pre-wrap">{streamedContent}</p>
             ) : (
@@ -259,8 +264,9 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
             )}
           </div>
 
-          {/* Feedback bar — only when not streaming */}
-          {!message.isStreaming && (
+          {/* Feedback bar — chỉ hiện khi đã hiện xong chữ, tránh nút nhấp nháy
+              rồi lại đổi vị trí khi phần chữ còn lại hiện nốt */}
+          {!isAnimating && (
             <div
               className="flex items-center gap-1 pt-1"
               style={{ color: "var(--nc-sidebar-muted)" }}
