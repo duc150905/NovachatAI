@@ -77,6 +77,47 @@ export default function ChatMessages({
       }
     };
 
+    // ─────────── CHẨN ĐOÁN TẠM THỜI — sẽ gỡ sau khi tìm ra nguyên nhân ───────────
+    // In ra Console đúng 1 lần, cho biết thẻ nào mới thật sự là vùng cuộn.
+    if (process.env.NODE_ENV === "development") {
+      let node: HTMLElement | null = content;
+      const chain: string[] = [];
+      let realScroller: string | null = null;
+
+      while (node && node !== document.body) {
+        const style = getComputedStyle(node);
+        const canScroll =
+          /(auto|scroll|overlay)/.test(style.overflowY) &&
+          node.scrollHeight > node.clientHeight;
+        chain.push(
+          `${node.tagName.toLowerCase()}.${node.className.toString().slice(0, 40)} ` +
+            `[overflowY=${style.overflowY} scrollH=${node.scrollHeight} clientH=${node.clientHeight}]` +
+            (canScroll ? "  <<< CUỘN ĐƯỢC" : "")
+        );
+        if (canScroll && !realScroller) realScroller = chain[chain.length - 1];
+        node = node.parentElement;
+      }
+
+      console.log(
+        "%c[NovaChat] Chẩn đoán cuộn",
+        "background:#7c3aed;color:#fff;padding:2px 6px;border-radius:4px",
+        {
+          "Thẻ mình đang nhắm tới (scrollContainerRef)": scrollContainerRef.current
+            ? {
+                scrollHeight: scrollContainerRef.current.scrollHeight,
+                clientHeight: scrollContainerRef.current.clientHeight,
+                cuonDuoc:
+                  scrollContainerRef.current.scrollHeight >
+                  scrollContainerRef.current.clientHeight,
+              }
+            : "KHÔNG GẮN ĐƯỢC",
+          "Vùng cuộn THẬT tìm thấy": realScroller ?? "KHÔNG TÌM THẤY THẺ NÀO CUỘN ĐƯỢC",
+          "Chuỗi thẻ cha (từ trong ra ngoài)": chain,
+        }
+      );
+    }
+    // ─────────────────────── HẾT PHẦN CHẨN ĐOÁN TẠM THỜI ───────────────────────
+
     const observer = new ResizeObserver(scrollToBottom);
     observer.observe(content);
     scrollToBottom();
