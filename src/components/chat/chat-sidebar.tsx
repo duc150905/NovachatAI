@@ -222,10 +222,10 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             >
               <Sparkles className="h-4 w-4 text-white" />
             </div>
-            {/* Gradient chữ kiểu landing page. Landing chỉ có nền tối nên nó dùng
-                trắng -> xám; ở đây phải cho chế độ sáng một dải đậm -> xám riêng,
-                nếu không chữ trắng sẽ tàng hình trên nền #faf9f5. */}
-            <span className="font-bold text-[15px] truncate bg-gradient-to-r from-[#2a2a28] to-[#8a8780] dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
+            {/* Chữ ngắn nên gradient trắng -> xám của landing page chỉ đọc được
+                như "chữ mờ dần", không như hiệu ứng chuyển sắc — bỏ gradient,
+                dùng màu đặc để rõ và sáng nhất trên nền tối. */}
+            <span className="font-bold text-[15px] truncate" style={{ color: "var(--nc-sb-text)" }}>
               Novachat AI
             </span>
           </Link>
