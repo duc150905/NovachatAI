@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   Pencil,
 } from "lucide-react";
+import { useSmoothText } from "@/hooks/use-smooth-text";
 
 interface Message {
   id?: string;
@@ -30,6 +31,8 @@ interface ChatMessageProps {
 
 function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
+  // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
+  const streamedContent = useSmoothText(message.content, message.isStreaming === true);
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -180,7 +183,7 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
           >
             {message.isStreaming ? (
               /* While streaming: plain text for smooth rendering */
-              <p className="whitespace-pre-wrap">{message.content}</p>
+              <p className="whitespace-pre-wrap">{streamedContent}</p>
             ) : (
               /* After done: full Markdown */
               <ReactMarkdown

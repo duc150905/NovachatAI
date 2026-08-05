@@ -97,6 +97,10 @@ export async function POST(req: Request) {
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
       maxRetries: 2,
+      // KHÔNG dùng `smoothStream` ở đây: đo thực tế cho thấy nó chặn luồng để rải
+      // chữ đều nhịp, kéo tổng thời gian một câu trả lời dài từ ~5.8s lên ~14.8s.
+      // Việc làm mượt được xử lý ở client (`useSmoothText`) — chữ đã về máy rồi
+      // nên hiện dần không tốn thêm thời gian.
       messages: modelMessages,
       system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
@@ -155,11 +159,14 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
     return createUIMessageStreamResponse({
       stream: result.toUIMessageStream(),
       headers: {
+        // SDK đã tự đặt text/event-stream, cache-control, connection,
+        // x-accel-buffering; ở đây chỉ bổ sung charset và no-transform.
+        // KHÔNG đặt "Content-Encoding": "none" — "none" không phải giá trị hợp lệ
+        // theo chuẩn HTTP (chỉ có gzip/br/deflate/identity), và một mã hoá lạ có
+        // thể khiến trình duyệt gom hết body rồi mới hiển thị, phá vỡ streaming.
+        // Việc tắt nén đã do `compress: false` trong next.config.ts đảm nhiệm.
         "Content-Type": "text/event-stream; charset=utf-8",
-        "Content-Encoding": "none",
-        "X-Accel-Buffering": "no",
         "Cache-Control": "no-cache, no-transform",
-        "Connection": "keep-alive",
       },
     });
   } catch (error) {
