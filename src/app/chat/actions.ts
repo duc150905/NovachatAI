@@ -44,7 +44,31 @@ export async function getChatSessions() {
     .select()
     .from(chats)
     .where(eq(chats.userId, user.id))
-    .orderBy(desc(chats.createdAt));
+    .orderBy(desc(chats.pinned), desc(chats.createdAt));
+}
+
+export async function renameChatSession(chatId: string, title: string) {
+  const user = await getRequiredUser();
+  const trimmed = title.trim().slice(0, 200);
+  if (!trimmed) throw new Error("Tên cuộc trò chuyện không được để trống");
+
+  await db
+    .update(chats)
+    .set({ title: trimmed })
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)));
+
+  revalidatePath("/chat");
+}
+
+export async function togglePinChatSession(chatId: string, pinned: boolean) {
+  const user = await getRequiredUser();
+
+  await db
+    .update(chats)
+    .set({ pinned })
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)));
+
+  revalidatePath("/chat");
 }
 
 // 3. Lấy tất cả tin nhắn trong một phiên chat
@@ -79,39 +103,4 @@ export async function deleteChatSession(chatId: string) {
 
   revalidatePath("/chat");
   // Không dùng redirect() ở đây — client-side sẽ xử lý điều hướng
-}
-// 5. Lưu một tin nhắn mới vào database (Cả tin nhắn của User và AI)
-export async function saveChatMessage({
-  chatId,
-  role,
-  content,
-}: {
-  chatId: string;
-  role: "system" | "user" | "assistant" | "tool";
-  content: string;
-}) {
-  const user = await getRequiredUser();
-
-  // Kiểm tra an ninh: Đảm bảo ông đang đòi lưu tin nhắn này đúng là chủ của phòng chat đó
-  const chatSession = await db
-    .select()
-    .from(chats)
-    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
-    .limit(1);
-
-  if (chatSession.length === 0) {
-    throw new Error("Không có quyền thêm tin nhắn vào cuộc trò chuyện này");
-  }
-
-  // Chạy lệnh INSERT vào bảng messages dưới Supabase
-  const [newMessage] = await db
-    .insert(messages)
-    .values({
-      chatId,
-      role,
-      content,
-    })
-    .returning();
-
-  return newMessage;
 }

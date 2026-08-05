@@ -3,7 +3,7 @@
 import { useState, useTransition, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { createChatSession, deleteChatSession } from "@/app/chat/actions";
+import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
 import { logout } from "@/app/(auth)/actions";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -19,12 +19,15 @@ import {
   PencilLine,
   AlignJustify,
   MessageSquare,
+  Pin,
+  PinOff,
 } from "lucide-react";
 
 interface ChatSession {
   id: string;
   userId: string;
   title: string;
+  pinned: boolean;
   createdAt: Date;
 }
 
@@ -100,7 +103,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       try {
         const newId = await createChatSession();
         setSessions((prev) => [
-          { id: newId, userId: "", title: "Cuộc trò chuyện mới", createdAt: new Date() },
+          { id: newId, userId: "", title: "Cuộc trò chuyện mới", pinned: false, createdAt: new Date() },
           ...prev,
         ]);
         router.push(`/chat/${newId}`);
@@ -134,6 +137,47 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     [activeChatId, router]
   );
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editValue, setEditValue] = useState("");
+
+  const handleStartRename = useCallback((e: React.MouseEvent, session: ChatSession) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setEditingId(session.id);
+    setEditValue(session.title);
+  }, []);
+
+  const handleConfirmRename = useCallback(
+    (chatId: string) => {
+      const title = editValue.trim();
+      setEditingId(null);
+      if (!title) return;
+      setSessions((prev) => prev.map((s) => (s.id === chatId ? { ...s, title } : s)));
+      startTransition(async () => {
+        try {
+          await renameChatSession(chatId, title);
+        } catch (err) {
+          console.error("Lỗi đổi tên chat:", err);
+        }
+      });
+    },
+    [editValue]
+  );
+
+  const handleTogglePin = useCallback((e: React.MouseEvent, session: ChatSession) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const nextPinned = !session.pinned;
+    setSessions((prev) => prev.map((s) => (s.id === session.id ? { ...s, pinned: nextPinned } : s)));
+    startTransition(async () => {
+      try {
+        await togglePinChatSession(session.id, nextPinned);
+      } catch (err) {
+        console.error("Lỗi ghim chat:", err);
+      }
+    });
+  }, []);
+
   const handleThemeChange = useCallback((theme: "light" | "dark") => {
     setCurrentTheme(theme);
     applyTheme(theme);
@@ -148,11 +192,78 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const filteredSessions = sessions.filter((s) =>
     s.title.toLowerCase().includes(searchQuery.toLowerCase())
   );
+  const pinnedSessions = filteredSessions.filter((s) => s.pinned);
+  const unpinnedSessions = filteredSessions.filter((s) => !s.pinned);
 
   const fullName =
     user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Người dùng";
   const email = user?.email || "";
   const initialLetter = fullName.charAt(0).toUpperCase();
+
+  const renderSessionItem = (session: ChatSession) => {
+    const isActive = activeChatId === session.id;
+    const isDeleting = deletingId === session.id;
+    const isEditingThis = editingId === session.id;
+
+    if (isEditingThis) {
+      return (
+        <div
+          key={session.id}
+          className="flex items-center gap-2 rounded-full px-3 py-2 bg-nc-sidebar-hover"
+        >
+          <input
+            autoFocus
+            value={editValue}
+            onChange={(e) => setEditValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleConfirmRename(session.id);
+              if (e.key === "Escape") setEditingId(null);
+            }}
+            onBlur={() => handleConfirmRename(session.id)}
+            className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[13px] text-nc-sidebar"
+          />
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        key={session.id}
+        href={`/chat/${session.id}`}
+        className={`group flex items-center justify-between rounded-full px-3 py-2.5 text-[13px] transition-colors ${
+          isActive
+            ? "bg-nc-sidebar-active text-nc-sidebar font-medium"
+            : "text-nc-muted hover:bg-nc-sidebar-hover hover:text-nc-sidebar"
+        } ${isDeleting ? "opacity-50 pointer-events-none" : ""}`}
+      >
+        <span className="truncate flex-1 pr-2">{session.title}</span>
+        <div className="flex items-center gap-0.5 flex-shrink-0">
+          <button
+            onClick={(e) => handleTogglePin(e, session)}
+            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-purple-500 transition-all cursor-pointer"
+            title={session.pinned ? "Bỏ ghim" : "Ghim"}
+          >
+            {session.pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            onClick={(e) => handleStartRename(e, session)}
+            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-nc-sidebar transition-all cursor-pointer"
+            title="Đổi tên"
+          >
+            <PencilLine className="h-3.5 w-3.5" />
+          </button>
+          <button
+            onClick={(e) => handleDeleteChat(e, session.id)}
+            disabled={isDeleting}
+            className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-red-500 transition-all cursor-pointer"
+            title="Xóa"
+          >
+            {isDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </Link>
+    );
+  };
 
   // ── Render ────────────────────────────────────────────
   return (
@@ -288,37 +399,28 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
         ) : (
-          <div className="space-y-0.5">
-            {filteredSessions.map((session) => {
-              const isActive = activeChatId === session.id;
-              const isDeleting = deletingId === session.id;
-              return (
-                <Link
-                  key={session.id}
-                  href={`/chat/${session.id}`}
-                  className={`group flex items-center justify-between rounded-full px-3 py-2.5 text-[13px] transition-colors ${
-                    isActive
-                      ? "bg-nc-sidebar-active text-nc-sidebar font-medium"
-                      : "text-nc-muted hover:bg-nc-sidebar-hover hover:text-nc-sidebar"
-                  } ${isDeleting ? "opacity-50 pointer-events-none" : ""}`}
-                >
-                  <span className="truncate flex-1 pr-2">{session.title}</span>
-                  <button
-                    onClick={(e) => handleDeleteChat(e, session.id)}
-                    disabled={isDeleting}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded-full text-nc-muted hover:text-red-500 transition-all cursor-pointer flex-shrink-0"
-                    title="Xóa"
-                  >
-                    {isDeleting ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </Link>
-              );
-            })}
-          </div>
+          <>
+            {pinnedSessions.length > 0 && (
+              <div className="px-3 pt-1 pb-1">
+                <span className="text-[11px] font-semibold text-nc-muted uppercase tracking-widest">
+                  Đã ghim
+                </span>
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {pinnedSessions.map((session) => renderSessionItem(session))}
+            </div>
+            {pinnedSessions.length > 0 && unpinnedSessions.length > 0 && (
+              <div className="px-3 pt-3 pb-1">
+                <span className="text-[11px] font-semibold text-nc-muted uppercase tracking-widest">
+                  Khác
+                </span>
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {unpinnedSessions.map((session) => renderSessionItem(session))}
+            </div>
+          </>
         )}
       </div>
 
