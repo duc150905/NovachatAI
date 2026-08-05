@@ -40,13 +40,11 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  // TIỆN ÍCH: Nếu đã đăng nhập mà truy cập trang `/login`, `/signup` hoặc trang chủ `/`, 
+  // TIỆN ÍCH: Nếu đã đăng nhập mà truy cập trang `/login` hoặc trang chủ `/`,
   // chuyển hướng thẳng vào trang `/chat`
   if (
     user &&
-    (request.nextUrl.pathname === "/login" ||
-      request.nextUrl.pathname === "/signup" ||
-      request.nextUrl.pathname === "/")
+    (request.nextUrl.pathname === "/login" || request.nextUrl.pathname === "/")
   ) {
     const url = request.nextUrl.clone();
     url.pathname = "/chat";
