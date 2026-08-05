@@ -78,7 +78,20 @@ step is a no-op cost-wise for typical chat lengths.
 with the landing page copy ("Gemini 2.5 Flash"). `GEMINI_MODEL` is also
 missing from `.env.example` (documented gap in `AGENTS.md`).
 
-**Design:**
+**Design (superseded 2026-08-05):** the original design below was built
+(model-picker dropdown, client-selectable `gemini-2.5-flash`/`gemini-2.5-pro`
+whitelist), reviewed, and merged onto the branch. The product owner then
+decided against giving users a model choice at all. Final decision: no
+picker UI, one hardcoded model server-side, `gemini-3.5-flash-lite`
+(confirmed a real, GA Gemini model id via web search — not a repeat of the
+original invalid-id bug). `GEMINI_MODEL` remains an optional env override of
+that single default; there is no client-supplied `model` field and no
+whitelist. The picker component, its `localStorage` hook, and the whitelist
+validation described below were all removed.
+
+<details>
+<summary>Original design (built, then reverted per product decision)</summary>
+
 - Fix the default to `"gemini-2.5-flash"`.
 - Add `"gemini-2.5-pro"` as a second, explicit option ("higher quality").
 - Add `GEMINI_MODEL` to `.env.example` with a comment.
@@ -89,6 +102,8 @@ missing from `.env.example` (documented gap in `AGENTS.md`).
   it against a whitelist (`["gemini-2.5-flash", "gemini-2.5-pro"]`) and
   falls back to the default if invalid — the client never controls
   arbitrary model strings sent to the Gemini API.
+
+</details>
 
 ## 3. Real Image Upload (multimodal)
 
