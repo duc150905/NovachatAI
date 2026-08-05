@@ -28,6 +28,9 @@ interface ChatSidebarProps {
 
 const ACCENT = "#8B5CF6";
 const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
+// Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
+// để hai màn hình nhìn là cùng một thương hiệu.
+const LOGO_GRADIENT = "linear-gradient(to top right, #a855f7, #3b82f6)";
 
 // Helper: apply theme to <html>
 function applyTheme(theme: "light" | "dark") {
@@ -211,13 +214,19 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         {!isCollapsed && (
           <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
             <div
-              className="h-[22px] w-[22px] rounded-md flex items-center justify-center flex-shrink-0"
-              style={{ backgroundImage: ACCENT_GRADIENT }}
+              className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
+              style={{
+                backgroundImage: LOGO_GRADIENT,
+                boxShadow: "0 8px 16px -6px rgba(168,85,247,.45)",
+              }}
             >
-              <Sparkles className="h-3 w-3 text-white" />
+              <Sparkles className="h-4 w-4 text-white" />
             </div>
-            <span className="font-medium text-[15px] truncate" style={{ color: "var(--nc-sb-text)" }}>
-              NovaChat
+            {/* Gradient chữ kiểu landing page. Landing chỉ có nền tối nên nó dùng
+                trắng -> xám; ở đây phải cho chế độ sáng một dải đậm -> xám riêng,
+                nếu không chữ trắng sẽ tàng hình trên nền #faf9f5. */}
+            <span className="font-bold text-[15px] truncate bg-gradient-to-r from-[#2a2a28] to-[#8a8780] dark:from-white dark:to-slate-400 bg-clip-text text-transparent">
+              Novachat AI
             </span>
           </Link>
         )}
@@ -248,9 +257,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           title="Cuộc trò chuyện mới"
         >
           {creatingId ? (
-            <Loader2 className="h-4 w-4 animate-spin flex-shrink-0" style={{ color: ACCENT }} />
+            <Loader2
+              className="h-4 w-4 animate-spin flex-shrink-0"
+              style={{ color: "var(--nc-sb-muted)" }}
+            />
           ) : (
-            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: ACCENT }} />
+            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
           )}
           {!isCollapsed && <span>Cuộc trò chuyện mới</span>}
         </button>
