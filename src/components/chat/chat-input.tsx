@@ -9,16 +9,12 @@ import {
   Database,
   Paperclip,
 } from "lucide-react";
-import ModelSelect from "./model-select";
-
 interface ChatInputProps {
   input: string;
   handleInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   isLoading: boolean;
   stop: () => void;
-  model: string;
-  onModelChange: (id: string) => void;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -29,8 +25,6 @@ export default function ChatInput({
   handleSubmit,
   isLoading,
   stop,
-  model,
-  onModelChange,
   className = "",
   style,
 }: ChatInputProps) {
@@ -92,10 +86,6 @@ export default function ChatInput({
   return (
     <div className={`px-4 pb-5 pt-3 relative z-20 ${className}`} style={style}>
       <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" />
-
-      <div className="max-w-3xl mx-auto flex justify-start px-1 pb-1.5">
-        <ModelSelect value={model} onChange={onModelChange} />
-      </div>
 
       {/* Single-row input container */}
       <form

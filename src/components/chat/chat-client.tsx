@@ -6,7 +6,6 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
-import { useSelectedModel } from "@/hooks/use-selected-model";
 
 interface DBMessage {
   id: string;
@@ -33,7 +32,6 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
   const [input, setInput] = useState("");
-  const [selectedModel, setSelectedModel] = useSelectedModel();
 
   const initialUIMessages = useMemo<UIMessage[]>(
     () =>
@@ -51,9 +49,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
-        body: { chatId, model: selectedModel },
+        body: { chatId },
       }),
-    [chatId, selectedModel]
+    [chatId]
   );
 
   const { messages, sendMessage, regenerate, status, stop, error } = useChat({
@@ -115,8 +113,6 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }}
       isLoading={isLoading}
       stop={stop}
-      model={selectedModel}
-      onModelChange={setSelectedModel}
     />
   );
 

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
 import { Loader2, CheckCircle2 } from "lucide-react";
-import { useSelectedModel } from "@/hooks/use-selected-model";
 
 export default function ChatLandingPage() {
   const router = useRouter();
@@ -14,7 +13,6 @@ export default function ChatLandingPage() {
   const [userName, setUserName] = useState<string>("bạn");
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationType, setVerificationType] = useState<"login" | "signup" | null>(null);
-  const [selectedModel, setSelectedModel] = useSelectedModel();
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -129,8 +127,6 @@ export default function ChatLandingPage() {
             }}
             isLoading={isPending}
             stop={() => { }}
-            model={selectedModel}
-            onModelChange={setSelectedModel}
             className="bg-transparent w-full !p-0"
           />
         </div>
