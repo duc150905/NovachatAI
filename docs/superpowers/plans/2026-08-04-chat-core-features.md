@@ -722,6 +722,8 @@ git commit -m "feat(chat): allow editing a sent user message"
 
 ## Task 6: Model picker
 
+**SUPERSEDED — see design spec §2. This task's picker UI was built, reviewed, then removed per a later product decision; the codebase now hardcodes a single model. Kept here only as a historical record — do not use this section to rebuild a picker.**
+
 **Files:**
 - Create: `src/components/chat/model-select.tsx`
 - Modify: `src/components/chat/chat-input.tsx`

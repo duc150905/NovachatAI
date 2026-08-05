@@ -18,6 +18,23 @@ export const dynamic = "force-dynamic";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 
+const SAFE_ATTACHMENT_URL_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+
+function isSafeAttachmentUrl(url: string): boolean {
+  if (!SAFE_ATTACHMENT_URL_PATTERN.test(url)) return false;
+  const base64Part = url.slice(url.indexOf(",") + 1);
+  // Base64 encodes 3 bytes as 4 chars; approximate decoded size without actually decoding.
+  const approxBytes = (base64Part.length * 3) / 4;
+  return approxBytes <= MAX_ATTACHMENT_BYTES;
+}
+
+const VALID_ROLES = new Set(["system", "user", "assistant", "tool"]);
+
+function isValidRole(role: string): role is "system" | "user" | "assistant" | "tool" {
+  return VALID_ROLES.has(role);
+}
+
 function getMessageText(message: UIMessage | undefined) {
   return (
     message?.parts
@@ -28,7 +45,7 @@ function getMessageText(message: UIMessage | undefined) {
 }
 
 function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
-  const fileParts = message.parts.filter(isFileUIPart);
+  const fileParts = message.parts.filter(isFileUIPart).filter((part) => isSafeAttachmentUrl(part.url));
   if (fileParts.length === 0) return null;
   return fileParts.map((part) => ({
     mediaType: part.mediaType,
@@ -68,7 +85,11 @@ export async function POST(req: Request) {
 
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
-    const modelMessages = await convertToModelMessages(messages);
+    const sanitizedMessages = messages.map((message) => ({
+      ...message,
+      parts: message.parts.filter((part) => !isFileUIPart(part) || isSafeAttachmentUrl(part.url)),
+    }));
+    const modelMessages = await convertToModelMessages(sanitizedMessages);
 
     const result = streamText({
       model: google(GEMINI_MODEL),
@@ -80,13 +101,15 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
       onFinish: async ({ text }) => {
         try {
           const baseTime = Date.now();
-          const rows = messages.map((message, index) => ({
-            chatId,
-            role: message.role,
-            content: getMessageText(message),
-            attachments: getMessageAttachments(message),
-            createdAt: new Date(baseTime + index),
-          }));
+          const rows = messages
+            .filter((message) => isValidRole(message.role))
+            .map((message, index) => ({
+              chatId,
+              role: message.role,
+              content: getMessageText(message),
+              attachments: getMessageAttachments(message),
+              createdAt: new Date(baseTime + index),
+            }));
 
           if (text) {
             rows.push({
@@ -98,6 +121,10 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
             });
           }
 
+          // NOTE: this delete-then-reinsert is last-writer-wins across concurrent tabs/requests
+          // for the same chat — a stale second request can overwrite messages a newer one already
+          // persisted. Acceptable for now (single-user-per-chat usage pattern); revisit if
+          // multi-tab/concurrent editing becomes a real use case.
           await db.transaction(async (tx) => {
             await tx.delete(dbMessages).where(eq(dbMessages.chatId, chatId));
             if (rows.length > 0) {

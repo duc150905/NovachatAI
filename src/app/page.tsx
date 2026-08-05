@@ -49,7 +49,7 @@ export default function Home() {
         </h1>
 
         <p className="text-slate-400 text-base md:text-lg max-w-xl leading-relaxed">
-          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 2.5 Flash cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
+          Nền tảng chatbot AI thế hệ mới được xây dựng trên Next.js và tích hợp mô hình Gemini 3.5 Flash Lite cực nhanh, giúp nâng tầm trải nghiệm cá nhân của bạn.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 pt-4">
@@ -80,7 +80,7 @@ export default function Home() {
             </div>
             <h3 className="font-semibold text-slate-200">Trí tuệ Gemini</h3>
             <p className="text-slate-400 text-xs leading-relaxed">
-              Vận hành bởi Gemini 2.5 Flash – mô hình mạnh mẽ, hiệu quả và tối ưu của Google.
+              Vận hành bởi Gemini 3.5 Flash-Lite – mô hình mạnh mẽ, hiệu quả và tối ưu của Google.
             </p>
           </div>
 

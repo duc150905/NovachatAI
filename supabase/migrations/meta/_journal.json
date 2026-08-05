@@ -15,6 +15,13 @@
       "when": 1785854281712,
       "tag": "0001_omniscient_drax",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785930744297,
+      "tag": "0002_cool_king_cobra",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage, type FileUIPart } from "ai";
+import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import type { MessageAttachment } from "@/db/schema";
@@ -98,7 +98,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
 
       if (fileToSend) {
         const part = await fileToFileUIPart(fileToSend);
-        sendMessage({ text: trimmedText, files: [part] });
+        if (trimmedText) {
+          sendMessage({ text: trimmedText, files: [part] });
+        } else {
+          sendMessage({ files: [part] });
+        }
       } else {
         sendMessage({ text: trimmedText });
       }
@@ -109,9 +113,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const handleEditMessage = useCallback(
     (messageId: string, text: string) => {
       if (isLoading) return;
-      sendMessage({ text, messageId });
+      const target = messages.find((m) => m.id === messageId);
+      const existingFileParts = target?.parts.filter(isFileUIPart) ?? [];
+      if (existingFileParts.length > 0) {
+        sendMessage({ text, files: existingFileParts, messageId });
+      } else {
+        sendMessage({ text, messageId });
+      }
     },
-    [isLoading, sendMessage]
+    [isLoading, sendMessage, messages]
   );
 
   useEffect(() => {
