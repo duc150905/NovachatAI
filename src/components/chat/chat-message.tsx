@@ -17,6 +17,7 @@ interface Message {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   isStreaming?: boolean;
+  attachments?: { mediaType: string; filename?: string; url: string }[];
 }
 
 interface ChatMessageProps {
@@ -142,6 +143,17 @@ export default function ChatMessage({ message, isLast, isLoading, onRegenerate, 
               color: "var(--nc-msg-text)",
             }}
           >
+            {message.attachments?.map((att, i) =>
+              att.mediaType.startsWith("image/") ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={i}
+                  src={att.url}
+                  alt={att.filename || "Ảnh đính kèm"}
+                  className="max-w-[240px] max-h-[240px] rounded-xl mb-2 object-cover"
+                />
+              ) : null
+            )}
             {message.content}
           </div>
         </div>

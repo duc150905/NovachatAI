@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
+import { isFileUIPart } from "ai";
 import ChatMessage from "./chat-message";
 import { createClient } from "@/lib/supabase/client";
 
@@ -93,6 +94,11 @@ export default function ChatMessages({
                 .filter((part) => part.type === "text")
                 .map((part) => part.text)
                 .join(""),
+              attachments: msg.parts.filter(isFileUIPart).map((part) => ({
+                mediaType: part.mediaType,
+                filename: part.filename,
+                url: part.url,
+              })),
             }}
             isLast={index === messages.length - 1}
             isLoading={isLoading}

@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, type UIMessage, type FileUIPart } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
+import type { MessageAttachment } from "@/db/schema";
 
 interface DBMessage {
   id: string;
   chatId: string;
   role: "system" | "user" | "assistant" | "tool";
   content: string;
+  attachments?: MessageAttachment[] | null;
   createdAt: Date;
 }
 
@@ -32,6 +34,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
   const [input, setInput] = useState("");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+
+  const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve({ type: "file", mediaType: file.type, filename: file.name, url: reader.result as string });
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
 
   const initialUIMessages = useMemo<UIMessage[]>(
     () =>
@@ -40,7 +51,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         .map((m) => ({
           id: m.id,
           role: m.role,
-          parts: [{ type: "text", text: m.content }],
+          parts: [
+            { type: "text" as const, text: m.content },
+            ...(m.attachments ?? []).map((att) => ({
+              type: "file" as const,
+              mediaType: att.mediaType,
+              filename: att.filename,
+              url: att.url,
+            })),
+          ],
         })),
     [initialMessages]
   );
@@ -69,14 +88,22 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const isLoading = status === "submitted" || status === "streaming";
 
   const submitText = useCallback(
-    (text: string) => {
+    async (text: string) => {
       const trimmedText = text.trim();
-      if (!trimmedText || isLoading) return;
+      if ((!trimmedText && !pendingFile) || isLoading) return;
 
       setInput("");
-      sendMessage({ text: trimmedText });
+      const fileToSend = pendingFile;
+      setPendingFile(null);
+
+      if (fileToSend) {
+        const part = await fileToFileUIPart(fileToSend);
+        sendMessage({ text: trimmedText, files: [part] });
+      } else {
+        sendMessage({ text: trimmedText });
+      }
     },
-    [isLoading, sendMessage]
+    [isLoading, pendingFile, sendMessage]
   );
 
   const handleEditMessage = useCallback(
@@ -113,6 +140,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }}
       isLoading={isLoading}
       stop={stop}
+      pendingFile={pendingFile}
+      onFileSelect={setPendingFile}
+      onClearFile={() => setPendingFile(null)}
     />
   );
 

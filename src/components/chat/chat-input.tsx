@@ -17,6 +17,9 @@ interface ChatInputProps {
   stop: () => void;
   className?: string;
   style?: React.CSSProperties;
+  pendingFile: File | null;
+  onFileSelect: (file: File) => void;
+  onClearFile: () => void;
 }
 
 export default function ChatInput({
@@ -27,6 +30,9 @@ export default function ChatInput({
   stop,
   className = "",
   style,
+  pendingFile,
+  onFileSelect,
+  onClearFile,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -78,14 +84,43 @@ export default function ChatInput({
 
   const stopListening = () => { recognitionRef.current?.stop(); setIsListening(false); };
   const handleUploadClick = () => { fileInputRef.current?.click(); setShowPlusMenu(false); };
+
+  const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
-    if (f) alert(`Đã đính kèm: ${f.name}`);
+    e.target.value = "";
+    if (!f) return;
+    if (!ACCEPTED_IMAGE_TYPES.includes(f.type)) {
+      alert("Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WEBP.");
+      return;
+    }
+    if (f.size > MAX_IMAGE_BYTES) {
+      alert("Ảnh vượt quá giới hạn 4MB.");
+      return;
+    }
+    onFileSelect(f);
   };
 
   return (
     <div className={`px-4 pb-5 pt-3 relative z-20 ${className}`} style={style}>
-      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" />
+      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/jpeg,image/png,image/webp" />
+
+      {pendingFile && (
+        <div className="max-w-3xl mx-auto px-2 pb-2 flex items-center gap-2">
+          <div
+            className="flex items-center gap-2 text-xs rounded-full px-3 py-1.5"
+            style={{ backgroundColor: "var(--nc-sidebar-hover)", color: "var(--nc-sidebar-muted)" }}
+          >
+            <Paperclip className="h-3.5 w-3.5" />
+            <span className="truncate max-w-[160px]">{pendingFile.name}</span>
+            <button type="button" onClick={onClearFile} className="hover:text-red-500 cursor-pointer">
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Single-row input container */}
       <form
@@ -133,13 +168,14 @@ export default function ChatInput({
                   <Paperclip className="h-4 w-4 text-purple-500" />
                   <span>Tải tệp lên</span>
                 </button>
-                <button type="button" onClick={() => { alert("Tính năng đang phát triển."); setShowPlusMenu(false); }}
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl transition cursor-pointer text-left font-medium"
-                  onMouseEnter={e => (e.currentTarget.style.backgroundColor = "var(--nc-sidebar-hover)")}
-                  onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}
+                <button
+                  type="button"
+                  disabled
+                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl text-left font-medium opacity-40 cursor-not-allowed"
+                  title="Sắp ra mắt"
                 >
                   <Database className="h-4 w-4 text-blue-500" />
-                  <span>Thêm từ Drive</span>
+                  <span>Thêm từ Drive (sắp ra mắt)</span>
                 </button>
               </div>
             </>
@@ -191,15 +227,15 @@ export default function ChatInput({
           ) : (
             <button
               type="submit"
-              disabled={!trimmedInput}
+              disabled={!trimmedInput && !pendingFile}
               className="w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition-all disabled:pointer-events-none disabled:opacity-40 hover:opacity-90 active:scale-95"
               style={{
-                backgroundImage: trimmedInput
+                backgroundImage: (trimmedInput || pendingFile)
                   ? "linear-gradient(135deg, #8B5CF6 0%, #6366F1 50%, #3B82F6 100%)"
                   : "none",
-                backgroundColor: trimmedInput ? "transparent" : "var(--nc-sidebar-hover)",
-                color: trimmedInput ? "white" : "var(--nc-sidebar-muted)",
-                boxShadow: trimmedInput ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
+                backgroundColor: (trimmedInput || pendingFile) ? "transparent" : "var(--nc-sidebar-hover)",
+                color: (trimmedInput || pendingFile) ? "white" : "var(--nc-sidebar-muted)",
+                boxShadow: (trimmedInput || pendingFile) ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
               }}
               title="Gửi"
             >
