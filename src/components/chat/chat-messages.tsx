@@ -68,19 +68,35 @@ export default function ChatMessages({
     observer.observe(content);
     scrollToBottom();
 
-    // Trong lúc AI đang trả lời thì bám đáy theo TỪNG KHUNG HÌNH, không chỉ dựa
-    // vào ResizeObserver. Đây là bảo đảm trực tiếp cho đúng thứ người dùng cần
-    // ("chữ hiện tới đâu, màn hình theo tới đó"), không phụ thuộc vào việc
-    // observer có kịp kích hoạt trước khi trình duyệt vẽ hay không. Chỉ chạy khi
-    // đang stream nên không tốn gì lúc rảnh.
+    // Bám đáy theo TỪNG KHUNG HÌNH, không chỉ dựa vào ResizeObserver. Đây là bảo
+    // đảm trực tiếp cho đúng thứ người dùng cần ("chữ hiện tới đâu, màn hình theo
+    // tới đó"), không phụ thuộc vào việc observer có kịp kích hoạt trước khi
+    // trình duyệt vẽ hay không.
+    //
+    // Vòng lặp KHÔNG dừng ngay khi hết stream: use-smooth-text.ts giới hạn tốc độ
+    // hiện chữ nên phần chữ còn lại vẫn dâng lên thêm vài giây sau khi dữ liệu đã
+    // về xong. Vì vậy chạy tiếp cho tới khi chiều cao nội dung đứng yên hẳn.
     let frameId = 0;
-    if (isLoading) {
-      const pin = () => {
-        scrollToBottom();
-        frameId = requestAnimationFrame(pin);
-      };
+    let lastHeight = content.scrollHeight;
+    let idleFrames = 0;
+
+    const pin = () => {
+      scrollToBottom();
+
+      const height = content.scrollHeight;
+      if (height !== lastHeight) {
+        lastHeight = height;
+        idleFrames = 0;
+      } else {
+        idleFrames++;
+      }
+
+      // Đã hết stream và nội dung im được ~0.5s thì thôi, khỏi chạy vô ích.
+      if (!isLoading && idleFrames > 30) return;
       frameId = requestAnimationFrame(pin);
-    }
+    };
+
+    frameId = requestAnimationFrame(pin);
 
     return () => {
       observer.disconnect();

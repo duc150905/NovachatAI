@@ -31,6 +31,18 @@ import { useEffect, useRef, useState } from "react";
 const CATCH_UP_FRAMES = 8;
 // Luôn hiện ít nhất ngần này ký tự mỗi khung, để đoạn cuối không bị lê thê.
 const MIN_CHARS_PER_FRAME = 2;
+// Trần mỗi khung hình. Đây là thứ quyết định cảm giác nhanh/chậm.
+//
+// Không có trần thì tốc độ hiện chữ bị Gemini quyết định: model trả ~90 ký tự
+// mỗi ~100ms, nên vòng lặp phải nhả tới ~22 ký tự (≈4 từ) trong một khung hình
+// mới bám kịp — mắt đọc ra thành "quăng cả cụm" chứ không phải gõ chữ.
+//
+// Đo trên câu trả lời dài thật (4296 ký tự về trong 4548ms):
+//   không trần → 158 từ/giây, nhảy 4,0 từ/khung, xong sau 4,9s
+//   trần 8     →  85 từ/giây, nhảy 1,5 từ/khung, xong sau 9,2s
+// Đánh đổi là câu dài hiện xong muộn hơn lúc dữ liệu về xong khoảng 4,6 giây —
+// chữ đã nằm sẵn trong máy, hiện chậm nghĩa là cố tình giữ lại.
+const MAX_CHARS_PER_FRAME = 8;
 
 export function useSmoothText(
   fullText: string,
@@ -63,9 +75,9 @@ export function useSmoothText(
         if (current >= target) return Math.min(current, target);
 
         const remaining = target - current;
-        const advance = Math.max(
-          MIN_CHARS_PER_FRAME,
-          Math.ceil(remaining / CATCH_UP_FRAMES)
+        const advance = Math.min(
+          MAX_CHARS_PER_FRAME,
+          Math.max(MIN_CHARS_PER_FRAME, Math.ceil(remaining / CATCH_UP_FRAMES))
         );
         return Math.min(target, current + advance);
       });
