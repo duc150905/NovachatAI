@@ -4,15 +4,15 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
 import AuthStatusCard from "@/components/auth/auth-status-card";
-import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft } from "lucide-react";
+import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft, MailCheck } from "lucide-react";
 
 export default function LoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  // Tách riêng khỏi `successMessage`: chỉ luồng ĐĂNG KÝ mới phải khoá nút gửi
-  // (chờ xác nhận email, bấm lại sẽ gọi signup lần nữa và báo lỗi). Còn thông báo
-  // "đã gửi link đặt lại mật khẩu" cũng dùng successMessage, nhưng lúc đó người
-  // dùng vẫn phải đăng nhập được nếu chợt nhớ ra mật khẩu.
+  // Khoá nút gửi trong lúc chờ xác nhận email sau khi ĐĂNG KÝ — bấm lại sẽ gọi
+  // signup lần nữa với cùng email và nhận lỗi ngay dưới thông báo thành công.
   const [awaitingEmailVerification, setAwaitingEmailVerification] = useState(false);
+  // Khác null nghĩa là vừa gửi link đặt lại mật khẩu tới địa chỉ này.
+  const [sentResetTo, setSentResetTo] = useState<string | null>(null);
   const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
@@ -65,6 +65,14 @@ export default function LoginPage() {
             channel.close();
             window.location.href = "/chat";
           }, 2000);
+        }
+
+        // Người dùng vừa đổi xong mật khẩu ở tab mở từ link trong email. Tab này
+        // đang đứng ở màn hình "kiểm tra hộp thư" — nội dung đã cũ, và phiên đăng
+        // nhập cũng đã được tạo, nên cứ vào thẳng chat.
+        if (event.data?.type === "PASSWORD_RESET_DONE") {
+          channel.close();
+          window.location.href = "/chat";
         }
       };
 
@@ -142,9 +150,12 @@ export default function LoginPage() {
   const handleForgotPassword = () => {
     setError(null);
     startTransition(async () => {
-      const res = await requestPasswordReset(email, window.location.origin);
-      // Luôn báo thành công — xem ghi chú chống dò email trong actions.ts.
-      setSuccessMessage(res.message);
+      await requestPasswordReset(email, window.location.origin);
+      // Luôn coi như thành công — xem ghi chú chống dò email trong actions.ts.
+      // Chuyển hẳn sang màn hình "kiểm tra hộp thư" thay vì chỉ hiện thêm một
+      // dòng chữ: để nguyên form thì nút "Đăng nhập" vẫn là thứ to và sáng nhất,
+      // trong khi việc cần làm lại là mở email.
+      setSentResetTo(email);
     });
   };
 
@@ -156,6 +167,44 @@ export default function LoginPage() {
       console.error(`Lỗi đăng ký/đăng nhập qua ${provider}:`, err);
     }
   };
+
+  // Vừa gửi link đặt lại mật khẩu → thay hẳn form bằng màn hình hướng dẫn.
+  if (sentResetTo) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] p-4 text-slate-100 font-sans relative overflow-hidden">
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
+
+        <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-10 shadow-2xl relative z-10 text-center">
+          <div className="h-14 w-14 rounded-full bg-purple-500/10 border border-purple-500/25 flex items-center justify-center mx-auto mb-5">
+            <MailCheck className="h-7 w-7 text-purple-400" />
+          </div>
+
+          <h1 className="text-2xl font-extrabold tracking-tight text-white">
+            Kiểm tra hộp thư
+          </h1>
+          <p className="text-sm text-slate-400 mt-2.5 leading-relaxed">
+            Nếu <span className="text-slate-200">{sentResetTo}</span> đã đăng ký, chúng tôi vừa
+            gửi link đặt lại mật khẩu. Mở link đó để chọn mật khẩu mới.
+          </p>
+          <p className="text-xs text-slate-500 mt-4 leading-relaxed">
+            Không thấy thư? Kiểm tra mục spam, hoặc thử gửi lại sau vài phút.
+          </p>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSentResetTo(null);
+              setPassword("");
+            }}
+            className="mt-7 text-xs text-purple-400 hover:text-purple-300 font-semibold underline underline-offset-4 cursor-pointer"
+          >
+            Quay lại đăng nhập
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // TAB B: Đang xử lý xác nhận email → loading screen
   if (isVerifyingLink) {

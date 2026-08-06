@@ -38,6 +38,15 @@ export default function ResetPasswordPage() {
         return;
       }
       setDone(true);
+
+      // Báo cho tab đăng nhập ban đầu biết, để nó đừng nằm lại ở màn hình
+      // "kiểm tra hộp thư" đã cũ. Trình duyệt không cho tự đóng tab hay chuyển
+      // tiêu điểm sang tab khác, nên cách khả thi là để tab kia tự vào chat —
+      // dù người dùng nhìn tab nào cũng thấy đúng trạng thái.
+      const channel = new BroadcastChannel("auth_verification");
+      channel.postMessage({ type: "PASSWORD_RESET_DONE" });
+      channel.close();
+
       // Đổi mật khẩu xong là đã đăng nhập sẵn, vào thẳng phòng chat.
       setTimeout(() => router.push("/chat"), 1200);
     });
