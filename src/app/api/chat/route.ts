@@ -2,6 +2,7 @@ import { google } from "@ai-sdk/google";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
+  generateText,
   isFileUIPart,
   streamText,
   type UIMessage,
@@ -34,6 +35,68 @@ function getMessageText(message: UIMessage | undefined) {
       .map((part) => part.text)
       .join("") ?? ""
   );
+}
+
+const MAX_TITLE_LENGTH = 60;
+
+/**
+ * Cắt văn bản theo ranh giới từ, không nối "..." (sidebar tự làm mờ phần tràn).
+ *
+ * Phải DỪNG ở từ đầu tiên không vừa, không được bỏ qua rồi chạy tiếp: làm vậy sẽ
+ * nhét lọt một từ ngắn phía sau và cho ra câu sai nghĩa (vd "...một cách có",
+ * nuốt mất cụm "chi tiết nhất" ở giữa).
+ */
+function truncateAtWord(text: string): string {
+  const words = text.trim().split(/\s+/);
+  let out = "";
+  for (const word of words) {
+    const next = out ? `${out} ${word}` : word;
+    if (next.length > MAX_TITLE_LENGTH) break;
+    out = next;
+  }
+  return out || words[0].slice(0, MAX_TITLE_LENGTH);
+}
+
+/**
+ * Đặt tên cho đoạn chat bằng một lượt gọi model riêng, dựa trên lượt trao đổi
+ * ĐẦU TIÊN. Chỉ chạy đúng một lần cho mỗi đoạn chat — không tóm tắt lại khi cuộc
+ * trò chuyện dài thêm, vì như vậy vừa tốn thêm một lượt gọi cho mọi tin nhắn, vừa
+ * khiến tên trong sidebar cứ nhảy múa khiến người dùng không nhận ra đoạn nào.
+ *
+ * Nếu lượt gọi này hỏng thì quay về cắt tin nhắn đầu như trước — đặt tên chỉ là
+ * điểm tô, không đáng để làm hỏng một câu trả lời đã stream xong.
+ */
+async function generateChatTitle(userText: string, assistantText: string): Promise<string> {
+  const fallback = truncateAtWord(userText);
+
+  try {
+    const { text } = await generateText({
+      model: google(GEMINI_MODEL),
+      maxRetries: 1,
+      prompt: `Đặt một tiêu đề ngắn cho cuộc trò chuyện dưới đây.
+
+YÊU CẦU:
+- Tối đa 6 từ, bằng tiếng Việt (trừ khi cuộc trò chuyện bằng ngôn ngữ khác).
+- Nêu đúng chủ đề chính, viết như tiêu đề — KHÔNG phải một câu hoàn chỉnh.
+- CHỈ trả về tiêu đề. Không giải thích, không dấu ngoặc kép, không dấu chấm cuối.
+
+Người dùng: ${userText.slice(0, 500)}
+Trợ lý: ${assistantText.slice(0, 500)}`,
+    });
+
+    // Model đôi khi vẫn bọc ngoặc kép hoặc thêm dấu chấm dù đã dặn.
+    const cleaned = text
+      .trim()
+      .replace(/^["'“”‘’]+|["'“”‘’]+$/g, "")
+      .replace(/[.!?]+$/, "")
+      .split("\n")[0]
+      .trim();
+
+    return cleaned ? truncateAtWord(cleaned) : fallback;
+  } catch (error) {
+    console.error("Không sinh được tiêu đề đoạn chat, dùng tin nhắn đầu:", error);
+    return fallback;
+  }
 }
 
 function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
@@ -132,26 +195,12 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
             }
           });
 
-          // Cập nhật tiêu đề cuộc trò chuyện nếu tiêu đề hiện tại là mặc định "Cuộc trò chuyện mới"
+          // Đặt tên cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa là chạy
+          // đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi đè tên
+          // người dùng đã tự đổi.
           const currentChat = chatSession[0];
           if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
-            // KHÔNG nối "..." vào tiêu đề: sidebar đã làm mờ dần phần chữ tràn ra
-            // (xem sidebar-chat-item.tsx), nên dấu ba chấm ghi cứng vào database
-            // sẽ hiện lên thừa thãi, và còn dính lại cả khi người dùng đổi tên.
-            // Cắt theo ranh giới từ, tối đa 60 ký tự — dài hơn 5 từ như trước để
-            // hiệu ứng mờ dần có cái mà hé lộ.
-            // Phải DỪNG ở từ đầu tiên không vừa, không được bỏ qua rồi chạy tiếp:
-            // làm vậy sẽ nhét lọt một từ ngắn ở phía sau và cho ra câu sai nghĩa
-            // (vd "...một cách có", nuốt mất cụm "chi tiết nhất" ở giữa).
-            const words = lastUserMessageText.trim().split(/\s+/);
-            let newTitle = "";
-            for (const word of words) {
-              const next = newTitle ? `${newTitle} ${word}` : word;
-              if (next.length > 60) break;
-              newTitle = next;
-            }
-            // Tin nhắn đầu là một từ dài hơn 60 ký tự thì đành cắt cứng.
-            if (!newTitle) newTitle = words[0].slice(0, 60);
+            const newTitle = await generateChatTitle(lastUserMessageText, text);
             await db
               .update(chats)
               .set({ title: newTitle })

@@ -34,6 +34,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const searchParams = useSearchParams();
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
+  // Chỉ chờ tên đoạn chat đúng một lần — tên chỉ được sinh cho lượt đầu tiên.
+  const didWaitForTitle = useRef(false);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
@@ -83,6 +85,16 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     },
     onFinish: () => {
       router.refresh();
+
+      // Làm mới thêm một lần nữa cho lượt trao đổi ĐẦU TIÊN: tên đoạn chat được
+      // sinh bằng một lượt gọi model riêng ở server sau khi stream kết thúc (xem
+      // generateChatTitle trong api/chat/route.ts), nên lần refresh ngay trên
+      // thường chạy trước khi tên kịp ghi vào database — sidebar sẽ còn hiện
+      // "Cuộc trò chuyện mới" cho tới lần điều hướng sau.
+      if (!didWaitForTitle.current) {
+        didWaitForTitle.current = true;
+        setTimeout(() => router.refresh(), 2500);
+      }
     },
   });
 
