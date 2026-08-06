@@ -47,7 +47,11 @@ npm run lint
 
 ## Task 1: Whitelist model Gemini
 
-Hiện `api/chat/route.ts:23` đọc thẳng `process.env.GEMINI_MODEL` không kiểm tra, với giá trị mặc định `"gemini-3.5-flash-lite"`. **Id đó không nằm trong danh sách model của `@ai-sdk/google` đã cài** (`node_modules/@ai-sdk/google/dist/index.d.ts:14` — có `gemini-3.5-flash`, không có bản `-lite`), và `.env.local` không đặt `GEMINI_MODEL`, nên app đang chạy bằng một id đáng ngờ. Task này vừa thêm whitelist vừa xác định id nào thật sự gọi được.
+Hiện `api/chat/route.ts:23` đọc thẳng `process.env.GEMINI_MODEL` không kiểm tra gì. Gõ sai tên model trong `.env` thì app chết ở runtime, và lỗi hiện ra ở client dưới dạng một câu báo lỗi chung chung.
+
+Model mặc định hiện tại là `gemini-3.5-flash-lite`, và nó **chạy tốt** — đã xác nhận trong Google AI Studio. Giữ nguyên nó làm mặc định.
+
+> **Cảnh báo cho người thực thi:** union type `GoogleGenerativeAIModelId` trong `node_modules/@ai-sdk/google/dist/index.d.ts:14` **không phải** danh sách model được phép. Nó kết thúc bằng `(string & {})` nên nhận mọi chuỗi, và nó thiếu những model có thật đang chạy được — `gemini-3.5-flash-lite` là một ví dụ. Provider chỉ truyền chuỗi id thẳng vào URL gọi API. **Đừng lọc whitelist theo union type đó**, sẽ loại nhầm model đang dùng. Nguồn đúng là danh sách model trong Google AI Studio của chủ dự án.
 
 **Files:**
 - Create: `src/lib/models.ts`
@@ -58,18 +62,20 @@ Hiện `api/chat/route.ts:23` đọc thẳng `process.env.GEMINI_MODEL` không k
 - Consumes: không có (task đầu tiên, độc lập)
 - Produces: `AVAILABLE_MODELS: readonly { id: string; label: string }[]`, `DEFAULT_MODEL_ID: ModelId`, `isValidModelId(id: string): id is ModelId`, `resolveModelId(id: string | null | undefined): ModelId` — sub-project "chọn model ở UI" sau này sẽ dùng lại `AVAILABLE_MODELS` ở phía client.
 
-- [ ] **Step 1: Xác minh id nào thật sự gọi được**
+- [ ] **Step 1: Xác minh từng id thật sự gọi được**
 
-Chạy dev server (`npm run dev`), mở app, gửi một tin nhắn bất kỳ. Nếu trả lời bình thường thì `gemini-3.5-flash-lite` gọi được và giữ nó trong whitelist. Nếu lỗi, xem log terminal — Google trả `404 model not found` là dấu hiệu id sai.
+Với mỗi id định đưa vào whitelist, đặt `GEMINI_MODEL=<id>` trong `.env.local`, khởi động lại `npm run dev`, gửi một tin nhắn, và xác nhận có trả lời. Lỗi `404 model not found` trong log terminal là dấu hiệu id sai.
 
-Sau đó lặp lại với từng id dưới đây bằng cách đặt `GEMINI_MODEL=<id>` trong `.env.local` rồi khởi động lại dev server:
+Danh sách khởi điểm — đây là các model text-out thấy trong Google AI Studio của chủ dự án, cần xác nhận lại từng cái:
 
+- `gemini-3.5-flash-lite` (mặc định hiện tại, đã biết là chạy được)
 - `gemini-3.5-flash`
 - `gemini-2.5-flash`
 - `gemini-2.5-pro`
-- `gemini-flash-lite-latest`
 
-Ghi lại id nào chạy được. **Chỉ đưa vào `AVAILABLE_MODELS` những id đã tự tay gọi thành công.** Đây là điểm cả plan này cố tình không đoán.
+**Chỉ đưa vào `AVAILABLE_MODELS` những id đã tự tay gọi thành công.** Nếu một id nào đó hỏng, bỏ nó ra khỏi danh sách — đừng cố sửa cho nó chạy, đó không phải việc của task này.
+
+Nếu có id trong AI Studio muốn thêm mà không nằm trong danh sách trên, cứ thêm — miễn là qua được bước gọi thử ở đây.
 
 - [ ] **Step 2: Viết `src/lib/models.ts`**
 
@@ -84,10 +90,12 @@ Thay danh sách dưới đây bằng đúng những id đã xác minh ở Step 1
  * nhau sẽ biểu hiện thành "chọn được model mà server lặng lẽ đổi sang cái khác".
  *
  * CHỈ thêm id đã tự tay gọi thử thành công. Kiểu `GoogleGenerativeAIModelId`
- * của @ai-sdk/google kết thúc bằng `(string & {})`, nghĩa là TypeScript nhận
- * MỌI chuỗi — gõ sai tên model sẽ lọt qua compile và chỉ vỡ khi chạy thật.
+ * của @ai-sdk/google KHÔNG dùng để đối chiếu được: nó kết thúc bằng
+ * `(string & {})` nên nhận mọi chuỗi, và nó thiếu cả những model đang chạy tốt
+ * (`gemini-3.5-flash-lite` chẳng hạn). Nguồn đúng là Google AI Studio.
  */
 export const AVAILABLE_MODELS = [
+  { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash Lite" },
   { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash" },
   { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
   { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
@@ -95,7 +103,9 @@ export const AVAILABLE_MODELS = [
 
 export type ModelId = (typeof AVAILABLE_MODELS)[number]["id"];
 
-export const DEFAULT_MODEL_ID: ModelId = "gemini-3.5-flash";
+// Giữ đúng model đang chạy trước khi có whitelist — task này thêm lưới an toàn,
+// không đổi model đang dùng.
+export const DEFAULT_MODEL_ID: ModelId = "gemini-3.5-flash-lite";
 
 export function isValidModelId(id: string): id is ModelId {
   return AVAILABLE_MODELS.some((model) => model.id === id);
@@ -142,8 +152,8 @@ Thay hai dòng cuối bằng danh sách id thật (đúng những id trong `AVAI
 ```
 # Model Gemini dùng cho chat. Bỏ trống hoặc điền sai -> tự dùng model mặc định
 # và ghi cảnh báo ở log khởi động.
-# Giá trị hợp lệ: gemini-3.5-flash, gemini-2.5-flash, gemini-2.5-pro
-GEMINI_MODEL=gemini-3.5-flash
+# Giá trị hợp lệ: gemini-3.5-flash-lite, gemini-3.5-flash, gemini-2.5-flash, gemini-2.5-pro
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 - [ ] **Step 5: Xác minh**

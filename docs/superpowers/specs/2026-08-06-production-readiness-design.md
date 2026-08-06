@@ -68,8 +68,14 @@ một câu báo lỗi chung chung ở client.
 `route.ts` gọi qua hàm này. Env sai → `console.warn` một lần lúc khởi động rồi
 chạy bằng model mặc định.
 
-Danh sách id cụ thể phải **tra từ `@ai-sdk/google` đã cài trong `node_modules`
-hoặc qua Context7 lúc viết plan**, không lấy từ trí nhớ.
+Danh sách id cụ thể phải **lấy từ Google AI Studio của chủ dự án và gọi thử từng
+cái**, không lấy từ trí nhớ.
+
+Cụ thể là **không được** lấy từ union type `GoogleGenerativeAIModelId` của
+`@ai-sdk/google`: type đó kết thúc bằng `(string & {})` nên nhận mọi chuỗi, và
+nó thiếu cả những model đang chạy tốt — `gemini-3.5-flash-lite`, model mặc định
+hiện tại, không có trong đó nhưng vẫn hoạt động bình thường. Nó là danh sách gợi
+ý autocomplete, không phải danh sách model được phép.
 
 Đặt riêng file này (thay vì để hằng số trong `route.ts`) vì phần chọn model ở UI
 — một sub-project sau — sẽ cần đúng danh sách đó ở phía client.
