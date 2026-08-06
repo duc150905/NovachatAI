@@ -336,13 +336,24 @@ export default function LoginPage() {
 
                 <button
                   type="submit"
-                  disabled={isPendingAction}
+                  // Khóa luôn sau khi đăng ký thành công (đang chờ xác nhận email).
+                  // `isPendingAction` chỉ đúng trong lúc request đang chạy; xong là
+                  // nút sáng lại, bấm tiếp sẽ gọi signup() lần nữa với cùng email và
+                  // nhận lỗi từ Supabase — vừa báo thành công xong lại báo đỏ.
+                  disabled={isPendingAction || successMessage !== null}
                   className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
                 >
                   {isPendingAction ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Đang xử lý...
+                    </>
+                  ) : successMessage ? (
+                    // Nút đã khóa — nói rõ đang chờ gì, thay vì để chữ "Đăng ký"
+                    // mờ đi trông như hỏng.
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      Đang chờ xác nhận email
                     </>
                   ) : (
                     <>
@@ -359,6 +370,9 @@ export default function LoginPage() {
                   onClick={() => {
                     setIsRegistering(!isRegistering);
                     setError(null);
+                    // Phải xóa cả successMessage: nút gửi bị khóa khi nó khác null,
+                    // không xóa thì chuyển sang Đăng nhập sẽ không bấm được nữa.
+                    setSuccessMessage(null);
                     setPassword("");
                     setConfirmPassword("");
                   }}

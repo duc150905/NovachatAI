@@ -67,11 +67,15 @@ export async function signup(prevState: any, formData: FormData) {
     return { success: true };
   }
 
-  // Nếu cần xác nhận email
-  return { 
-    success: true, 
+  // Nếu cần xác nhận email.
+  // Nói rõ việc tiếp theo diễn ra ở đâu: trình duyệt KHÔNG cho phép một trang web
+  // tự chuyển tiêu điểm sang tab khác, nên tab này không thể tự bật lên khi người
+  // dùng bấm link trong mail. Vì vậy phải nói trước để họ không ngồi chờ vô ích.
+  return {
+    success: true,
     needsVerification: true,
-    message: "Vui lòng kiểm tra hộp thư email của bạn để xác nhận tài khoản." 
+    message:
+      "Đã gửi email xác nhận. Hãy mở link trong hộp thư để hoàn tất — bạn có thể đóng tab này.",
   };
 }
 

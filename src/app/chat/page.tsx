@@ -12,30 +12,25 @@ export default function ChatLandingPage() {
   const [input, setInput] = useState("");
   const [isPending, startTransition] = useTransition();
   const [isVerifying, setIsVerifying] = useState(false);
-  const [verificationType, setVerificationType] = useState<"login" | "signup" | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const verified = params.get("verified");
     if (verified === "signup") {
       setIsVerifying(true);
-      setVerificationType("signup");
       const channel = new BroadcastChannel("auth_verification");
 
-      // Phát sự kiện báo email đã xác thực
+      // Báo cho tab đăng ký ban đầu biết để nó cũng vào chat.
       channel.postMessage({ type: "EMAIL_VERIFIED", verifiedType: "signup" });
 
-      // Cố gắng đóng tab hiện tại nếu được phép
-      try {
-        window.close();
-      } catch (e) {
-        console.error("Không thể tự động đóng tab:", e);
-      }
+      // KHÔNG gọi window.close(): trình duyệt chỉ cho phép đóng tab do chính
+      // script mở ra, còn tab này do người dùng bấm link trong mail nên lệnh bị
+      // chặn — tab đứng im, người dùng tưởng hỏng. Tab này đã đăng nhập xong và
+      // đang ở /chat rồi, nên cứ để họ dùng luôn tại đây.
 
       // Sau 2.5s tắt màn hình chờ để họ tự do tương tác
       const timer = setTimeout(() => {
         setIsVerifying(false);
-        setVerificationType(null);
         channel.close();
         // Xóa query param để khi reload không chạy lại logic này
         const newUrl = window.location.pathname;
@@ -82,7 +77,7 @@ export default function ChatLandingPage() {
               Đăng ký thành công!
             </h3>
             <p className="text-xs text-neutral-500 dark:text-slate-400">
-              Vui lòng quay lại tab cũ để tiếp tục. Bạn có thể đóng tab này.
+              Tài khoản đã sẵn sàng. Bạn bắt đầu trò chuyện ngay tại đây được rồi.
             </p>
           </div>
           <div className="w-12 h-1.5 bg-neutral-200 dark:bg-slate-800 rounded-full overflow-hidden relative mx-auto">
