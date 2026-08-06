@@ -153,13 +153,6 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     }
   }, [promptParam, submitText, initialMessages.length]);
 
-  const handleSelectSuggestion = useCallback(
-    (text: string) => {
-      submitText(text);
-    },
-    [submitText]
-  );
-
   // Khai báo component ChatInput để dùng chung ở cả 2 vị trí
   const renderChatInput = (
     <ChatInput
@@ -201,7 +194,6 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         messages={messages}
         isLoading={isLoading}
         status={status}
-        onSelectSuggestion={handleSelectSuggestion}
         chatInputComponent={renderChatInput}
         onRegenerate={handleRegenerate}
         onEdit={handleEditMessage}

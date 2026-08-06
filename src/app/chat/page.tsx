@@ -4,13 +4,13 @@ import { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
-import { Loader2, CheckCircle2 } from "lucide-react";
+import ChatWelcome from "@/components/chat/chat-welcome";
+import { CheckCircle2 } from "lucide-react";
 
 export default function ChatLandingPage() {
   const router = useRouter();
   const [input, setInput] = useState("");
   const [isPending, startTransition] = useTransition();
-  const [userName, setUserName] = useState<string>("bạn");
   const [isVerifying, setIsVerifying] = useState(false);
   const [verificationType, setVerificationType] = useState<"login" | "signup" | null>(null);
 
@@ -94,48 +94,24 @@ export default function ChatLandingPage() {
   }
 
   return (
-    /* ── Welcome screen cho trang page.tsx (Đồng bộ tuyệt đối bằng bg-nc-main) ── */
-    <div className="flex-1 flex flex-col items-center justify-center h-full w-full relative overflow-hidden bg-nc-main transition-colors duration-200">
-
-      {/* 🌟 Lớp phủ quầng sáng: Khít hoàn hảo từng pixel và tone màu với ChatMessages */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[650px] pointer-events-none z-0 rounded-full blur-[140px] transition-all
-        bg-gradient-to-tr from-pink-400/15 via-purple-400/20 to-blue-400/15 
-        dark:from-blue-600/22 dark:via-purple-600/25 dark:to-indigo-600/20"
+    // Dùng chung ChatWelcome với trạng thái rỗng của khung tin nhắn, để hai màn
+    // hình không thể lệch nhau như trước.
+    <ChatWelcome>
+      <ChatInput
+        input={input}
+        handleInputChange={(e) => setInput(e.target.value)}
+        handleSubmit={(e) => {
+          e.preventDefault();
+          handleStartChat(input);
+        }}
+        isLoading={isPending}
+        stop={() => { }}
+        className="bg-transparent w-full !p-0"
+        pendingFile={null}
+        onFileSelect={() => {}}
+        onClearFile={() => {}}
+        disableAttachments
       />
-
-      {/* Khung giới hạn nội dung chữ và ô input */}
-      <div className="w-full max-w-3xl mx-auto px-4 space-y-8 z-10 flex flex-col items-center">
-
-        {/* Welcome Header */}
-        <h1 className="text-3xl md:text-5xl font-black tracking-tight leading-tight max-w-3xl text-center mx-auto transition-colors" style={{ color: "var(--nc-msg-text)" }}>
-          <span className="block mb-2">
-            Trò chuyện thông minh cùng
-          </span>
-          <span className="inline-block bg-gradient-to-r from-pink-500 via-purple-500 to-blue-500 dark:from-purple-400 dark:via-purple-300 dark:to-blue-400 bg-clip-text !text-transparent">
-            NovaChat AI
-          </span>
-        </h1>
-
-        {/* Input area */}
-        <div className="w-full">
-          <ChatInput
-            input={input}
-            handleInputChange={(e) => setInput(e.target.value)}
-            handleSubmit={(e) => {
-              e.preventDefault();
-              handleStartChat(input);
-            }}
-            isLoading={isPending}
-            stop={() => { }}
-            className="bg-transparent w-full !p-0"
-            pendingFile={null}
-            onFileSelect={() => {}}
-            onClearFile={() => {}}
-            disableAttachments
-          />
-        </div>
-
-      </div>
-    </div>
+    </ChatWelcome>
   );
 }
