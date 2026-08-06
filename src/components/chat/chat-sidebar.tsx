@@ -318,7 +318,9 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                   title={session.title}
                   className="p-2 rounded-lg transition-colors"
                   style={{
-                    color: isActive ? ACCENT : "var(--nc-sb-muted)",
+                    // Đồng bộ màu icon với nội dung chat, cùng lý do như hàng
+                    // đầy đủ trong sidebar-chat-item.tsx.
+                    color: "var(--nc-msg-text)",
                     backgroundColor: isActive ? "var(--nc-sb-hover)" : "transparent",
                   }}
                 >

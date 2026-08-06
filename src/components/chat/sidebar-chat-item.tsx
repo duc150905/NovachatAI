@@ -89,8 +89,11 @@ export default function SidebarChatItem({
           isDeleting ? "opacity-50 pointer-events-none" : ""
         }`}
         style={{
-          color: isActive ? "var(--nc-sb-text)" : "var(--nc-sb-text-dim)",
-          // Chat đang mở: nền gradient tím mờ + vạch tím bên trái để đánh dấu rõ.
+          // Đồng bộ với màu chữ của vùng nội dung chat (--nc-msg-text), thay vì
+          // một tông riêng cho sidebar — để tên đoạn chat và nội dung chat khi mở
+          // ra đọc cùng một sắc độ. Việc "đang mở hay không" đã có nền tím mờ +
+          // vạch trái đảm nhiệm, không cần đổi màu chữ nữa.
+          color: "var(--nc-msg-text)",
           backgroundImage: isActive
             ? "linear-gradient(135deg, rgba(139,92,246,.28), rgba(99,102,241,.18))"
             : "none",
@@ -103,10 +106,7 @@ export default function SidebarChatItem({
           if (!isActive) e.currentTarget.style.backgroundColor = "transparent";
         }}
       >
-        <LeadingIcon
-          className="h-4 w-4 flex-shrink-0"
-          style={{ color: isActive ? ACCENT : "var(--nc-sb-muted)" }}
-        />
+        <LeadingIcon className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
 
         <span className="truncate flex-1">{session.title}</span>
 
