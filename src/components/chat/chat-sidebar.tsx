@@ -274,15 +274,13 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           style={{ cursor: "col-resize" }}
           title="Kéo để đổi độ rộng — nhấp đúp để về mặc định"
         >
+          {/* Chỉ hiện một vạch mờ theo màu viền khi rê chuột vào, không tô màu
+              nhấn lúc đang kéo — con trỏ col-resize đã đủ cho biết đang kéo. */}
           <div
             className="h-full w-0.5 mx-auto transition-colors"
-            style={{ backgroundColor: isResizing ? ACCENT : "transparent" }}
-            onMouseEnter={(e) => {
-              if (!isResizing) e.currentTarget.style.backgroundColor = "var(--nc-sb-border)";
-            }}
-            onMouseLeave={(e) => {
-              if (!isResizing) e.currentTarget.style.backgroundColor = "transparent";
-            }}
+            style={{ backgroundColor: "transparent" }}
+            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-border)")}
+            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           />
         </div>
       )}
@@ -316,7 +314,9 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         <button
           onClick={toggleCollapse}
           className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
-          style={{ color: "var(--nc-sb-muted)" }}
+          // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
+          // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
+          style={{ color: "var(--nc-msg-text)" }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           title={isCollapsed ? "Mở rộng" : "Thu gọn"}
