@@ -101,6 +101,56 @@ export async function signInWithOAuthAction(provider: "google" | "github" , orig
   }
 }
 
+// Gửi email đặt lại mật khẩu
+export async function requestPasswordReset(email: string, origin: string) {
+  const supabase = await createClient();
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    // `type=recovery` để callback biết đưa về trang đặt mật khẩu mới thay vì /chat.
+    redirectTo: `${origin}/auth/callback?type=recovery&next=/reset-password`,
+  });
+
+  // CỐ TÌNH không phân biệt email có tồn tại hay không, kể cả khi Supabase báo
+  // lỗi: trả lời khác nhau sẽ biến ô này thành công cụ dò xem ai đã đăng ký tài
+  // khoản. Lỗi thật vẫn ghi log phía server để còn debug.
+  if (error) {
+    console.error("Lỗi gửi email đặt lại mật khẩu:", error.message);
+  }
+
+  return {
+    success: true,
+    message: "Nếu email này đã đăng ký, chúng tôi vừa gửi link đặt lại mật khẩu.",
+  };
+}
+
+// Đặt mật khẩu mới (chỉ chạy được khi đã có phiên đăng nhập từ link khôi phục)
+export async function updatePassword(password: string) {
+  if (password.length < 6) {
+    return { error: "Mật khẩu phải có ít nhất 6 ký tự." };
+  }
+
+  const supabase = await createClient();
+
+  // Phải kiểm tra có phiên đăng nhập: nếu không, bất kỳ ai mở /reset-password
+  // cũng gọi được hàm này. Link trong email mới tạo ra phiên đó.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "Link đặt lại mật khẩu đã hết hạn. Hãy yêu cầu link mới." };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath("/", "layout");
+  return { success: true };
+}
+
 // Đăng xuất
 export async function logout() {
   const supabase = await createClient();

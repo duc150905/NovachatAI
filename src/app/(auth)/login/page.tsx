@@ -2,12 +2,17 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
-import { login, signup, signInWithOAuthAction } from "../actions";
+import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft } from "lucide-react";
 
 export default function LoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // Tách riêng khỏi `successMessage`: chỉ luồng ĐĂNG KÝ mới phải khoá nút gửi
+  // (chờ xác nhận email, bấm lại sẽ gọi signup lần nữa và báo lỗi). Còn thông báo
+  // "đã gửi link đặt lại mật khẩu" cũng dùng successMessage, nhưng lúc đó người
+  // dùng vẫn phải đăng nhập được nếu chợt nhớ ra mật khẩu.
+  const [awaitingEmailVerification, setAwaitingEmailVerification] = useState(false);
   const [step, setStep] = useState<"email" | "password">("email");
   const [email, setEmail] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
@@ -115,6 +120,7 @@ export default function LoginPage() {
             // Cần xác nhận email — hiện thông báo inline, chờ người dùng check mail
             setError(null);
             setSuccessMessage(res.message);
+            setAwaitingEmailVerification(true);
           } else {
             // Đăng ký thành công không cần verify → redirect thẳng
             window.location.href = "/chat";
@@ -129,6 +135,16 @@ export default function LoginPage() {
           window.location.href = "/chat";
         }
       }
+    });
+  };
+
+  // Gửi email đặt lại mật khẩu. Email đã nhập ở bước trước nên không hỏi lại.
+  const handleForgotPassword = () => {
+    setError(null);
+    startTransition(async () => {
+      const res = await requestPasswordReset(email, window.location.origin);
+      // Luôn báo thành công — xem ghi chú chống dò email trong actions.ts.
+      setSuccessMessage(res.message);
     });
   };
 
@@ -297,6 +313,20 @@ export default function LoginPage() {
                   className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
                 />
 
+                {/* Chỉ hiện khi đăng nhập — lúc đăng ký thì chưa có mật khẩu nào để quên. */}
+                {!isRegistering && (
+                  <div className="text-right -mt-1">
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      disabled={isPendingAction || awaitingEmailVerification}
+                      className="text-xs text-slate-400 hover:text-purple-300 underline underline-offset-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Quên mật khẩu?
+                    </button>
+                  </div>
+                )}
+
                 <div className={`grid transition-[grid-template-rows,opacity] duration-300 ease-in-out ${isRegistering
                   ? "grid-rows-[1fr] opacity-100"
                   : "grid-rows-[0fr] opacity-0 pointer-events-none"
@@ -332,7 +362,7 @@ export default function LoginPage() {
                   // `isPendingAction` chỉ đúng trong lúc request đang chạy; xong là
                   // nút sáng lại, bấm tiếp sẽ gọi signup() lần nữa với cùng email và
                   // nhận lỗi từ Supabase — vừa báo thành công xong lại báo đỏ.
-                  disabled={isPendingAction || successMessage !== null}
+                  disabled={isPendingAction || awaitingEmailVerification}
                   className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
                 >
                   {isPendingAction ? (
@@ -340,7 +370,7 @@ export default function LoginPage() {
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Đang xử lý...
                     </>
-                  ) : successMessage ? (
+                  ) : awaitingEmailVerification ? (
                     // Nút đã khóa — nói rõ đang chờ gì, thay vì để chữ "Đăng ký"
                     // mờ đi trông như hỏng.
                     <>
@@ -362,9 +392,10 @@ export default function LoginPage() {
                   onClick={() => {
                     setIsRegistering(!isRegistering);
                     setError(null);
-                    // Phải xóa cả successMessage: nút gửi bị khóa khi nó khác null,
+                    // Phải xóa cả hai: nút gửi bị khóa theo awaitingEmailVerification,
                     // không xóa thì chuyển sang Đăng nhập sẽ không bấm được nữa.
                     setSuccessMessage(null);
+                    setAwaitingEmailVerification(false);
                     setPassword("");
                     setConfirmPassword("");
                   }}
