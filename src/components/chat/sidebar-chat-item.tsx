@@ -108,7 +108,19 @@ export default function SidebarChatItem({
       >
         <LeadingIcon className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
 
-        <span className="truncate flex-1">{session.title}</span>
+        {/* Mờ dần thay vì cắt bằng dấu ba chấm: `truncate` của Tailwind kèm sẵn
+            text-overflow: ellipsis. Mask theo kênh alpha nên không phụ thuộc màu
+            nền, dùng chung được cho cả chế độ sáng và tối. Tên ngắn nằm gọn
+            trước vùng mờ nên không bị ảnh hưởng. */}
+        <span
+          className="flex-1 min-w-0 whitespace-nowrap overflow-hidden"
+          style={{
+            maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
+            WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
+          }}
+        >
+          {session.title}
+        </span>
 
         <button
           onClick={(e) => {

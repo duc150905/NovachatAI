@@ -143,8 +143,23 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
           // Cập nhật tiêu đề cuộc trò chuyện nếu tiêu đề hiện tại là mặc định "Cuộc trò chuyện mới"
           const currentChat = chatSession[0];
           if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
+            // KHÔNG nối "..." vào tiêu đề: sidebar đã làm mờ dần phần chữ tràn ra
+            // (xem sidebar-chat-item.tsx), nên dấu ba chấm ghi cứng vào database
+            // sẽ hiện lên thừa thãi, và còn dính lại cả khi người dùng đổi tên.
+            // Cắt theo ranh giới từ, tối đa 60 ký tự — dài hơn 5 từ như trước để
+            // hiệu ứng mờ dần có cái mà hé lộ.
+            // Phải DỪNG ở từ đầu tiên không vừa, không được bỏ qua rồi chạy tiếp:
+            // làm vậy sẽ nhét lọt một từ ngắn ở phía sau và cho ra câu sai nghĩa
+            // (vd "...một cách có", nuốt mất cụm "chi tiết nhất" ở giữa).
             const words = lastUserMessageText.trim().split(/\s+/);
-            const newTitle = words.slice(0, 5).join(" ") + (words.length > 5 ? "..." : "");
+            let newTitle = "";
+            for (const word of words) {
+              const next = newTitle ? `${newTitle} ${word}` : word;
+              if (next.length > 60) break;
+              newTitle = next;
+            }
+            // Tin nhắn đầu là một từ dài hơn 60 ký tự thì đành cắt cứng.
+            if (!newTitle) newTitle = words[0].slice(0, 60);
             await db
               .update(chats)
               .set({ title: newTitle })
