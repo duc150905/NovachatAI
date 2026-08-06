@@ -6,10 +6,12 @@ import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
 import AuthStatusCard from "@/components/auth/auth-status-card";
+import { setPendingAttachments } from "@/lib/pending-attachments";
 
 export default function ChatLandingPage() {
   const router = useRouter();
   const [input, setInput] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isPending, startTransition] = useTransition();
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -49,12 +51,18 @@ export default function ChatLandingPage() {
   }, []);
 
   const handleStartChat = (promptText: string) => {
-    if (!promptText.trim() || isPending) return;
+    // Cho phép gửi khi chỉ có tệp mà không có chữ.
+    if ((!promptText.trim() && pendingFiles.length === 0) || isPending) return;
 
     startTransition(async () => {
       try {
-        const title = promptText.split(" ").slice(0, 5).join(" ") + "...";
+        const title = promptText.trim()
+          ? promptText.split(" ").slice(0, 5).join(" ")
+          : "Cuộc trò chuyện mới";
         const chatId = await createChatSession(title);
+        // Bàn giao tệp qua bộ nhớ tạm — URL không mang được đối tượng File.
+        setPendingAttachments(pendingFiles);
+        setPendingFiles([]);
         router.push(`/chat/${chatId}?prompt=${encodeURIComponent(promptText)}`);
       } catch (error) {
         console.error("Lỗi khi bắt đầu cuộc trò chuyện mới:", error);
@@ -98,10 +106,9 @@ export default function ChatLandingPage() {
         isLoading={isPending}
         stop={() => { }}
         className="bg-transparent w-full !p-0"
-        pendingFiles={[]}
-        onFilesSelect={() => {}}
-        onRemoveFile={() => {}}
-        disableAttachments
+        pendingFiles={pendingFiles}
+        onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
+        onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
       />
     </ChatWelcome>
   );

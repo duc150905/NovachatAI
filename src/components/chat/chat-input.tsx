@@ -6,7 +6,6 @@ import {
   Square,
   Plus,
   Mic,
-  Database,
   Paperclip,
 } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
@@ -195,15 +194,6 @@ export default function ChatInput({
                 >
                   <Paperclip className="h-4 w-4 text-purple-500" />
                   <span>Tải tệp lên</span>
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  className="w-full flex items-center gap-3 px-3.5 py-2.5 text-sm rounded-xl text-left font-medium opacity-40 cursor-not-allowed"
-                  title="Sắp ra mắt"
-                >
-                  <Database className="h-4 w-4 text-blue-500" />
-                  <span>Thêm từ Drive (sắp ra mắt)</span>
                 </button>
               </div>
             </>

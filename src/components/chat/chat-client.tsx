@@ -7,6 +7,7 @@ import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } f
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import type { MessageAttachment } from "@/db/schema";
+import { takePendingAttachments } from "@/lib/pending-attachments";
 
 interface DBMessage {
   id: string;
@@ -88,13 +89,16 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const isLoading = status === "submitted" || status === "streaming";
 
   const submitText = useCallback(
-    async (text: string) => {
+    async (text: string, filesOverride?: File[]) => {
       const trimmedText = text.trim();
-      if ((!trimmedText && pendingFiles.length === 0) || isLoading) return;
+      // `filesOverride` dùng cho tệp bàn giao từ trang /chat: truyền thẳng vào
+      // thay vì set state rồi gọi lại, vì hàm này đã "chụp" lại `pendingFiles`
+      // từ lúc được tạo — set state xong gọi ngay vẫn đọc phải mảng cũ.
+      const filesToSend = filesOverride ?? pendingFiles;
+      if ((!trimmedText && filesToSend.length === 0) || isLoading) return;
 
       setInput("");
-      const filesToSend = pendingFiles;
-      setPendingFiles([]);
+      if (!filesOverride) setPendingFiles([]);
 
       if (filesToSend.length > 0) {
         const parts = await Promise.all(filesToSend.map(fileToFileUIPart));
@@ -148,11 +152,22 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   );
 
   useEffect(() => {
-    if (promptParam && !didSendInitialPrompt.current && initialMessages.length === 0) {
-      didSendInitialPrompt.current = true;
-      submitText(promptParam);
-      window.history.replaceState({}, "", window.location.pathname);
-    }
+    if (didSendInitialPrompt.current || initialMessages.length > 0) return;
+
+    // Nhận tệp mà trang /chat gửi kèm sang (URL không mang được đối tượng File).
+    // Phải lấy trước khi kiểm tra promptParam, vì người dùng có thể chỉ đính kèm
+    // tệp mà không gõ chữ nào.
+    const handedOverFiles = takePendingAttachments();
+    if (!promptParam && handedOverFiles.length === 0) return;
+
+    didSendInitialPrompt.current = true;
+    // Tự gửi tin nhắn đầu tiên khi vừa mở phòng chat từ trang /chat. Không có
+    // thao tác người dùng nào để móc vào: điều kiện kích hoạt là trang được mở
+    // kèm `?prompt=`, nên buộc phải nằm trong effect. `didSendInitialPrompt`
+    // bảo đảm chỉ chạy đúng một lần.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- xem ghi chú trên
+    submitText(promptParam ?? "", handedOverFiles.length > 0 ? handedOverFiles : undefined);
+    window.history.replaceState({}, "", window.location.pathname);
   }, [promptParam, submitText, initialMessages.length]);
 
   // Khai báo component ChatInput để dùng chung ở cả 2 vị trí
