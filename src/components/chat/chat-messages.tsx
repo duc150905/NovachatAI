@@ -77,62 +77,50 @@ export default function ChatMessages({
       }
     };
 
-    // ─────────── CHẨN ĐOÁN TẠM THỜI — sẽ gỡ sau khi tìm ra nguyên nhân ───────────
-    // In ra Console đúng 1 lần, cho biết thẻ nào mới thật sự là vùng cuộn.
-    if (process.env.NODE_ENV === "development") {
-      let node: HTMLElement | null = content;
-      const chain: string[] = [];
-      let realScroller: string | null = null;
-
-      while (node && node !== document.body) {
-        const style = getComputedStyle(node);
-        const canScroll =
-          /(auto|scroll|overlay)/.test(style.overflowY) &&
-          node.scrollHeight > node.clientHeight;
-        chain.push(
-          `${node.tagName.toLowerCase()}.${node.className.toString().slice(0, 40)} ` +
-            `[overflowY=${style.overflowY} scrollH=${node.scrollHeight} clientH=${node.clientHeight}]` +
-            (canScroll ? "  <<< CUỘN ĐƯỢC" : "")
-        );
-        if (canScroll && !realScroller) realScroller = chain[chain.length - 1];
-        node = node.parentElement;
-      }
-
-      console.log(
-        "%c[NovaChat] Chẩn đoán cuộn",
-        "background:#7c3aed;color:#fff;padding:2px 6px;border-radius:4px",
-        {
-          "Thẻ mình đang nhắm tới (scrollContainerRef)": scrollContainerRef.current
-            ? {
-                scrollHeight: scrollContainerRef.current.scrollHeight,
-                clientHeight: scrollContainerRef.current.clientHeight,
-                cuonDuoc:
-                  scrollContainerRef.current.scrollHeight >
-                  scrollContainerRef.current.clientHeight,
-              }
-            : "KHÔNG GẮN ĐƯỢC",
-          "Vùng cuộn THẬT tìm thấy": realScroller ?? "KHÔNG TÌM THẤY THẺ NÀO CUỘN ĐƯỢC",
-          "Chuỗi thẻ cha (từ trong ra ngoài)": chain,
-        }
-      );
-    }
-    // ─────────────────────── HẾT PHẦN CHẨN ĐOÁN TẠM THỜI ───────────────────────
-
     const observer = new ResizeObserver(scrollToBottom);
     observer.observe(content);
     scrollToBottom();
 
-    return () => observer.disconnect();
+    // Trong lúc AI đang trả lời thì bám đáy theo TỪNG KHUNG HÌNH, không chỉ dựa
+    // vào ResizeObserver. Đây là bảo đảm trực tiếp cho đúng thứ người dùng cần
+    // ("chữ hiện tới đâu, màn hình theo tới đó"), không phụ thuộc vào việc
+    // observer có kịp kích hoạt trước khi trình duyệt vẽ hay không. Chỉ chạy khi
+    // đang stream nên không tốn gì lúc rảnh.
+    let frameId = 0;
+    if (isLoading) {
+      const pin = () => {
+        scrollToBottom();
+        frameId = requestAnimationFrame(pin);
+      };
+      frameId = requestAnimationFrame(pin);
+    }
+
+    return () => {
+      observer.disconnect();
+      if (frameId) cancelAnimationFrame(frameId);
+    };
     // Phụ thuộc vào việc danh sách đã được render hay chưa: khi chat còn trống,
     // component trả về sớm màn hình chào nên các ref trên chưa gắn vào DOM.
     // Không có dep này thì cuộc trò chuyện mới sẽ không bao giờ tự cuộn.
-  }, [hasMessages]);
+  }, [hasMessages, isLoading]);
 
-  const handleScroll = () => {
+  // CHỈ nghe thao tác cuộn THẬT của người dùng (lăn chuột, vuốt, phím), KHÔNG
+  // nghe sự kiện `scroll` chung.
+  //
+  // Lý do: lệnh cuộn do chính code phát ra cũng sinh ra sự kiện `scroll`, trình
+  // duyệt không phân biệt được. Trong lúc stream, nội dung phình liên tục nên
+  // handler thường chạy sau khi chiều cao đã tăng thêm: nó đọc `scrollHeight`
+  // mới nhưng `scrollTop` cũ, ra khoảng hở lớn hơn ngưỡng, rồi tự tắt chốt bám
+  // đáy. Mà `messages.length` không đổi suốt câu trả lời (vẫn một tin nhắn đang
+  // phình), nên chốt không bao giờ bật lại — auto-cuộn chết cho tới hết câu.
+  const handleUserScrollIntent = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
-    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    // Đọc ở khung hình kế tiếp, sau khi trình duyệt đã cập nhật scrollTop.
+    requestAnimationFrame(() => {
+      // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
+      stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    });
   };
 
   const lastMsg = messages[messages.length - 1];
@@ -174,7 +162,9 @@ export default function ChatMessages({
   return (
     <div
       ref={scrollContainerRef}
-      onScroll={handleScroll}
+      onWheel={handleUserScrollIntent}
+      onTouchMove={handleUserScrollIntent}
+      onKeyDown={handleUserScrollIntent}
       className="flex-1 overflow-y-auto"
       style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
     >
