@@ -98,10 +98,9 @@ export default function ChatInput({
     setShowPlusMenu(false);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = Array.from(e.target.files ?? []);
-    // Xoá ngay để lần sau chọn lại đúng tệp đó vẫn kích hoạt onChange.
-    e.target.value = "";
+  // Dùng chung cho cả chọn tệp lẫn dán từ clipboard, để hai đường vào không bao
+  // giờ áp luật khác nhau.
+  const addFiles = (picked: File[]) => {
     if (picked.length === 0) return;
 
     // Gom lỗi rồi báo một lần, thay vì bắn liên tiếp nhiều hộp thoại khi người
@@ -127,6 +126,38 @@ export default function ChatInput({
 
     if (rejected.length > 0) alert(`Không thêm được:\n\n${rejected.join("\n")}`);
     if (accepted.length > 0) onFilesSelect(accepted);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = Array.from(e.target.files ?? []);
+    // Xoá ngay để lần sau chọn lại đúng tệp đó vẫn kích hoạt onChange.
+    e.target.value = "";
+    addFiles(picked);
+  };
+
+  // Dán ảnh thẳng vào ô nhập (Ctrl+V sau khi chụp màn hình hoặc copy ảnh).
+  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (disableAttachments) return;
+
+    const pasted = Array.from(e.clipboardData.files);
+    // Không có tệp nào thì để nguyên hành vi dán chữ bình thường.
+    if (pasted.length === 0) return;
+
+    // Chỉ chặn hành vi mặc định khi thật sự có tệp, nếu không sẽ nuốt luôn việc
+    // dán văn bản thông thường.
+    e.preventDefault();
+
+    // Ảnh chụp màn hình từ clipboard thường không có tên tệp — đặt tên theo thời
+    // gian để thẻ xem trước và phần đính kèm đã gửi không hiện trống trơn.
+    const named = pasted.map((file) =>
+      file.name && file.name !== "image.png"
+        ? file
+        : new File([file], `anh-dan-${Date.now()}.${file.type.split("/")[1] || "png"}`, {
+            type: file.type,
+          })
+    );
+
+    addFiles(named);
   };
 
   const hasAttachments = pendingFiles.length > 0;
@@ -206,6 +237,7 @@ export default function ChatInput({
           value={input}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           placeholder="Hỏi NovaChat..."
           rows={1}
           className="flex-1 max-h-[180px] resize-none bg-transparent border-0 outline-none text-[15px] py-2.5 px-1 focus:ring-0 leading-normal"
