@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { login, signup, signInWithOAuthAction } from "../actions";
+import AuthStatusCard from "@/components/auth/auth-status-card";
 import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft } from "lucide-react";
 
 export default function LoginPage() {
@@ -146,21 +147,12 @@ export default function LoginPage() {
       <div className="min-h-screen flex items-center justify-center bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] p-4 text-slate-100 font-sans relative overflow-hidden">
         <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
         <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
-        <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-8 shadow-2xl relative z-10 text-center space-y-4 animate-in fade-in duration-300">
-          <div className="h-16 w-16 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto border border-emerald-500/20 shadow-lg shadow-emerald-500/10">
-            <CheckCircle2 className="h-10 w-10 text-emerald-500 animate-[bounce_1s_infinite]" />
-          </div>
-          <div className="space-y-1.5">
-            <h3 className="text-xl font-bold text-white tracking-tight">
-              {verifiedType === "signup" ? "Đăng ký thành công!" : "Đăng nhập thành công!"}
-            </h3>
-            <p className="text-xs text-slate-400">
-              Đang chuyển hướng bạn đến phòng chat...
-            </p>
-          </div>
-          <div className="w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden relative mx-auto">
-            <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-purple-500 to-blue-500 w-full animate-[shimmer_1.5s_infinite]" style={{ backgroundSize: '200% 100%' }}></div>
-          </div>
+        <div className="relative z-10 w-full flex justify-center">
+          <AuthStatusCard
+            tone="dark"
+            title={verifiedType === "signup" ? "Đăng ký thành công!" : "Đăng nhập thành công!"}
+            description="Đang chuyển hướng bạn đến phòng chat..."
+          />
         </div>
       </div>
     );
@@ -390,23 +382,12 @@ export default function LoginPage() {
 
       {/* Modal "Đăng ký thành công!" — hiện ở TAB A sau khi email được xác nhận ở TAB B */}
       {showRegisteredModal && (
-        <div className="absolute inset-0 bg-[#0d0d15]/85 backdrop-blur-md flex items-center justify-center z-50 animate-fade-in">
-          <div className="bg-[#171717]/90 border border-white/10 p-8 rounded-2xl shadow-2xl flex flex-col items-center max-w-sm w-full text-center space-y-4 animate-scale-in">
-            <div className="h-16 w-16 bg-emerald-500/10 rounded-full flex items-center justify-center border border-emerald-500/20 shadow-lg shadow-emerald-500/10">
-              <CheckCircle2 className="h-10 w-10 text-emerald-500 animate-[bounce_1s_infinite]" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="text-xl font-bold text-white tracking-tight">
-                Đăng ký thành công!
-              </h3>
-              <p className="text-xs text-slate-400">
-                Email đã xác nhận. Đang chuyển hướng bạn đến phòng chat...
-              </p>
-            </div>
-            <div className="w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden relative">
-              <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-purple-500 to-blue-500 w-full animate-[shimmer_1.5s_infinite]" style={{ backgroundSize: '200% 100%' }}></div>
-            </div>
-          </div>
+        <div className="absolute inset-0 bg-[#0d0d15]/85 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-fade-in">
+          <AuthStatusCard
+            tone="dark"
+            title="Đăng ký thành công!"
+            description="Email đã xác nhận. Đang chuyển hướng bạn đến phòng chat..."
+          />
         </div>
       )}
     </div>

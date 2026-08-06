@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
-import { CheckCircle2 } from "lucide-react";
+import AuthStatusCard from "@/components/auth/auth-status-card";
 
 export default function ChatLandingPage() {
   const router = useRouter();
@@ -68,21 +68,11 @@ export default function ChatLandingPage() {
         {/* Glow effects */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] pointer-events-none z-0 rounded-full blur-[140px] bg-gradient-to-tr from-purple-500/10 to-blue-500/10 dark:from-purple-500/5 dark:to-blue-500/5" />
         
-        <div className="bg-white/80 dark:bg-white/5 border border-neutral-200/50 dark:border-white/10 backdrop-blur-xl rounded-[24px] p-8 max-w-sm w-full text-center space-y-4 z-10 shadow-2xl dark:shadow-purple-950/20 animate-in scale-in duration-300">
-          <div className="h-16 w-16 bg-emerald-500/10 rounded-full flex items-center justify-center mx-auto border border-emerald-500/20 shadow-lg shadow-emerald-500/10">
-            <CheckCircle2 className="h-10 w-10 text-emerald-500 animate-[bounce_1s_infinite]" />
-          </div>
-          <div className="space-y-1.5">
-            <h3 className="text-xl font-bold text-neutral-900 dark:text-white tracking-tight">
-              Đăng ký thành công!
-            </h3>
-            <p className="text-xs text-neutral-500 dark:text-slate-400">
-              Tài khoản đã sẵn sàng. Bạn bắt đầu trò chuyện ngay tại đây được rồi.
-            </p>
-          </div>
-          <div className="w-12 h-1.5 bg-neutral-200 dark:bg-slate-800 rounded-full overflow-hidden relative mx-auto">
-            <div className="absolute top-0 left-0 h-full bg-gradient-to-r from-purple-500 to-blue-500 w-full animate-[shimmer_1.5s_infinite]" style={{ backgroundSize: '200% 100%' }}></div>
-          </div>
+        <div className="z-10 w-full flex justify-center px-4">
+          <AuthStatusCard
+            title="Đăng ký thành công!"
+            description="Tài khoản đã sẵn sàng. Bạn bắt đầu trò chuyện ngay tại đây được rồi."
+          />
         </div>
       </div>
     );

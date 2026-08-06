@@ -210,6 +210,13 @@ body {
   0%, 100% { opacity: 0.3; }
   50%       { opacity: 1;   }
 }
+/* Thanh tiến trình của thẻ trạng thái xác thực. Các màn hình cũ đã gọi
+   `animate-[shimmer_...]` nhưng chưa bao giờ định nghĩa keyframes này, nên
+   thanh đó đứng im. */
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to   { background-position: -200% 0; }
+}
 
 .animate-fade-in  { animation: fadeIn  0.15s ease-out forwards; }
 .animate-scale-in { animation: scaleIn 0.2s  cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
