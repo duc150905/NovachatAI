@@ -58,14 +58,20 @@
   --nc-code-bg:      #f6f8fa;
   --nc-code-header:  #eaeef2;
 
-  --code-keyword:   #cf222e; 
-  --code-function:  #8250df; 
-  --code-string:    #22863a; 
-  --code-comment:   #6e7781; 
-  --code-number:    #0550ae; 
-  --code-builtin:   #005cc5; 
-  --code-operator:  #cf222e; 
-  --code-variable:  #e36209; 
+  /* Tỉ lệ tương phản (WCAG) đo trên nền #f6f8fa — chữ nhỏ cần >= 4.5:1.
+     Bốn màu dưới đây đã được đẩy sâu hơn bản GitHub Light gốc: `variable` cũ
+     (#e36209) chỉ đạt 3.28:1 dù biến xuất hiện dày đặc trong code, `comment`
+     (4.27) và `string` (4.35) đều nằm dưới ngưỡng, còn `operator` trước đây
+     trùng hệt màu `keyword` nên `const` và `=` tô giống nhau — mất một tầng
+     thông tin mà tô màu cú pháp sinh ra để cung cấp. */
+  --code-keyword:   #cf222e; /* 5.03:1 */
+  --code-function:  #8250df; /* 4.74:1 */
+  --code-string:    #0a6b2d; /* 6.25:1 */
+  --code-comment:   #5a6169; /* 5.89:1 */
+  --code-number:    #0550ae; /* 7.13:1 */
+  --code-builtin:   #005cc5; /* 5.91:1 */
+  --code-operator:  #6e4a00; /* 7.46:1 — nâu, tách khỏi keyword */
+  --code-variable:  #953800; /* 6.94:1 */
 
   /* Scrollbar */
   --nc-scrollbar: rgba(0, 0, 0, 0.18);
@@ -132,14 +138,16 @@
   --background: #131314;
   --foreground: #e3e3e3;
 
-  --code-keyword:   #f47db5; /* Hồng neon nhạt */
-  --code-function:  #bc85ff; /* Tím pastel */
-  --code-string:    #7ee787; /* Xanh lá sáng */
-  --code-comment:   #8b949e; /* Xám nhạt dễ đọc */
-  --code-number:    #ffab70; /* Cam nhạt */
-  --code-builtin:   #66b2ff; /* Xanh dương sáng */
-  --code-operator:  #ff7b72; /* Đỏ cam sáng */
-  --code-variable:  #9cdcfe; /* Xanh da trời sáng */
+  /* Đo trên nền #1a1b1e: thấp nhất là comment 5.60:1, còn lại 6.5–11.6:1 —
+     toàn bộ đạt AA, phần lớn đạt AAA. Giữ nguyên, không cần chỉnh. */
+  --code-keyword:   #f47db5; /* Hồng neon nhạt — 6.93:1 */
+  --code-function:  #bc85ff; /* Tím pastel — 6.51:1 */
+  --code-string:    #7ee787; /* Xanh lá sáng — 11.21:1 */
+  --code-comment:   #8b949e; /* Xám nhạt dễ đọc — 5.60:1 */
+  --code-number:    #ffab70; /* Cam nhạt — 9.28:1 */
+  --code-builtin:   #66b2ff; /* Xanh dương sáng — 7.69:1 */
+  --code-operator:  #ff7b72; /* Đỏ cam sáng — 6.83:1 */
+  --code-variable:  #9cdcfe; /* Xanh da trời sáng — 11.55:1 */
 }
 
 /* ═══════════════════════════════════════
