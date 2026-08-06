@@ -251,7 +251,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           className={`w-full flex items-center gap-2 rounded-lg h-9 text-[14px] transition-colors cursor-pointer disabled:opacity-50 ${
             isCollapsed ? "justify-center px-0" : "px-2"
           }`}
-          style={{ color: "var(--nc-sb-muted)" }}
+          style={{ color: "var(--nc-msg-text)" }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           title="Cuộc trò chuyện mới"
@@ -259,10 +259,10 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           {creatingId ? (
             <Loader2
               className="h-4 w-4 animate-spin flex-shrink-0"
-              style={{ color: "var(--nc-sb-muted)" }}
+              style={{ color: "var(--nc-msg-text)" }}
             />
           ) : (
-            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
+            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
           )}
           {!isCollapsed && <span>Cuộc trò chuyện mới</span>}
         </button>
@@ -275,7 +275,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               setTimeout(() => document.getElementById("sidebar-search")?.focus(), 150);
             }}
             className="w-full flex items-center justify-center rounded-lg h-9 transition-colors cursor-pointer"
-            style={{ color: "var(--nc-sb-muted)" }}
+            style={{ color: "var(--nc-msg-text)" }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
             title="Tìm kiếm"
@@ -284,7 +284,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           </button>
         ) : (
           <div className="flex items-center gap-2 rounded-lg h-9 px-2">
-            <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
+            <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
             <input
               id="sidebar-search"
               type="text"
@@ -292,7 +292,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="flex-1 bg-transparent border-0 outline-none text-[14px] focus:ring-0 min-w-0"
-              style={{ color: "var(--nc-sb-text)" }}
+              style={{ color: "var(--nc-msg-text)" }}
             />
           </div>
         )}
