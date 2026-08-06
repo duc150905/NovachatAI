@@ -98,9 +98,9 @@ export default function ChatLandingPage() {
         isLoading={isPending}
         stop={() => { }}
         className="bg-transparent w-full !p-0"
-        pendingFile={null}
-        onFileSelect={() => {}}
-        onClearFile={() => {}}
+        pendingFiles={[]}
+        onFilesSelect={() => {}}
+        onRemoveFile={() => {}}
         disableAttachments
       />
     </ChatWelcome>

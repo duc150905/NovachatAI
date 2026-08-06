@@ -34,7 +34,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
   const [input, setInput] = useState("");
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
     new Promise((resolve, reject) => {
@@ -90,24 +90,26 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const submitText = useCallback(
     async (text: string) => {
       const trimmedText = text.trim();
-      if ((!trimmedText && !pendingFile) || isLoading) return;
+      if ((!trimmedText && pendingFiles.length === 0) || isLoading) return;
 
       setInput("");
-      const fileToSend = pendingFile;
-      setPendingFile(null);
+      const filesToSend = pendingFiles;
+      setPendingFiles([]);
 
-      if (fileToSend) {
-        const part = await fileToFileUIPart(fileToSend);
+      if (filesToSend.length > 0) {
+        const parts = await Promise.all(filesToSend.map(fileToFileUIPart));
+        // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
+        // phải bỏ hẳn trường text ra.
         if (trimmedText) {
-          sendMessage({ text: trimmedText, files: [part] });
+          sendMessage({ text: trimmedText, files: parts });
         } else {
-          sendMessage({ files: [part] });
+          sendMessage({ files: parts });
         }
       } else {
         sendMessage({ text: trimmedText });
       }
     },
-    [isLoading, pendingFile, sendMessage]
+    [isLoading, pendingFiles, sendMessage]
   );
 
   // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
@@ -164,9 +166,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }}
       isLoading={isLoading}
       stop={stop}
-      pendingFile={pendingFile}
-      onFileSelect={setPendingFile}
-      onClearFile={() => setPendingFile(null)}
+      pendingFiles={pendingFiles}
+      onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
+      onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
     />
   );
 

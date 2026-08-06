@@ -10,6 +10,8 @@ import {
   RefreshCw,
   MoreHorizontal,
   Pencil,
+  FileText,
+  FileType,
 } from "lucide-react";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 
@@ -151,16 +153,44 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
               color: "var(--nc-msg-text)",
             }}
           >
-            {message.attachments?.map((att, i) =>
-              att.mediaType.startsWith("image/") ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  key={i}
-                  src={att.url}
-                  alt={att.filename || "Ảnh đính kèm"}
-                  className="max-w-[240px] max-h-[240px] rounded-xl mb-2 object-cover"
-                />
-              ) : null
+            {message.attachments && message.attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2">
+                {message.attachments.map((att, i) =>
+                  att.mediaType.startsWith("image/") ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={i}
+                      src={att.url}
+                      alt={att.filename || "Ảnh đính kèm"}
+                      className="max-w-[200px] max-h-[200px] rounded-xl object-cover"
+                    />
+                  ) : (
+                    // Tài liệu không xem trước được thì hiện thẻ có tên tệp, thay
+                    // vì bỏ qua im lặng như trước — người dùng sẽ không biết mình
+                    // đã gửi gì.
+                    <a
+                      key={i}
+                      href={att.url}
+                      download={att.filename || "tep-dinh-kem"}
+                      className="flex items-center gap-2 rounded-xl px-3 py-2 border no-underline"
+                      style={{
+                        borderColor: "var(--nc-user-msg-border)",
+                        backgroundColor: "var(--nc-code-bg)",
+                        color: "var(--nc-msg-text)",
+                      }}
+                    >
+                      {att.mediaType === "application/pdf" ? (
+                        <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "#ef4444" }} />
+                      ) : (
+                        <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "#3b82f6" }} />
+                      )}
+                      <span className="text-[13px] truncate max-w-[160px]">
+                        {att.filename || "Tệp đính kèm"}
+                      </span>
+                    </a>
+                  )
+                )}
+              </div>
             )}
             {message.content}
           </div>

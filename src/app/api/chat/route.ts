@@ -10,6 +10,9 @@ import { createClient } from "@/lib/supabase/server";
 import { db } from "@/db";
 import { chats, messages as dbMessages } from "@/db/schema";
 import type { MessageAttachment } from "@/db/schema";
+// Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
+// để hai bên không bao giờ lệch nhau.
+import { isSafeAttachmentUrl } from "@/lib/attachments";
 import { and, eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -17,17 +20,6 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
-
-const SAFE_ATTACHMENT_URL_PATTERN = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
-const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
-
-function isSafeAttachmentUrl(url: string): boolean {
-  if (!SAFE_ATTACHMENT_URL_PATTERN.test(url)) return false;
-  const base64Part = url.slice(url.indexOf(",") + 1);
-  // Base64 encodes 3 bytes as 4 chars; approximate decoded size without actually decoding.
-  const approxBytes = (base64Part.length * 3) / 4;
-  return approxBytes <= MAX_ATTACHMENT_BYTES;
-}
 
 const VALID_ROLES = new Set(["system", "user", "assistant", "tool"]);
 

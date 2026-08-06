@@ -9,6 +9,14 @@ import {
   Database,
   Paperclip,
 } from "lucide-react";
+import AttachmentPreview from "./attachment-preview";
+import {
+  FILE_ACCEPT_ATTR,
+  MAX_FILES,
+  MAX_FILE_BYTES,
+  isAcceptedFileType,
+} from "@/lib/attachments";
+
 interface ChatInputProps {
   input: string;
   handleInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
@@ -17,9 +25,9 @@ interface ChatInputProps {
   stop: () => void;
   className?: string;
   style?: React.CSSProperties;
-  pendingFile: File | null;
-  onFileSelect: (file: File) => void;
-  onClearFile: () => void;
+  pendingFiles: File[];
+  onFilesSelect: (files: File[]) => void;
+  onRemoveFile: (index: number) => void;
   disableAttachments?: boolean;
 }
 
@@ -31,9 +39,9 @@ export default function ChatInput({
   stop,
   className = "",
   style,
-  pendingFile,
-  onFileSelect,
-  onClearFile,
+  pendingFiles,
+  onFilesSelect,
+  onRemoveFile,
   disableAttachments = false,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -91,42 +99,51 @@ export default function ChatInput({
     setShowPlusMenu(false);
   };
 
-  const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-  const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
-
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
+    const picked = Array.from(e.target.files ?? []);
+    // Xoá ngay để lần sau chọn lại đúng tệp đó vẫn kích hoạt onChange.
     e.target.value = "";
-    if (!f) return;
-    if (!ACCEPTED_IMAGE_TYPES.includes(f.type)) {
-      alert("Chỉ hỗ trợ ảnh định dạng JPG, PNG hoặc WEBP.");
-      return;
+    if (picked.length === 0) return;
+
+    // Gom lỗi rồi báo một lần, thay vì bắn liên tiếp nhiều hộp thoại khi người
+    // dùng lỡ chọn cả một thư mục.
+    const rejected: string[] = [];
+    const accepted: File[] = [];
+
+    for (const file of picked) {
+      if (!isAcceptedFileType(file.type)) {
+        rejected.push(`${file.name} — định dạng không hỗ trợ`);
+      } else if (file.size > MAX_FILE_BYTES) {
+        rejected.push(`${file.name} — vượt quá ${MAX_FILE_BYTES / 1024 / 1024}MB`);
+      } else {
+        accepted.push(file);
+      }
     }
-    if (f.size > MAX_IMAGE_BYTES) {
-      alert("Ảnh vượt quá giới hạn 4MB.");
-      return;
+
+    const slotsLeft = MAX_FILES - pendingFiles.length;
+    if (accepted.length > slotsLeft) {
+      rejected.push(`Chỉ đính kèm được tối đa ${MAX_FILES} tệp mỗi tin nhắn.`);
+      accepted.length = Math.max(0, slotsLeft);
     }
-    onFileSelect(f);
+
+    if (rejected.length > 0) alert(`Không thêm được:\n\n${rejected.join("\n")}`);
+    if (accepted.length > 0) onFilesSelect(accepted);
   };
+
+  const hasAttachments = pendingFiles.length > 0;
 
   return (
     <div className={`px-4 pb-5 pt-3 relative z-20 ${className}`} style={style}>
-      <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/jpeg,image/png,image/webp" />
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        className="hidden"
+        accept={FILE_ACCEPT_ATTR}
+        multiple
+      />
 
-      {pendingFile && (
-        <div className="max-w-3xl mx-auto px-2 pb-2 flex items-center gap-2">
-          <div
-            className="flex items-center gap-2 text-xs rounded-full px-3 py-1.5"
-            style={{ backgroundColor: "var(--nc-sidebar-hover)", color: "var(--nc-sidebar-muted)" }}
-          >
-            <Paperclip className="h-3.5 w-3.5" />
-            <span className="truncate max-w-[160px]">{pendingFile.name}</span>
-            <button type="button" onClick={onClearFile} className="hover:text-red-500 cursor-pointer">
-              ✕
-            </button>
-          </div>
-        </div>
-      )}
+      <AttachmentPreview files={pendingFiles} onRemove={onRemoveFile} />
 
       {/* Single-row input container */}
       <form
@@ -238,15 +255,15 @@ export default function ChatInput({
           ) : (
             <button
               type="submit"
-              disabled={!trimmedInput && !pendingFile}
+              disabled={!trimmedInput && !hasAttachments}
               className="w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition-all disabled:pointer-events-none disabled:opacity-40 hover:opacity-90 active:scale-95"
               style={{
-                backgroundImage: (trimmedInput || pendingFile)
+                backgroundImage: (trimmedInput || hasAttachments)
                   ? "linear-gradient(135deg, #8B5CF6 0%, #6366F1 50%, #3B82F6 100%)"
                   : "none",
-                backgroundColor: (trimmedInput || pendingFile) ? "transparent" : "var(--nc-sidebar-hover)",
-                color: (trimmedInput || pendingFile) ? "white" : "var(--nc-sidebar-muted)",
-                boxShadow: (trimmedInput || pendingFile) ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
+                backgroundColor: (trimmedInput || hasAttachments) ? "transparent" : "var(--nc-sidebar-hover)",
+                color: (trimmedInput || hasAttachments) ? "white" : "var(--nc-sidebar-muted)",
+                boxShadow: (trimmedInput || hasAttachments) ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
               }}
               title="Gửi"
             >
