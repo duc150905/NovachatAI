@@ -31,11 +31,17 @@ export default function ChatWelcome({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center h-full w-full relative overflow-hidden bg-nc-main transition-colors duration-200">
-      {/* Quầng sáng nền */}
+      {/* Quầng sáng nền: một sắc tím hắt từ mép dưới lên.
+          Không đặt chính giữa như trước — chỗ đậm màu nhất khi đó nằm ngay sau
+          chữ, làm giảm tương phản đúng phần cần đọc nhất.
+          Dùng biến CSS thay cho `dark:` để không lặp lại lỗi cũ: khi class .dark
+          chưa kịp áp lên thẻ html thì nhánh `dark:` rơi về màu chế độ sáng. */}
       <div
-        className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[650px] h-[650px] pointer-events-none z-0 rounded-full blur-[140px] transition-all
-          bg-gradient-to-tr from-pink-400/15 via-purple-400/20 to-blue-400/15
-          dark:from-blue-600/22 dark:via-purple-600/25 dark:to-indigo-600/20"
+        className="absolute inset-0 pointer-events-none z-0 transition-colors duration-200"
+        style={{
+          backgroundImage:
+            "radial-gradient(ellipse 90% 55% at 50% 118%, var(--nc-glow), transparent 70%)",
+        }}
       />
 
       <div className="w-full max-w-3xl mx-auto px-4 space-y-8 z-10 flex flex-col items-center">

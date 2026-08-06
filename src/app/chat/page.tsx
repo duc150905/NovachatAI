@@ -65,9 +65,15 @@ export default function ChatLandingPage() {
   if (isVerifying) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center h-full w-full relative overflow-hidden bg-nc-main font-sans transition-colors duration-200">
-        {/* Glow effects */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] pointer-events-none z-0 rounded-full blur-[140px] bg-gradient-to-tr from-purple-500/10 to-blue-500/10 dark:from-purple-500/5 dark:to-blue-500/5" />
-        
+        {/* Quầng sáng: giống hệt màn hình chào (xem chat-welcome.tsx) */}
+        <div
+          className="absolute inset-0 pointer-events-none z-0 transition-colors duration-200"
+          style={{
+            backgroundImage:
+              "radial-gradient(ellipse 90% 55% at 50% 118%, var(--nc-glow), transparent 70%)",
+          }}
+        />
+
         <div className="z-10 w-full flex justify-center px-4">
           <AuthStatusCard
             title="Đăng ký thành công!"

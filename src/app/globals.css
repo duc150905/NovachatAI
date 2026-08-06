@@ -25,6 +25,11 @@
   --nc-sb-muted:  #73716c;
   --nc-sb-border: #e8e6dc;
 
+  /* Quầng sáng nền màn hình chào — một sắc tím hắt từ mép dưới lên.
+     Ở nền trắng gần như phải tắt hẳn: không thể làm trắng sáng hơn trắng, nên
+     một vệt màu mờ chỉ khiến nền tối đi và ngả màu, trông như vết ố. */
+  --nc-glow: rgba(139, 92, 246, 0.10);
+
   /* Main chat area */
   --nc-outer-bg: #f8f9fa;
   --nc-main-bg:  #ffffff;
@@ -88,6 +93,9 @@
   --nc-sb-text:   #ffffff;
   --nc-sb-muted:  #8a8780;
   --nc-sb-border: #35352f;
+
+  /* Nền tối mới thật sự "sáng" được, nên để đậm hơn hẳn chế độ sáng. */
+  --nc-glow: rgba(139, 92, 246, 0.40);
 
   /* Main chat area */
   --nc-outer-bg: #0a0a0f;
