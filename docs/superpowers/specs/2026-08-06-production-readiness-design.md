@@ -122,8 +122,16 @@ thời gian thật đã đúng thứ tự sẵn.
 
 ### Cắt nhánh khi sửa / tạo lại
 
-Client gửi kèm id của tin nhắn cuối cùng cần giữ lại. Server xoá mọi tin nhắn
-của chat có `created_at` lớn hơn `created_at` của tin đó, rồi mới ghi tin mới.
+Client gửi kèm `truncateAfterMessageId` — id của tin nhắn cuối cùng cần giữ lại.
+Server xoá mọi tin nhắn của chat có `created_at` lớn hơn `created_at` của tin đó,
+rồi mới ghi tin mới.
+
+**Phải là tín hiệu tường minh, không được suy ngầm.** Cách suy ngầm ("xoá mọi
+tin nhắn trong DB không có trong mảng client gửi lên") thoạt nhìn gọn hơn và
+không cần thêm trường nào, nhưng nó tái tạo lại đúng bug đang đi sửa: mở hai tab
+cùng một chat, chat tiếp ở tab B, rồi quay lại tab A đã cũ và gửi một tin — tab A
+sẽ xoá sạch những gì tab B vừa ghi. Với tín hiệu tường minh, lượt gửi bình thường
+không mang trường này và server không xoá gì cả.
 
 ### Ngoài phạm vi (nói rõ để khỏi hiểu nhầm)
 
@@ -145,20 +153,23 @@ base64 thành ~6.7MB. Tệp lớn chạy được ở localhost nhưng hỏng tr
 ### Thiết kế
 
 - **Bucket riêng tư** `chat-attachments`.
-- **Đường dẫn** `{user_id}/{chat_id}/{message_id}/{filename}`. Tiền tố `user_id`
-  cho phép policy trên `storage.objects` kiểm bằng
+- **Đường dẫn** `{user_id}/{chat_id}/{uuid}-{filename}`. Tiền tố `user_id` cho
+  phép policy trên `storage.objects` kiểm bằng
   `auth.uid()::text = (storage.foldername(name))[1]`.
+
+  Đường dẫn **cố tình không chứa id tin nhắn**: id đó do AI SDK sinh lúc
+  `sendMessage`, tức là sau khi upload đã xong. Ràng buộc client phải tự sinh id
+  trước sẽ kéo theo cả một mớ phức tạp không đổi lại được gì — một uuid ngẫu
+  nhiên cho mỗi tệp là đủ để tránh trùng tên, và việc dọn rác vẫn xoá theo thư
+  mục `{user_id}/{chat_id}/` như thường.
 - **Upload thẳng từ trình duyệt** lên Storage bằng Supabase client đã có phiên
   đăng nhập — không đi qua Next.js, nên không dính giới hạn body của Vercel.
-- **Client tự sinh id tin nhắn trước khi upload**, vì đường dẫn Storage chứa id
-  đó. Id này sau đó truyền vào `sendMessage({ ..., messageId })` — cơ chế đã
-  được dùng sẵn cho việc sửa tin nhắn trong `chat-client.tsx`. Đây cũng chính là
-  id sẽ nằm trong DB theo phần 2.
 - **Client gửi signed URL trong `FileUIPart.url`** như bình thường (model cần URL
   đó để tải tệp). Server **suy ngược ra `path`** từ URL để lưu vào DB, sau khi đã
   xác nhận host đúng là host Supabase — không lưu signed URL vào DB vì nó hết hạn.
 - **Cột `attachments` đổi dạng** từ `{mediaType, filename, url}` sang
-  `{mediaType, filename, path, size}`. Không lưu URL trong DB nữa.
+  `{mediaType, filename, path}`. Không lưu URL trong DB nữa — signed URL có hạn
+  dùng, lưu lại là lưu một thứ sẽ hết hạn.
 - **Đọc:** `getChatMessages` sinh signed URL (TTL 1 giờ) cho từng tệp khi trả
   tin nhắn về client.
 - **Gửi cho model:** truyền signed URL, để AI SDK tự tải. `isSafeAttachmentUrl`
