@@ -35,6 +35,10 @@ async function getRequiredUser() {
 }
 
 // 1. Tạo một phiên chat mới
+//
+// CẨN THẬN khi truyền `title`: api/chat/route.ts chỉ sinh tiêu đề bằng AI khi tên
+// vẫn còn là mặc định. Truyền sẵn một cái tên ở đây đồng nghĩa với việc TẮT phần
+// đặt tên tự động cho đoạn chat đó — đúng lỗi mà trang /chat từng mắc phải.
 export async function createChatSession(title: string = "Cuộc trò chuyện mới") {
   const user = await getRequiredUser();
 

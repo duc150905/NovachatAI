@@ -56,10 +56,11 @@ export default function ChatLandingPage() {
 
     startTransition(async () => {
       try {
-        const title = promptText.trim()
-          ? promptText.split(" ").slice(0, 5).join(" ")
-          : "Cuộc trò chuyện mới";
-        const chatId = await createChatSession(title);
+        // Tạo với tên MẶC ĐỊNH, không tự đặt tên từ 5 từ đầu như trước.
+        // api/chat/route.ts chỉ sinh tiêu đề khi tên còn là mặc định — đặt sẵn ở
+        // đây sẽ khiến điều kiện đó không bao giờ đúng, và mọi đoạn chat bắt đầu
+        // từ trang này sẽ mất phần đặt tên bằng AI.
+        const chatId = await createChatSession();
         // Bàn giao tệp qua bộ nhớ tạm — URL không mang được đối tượng File.
         setPendingAttachments(pendingFiles);
         setPendingFiles([]);
