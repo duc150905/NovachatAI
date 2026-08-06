@@ -79,8 +79,9 @@ export async function signup(prevState: any, formData: FormData) {
   };
 }
 
-// Đăng nhập bằng mạng xã hội (Google, GitHub, Apple)
-export async function signInWithOAuthAction(provider: "google" | "github" , origin: string) {
+// Đăng nhập bằng mạng xã hội. Hiện chỉ hỗ trợ Google — thu hẹp kiểu tham số để
+// không ai gọi nhầm một nhà cung cấp chưa được cấu hình bên Supabase.
+export async function signInWithOAuthAction(provider: "google", origin: string) {
   const supabase = await createClient();
 
   const { data, error } = await supabase.auth.signInWithOAuth({
@@ -96,7 +97,7 @@ export async function signInWithOAuthAction(provider: "google" | "github" , orig
   }
 
   if (data.url) {
-    // Chuyển hướng trình duyệt đến trang đăng nhập của Provider (Google, GitHub, Apple)
+    // Chuyển hướng trình duyệt đến trang đăng nhập của nhà cung cấp
     redirect(data.url);
   }
 }

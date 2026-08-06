@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
-// Route GET này sẽ tiếp nhận callback từ các dịch vụ đăng nhập như Google, GitHub
+// Route GET này tiếp nhận callback từ Google OAuth, xác nhận email và link đặt lại mật khẩu
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
