@@ -1,13 +1,23 @@
 import { pgTable, uuid, text, timestamp, boolean, jsonb, index } from "drizzle-orm/pg-core";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
-export const chats = pgTable("chats", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  userId: uuid("user_id").notNull(), // Liên kết với ID người dùng từ Supabase Auth
-  title: text("title").notNull(),     // Tiêu đề cuộc chat (ví dụ: "Hỏi về Next.js")
-  pinned: boolean("pinned").notNull().default(false), // Ghim cuộc trò chuyện lên đầu danh sách
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const chats = pgTable(
+  "chats",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(), // Liên kết với ID người dùng từ Supabase Auth
+    title: text("title").notNull(),     // Tiêu đề cuộc chat (ví dụ: "Hỏi về Next.js")
+    pinned: boolean("pinned").notNull().default(false), // Ghim cuộc trò chuyện lên đầu danh sách
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("chats_user_id_pinned_created_at_idx").on(
+      table.userId,
+      table.pinned,
+      table.createdAt
+    ),
+  ]
+);
 
 export type MessageAttachment = {
   mediaType: string;
@@ -28,5 +38,7 @@ export const messages = pgTable(
     attachments: jsonb("attachments").$type<MessageAttachment[]>(), // Ảnh đính kèm (nếu có)
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("messages_chat_id_idx").on(table.chatId)]
+  (table) => [
+    index("messages_chat_id_created_at_idx").on(table.chatId, table.createdAt),
+  ]
 );
