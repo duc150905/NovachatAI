@@ -147,17 +147,18 @@ export async function POST(req: Request) {
       parts: message.parts.filter((part) => !isFileUIPart(part) || isSafeAttachmentUrl(part.url)),
     }));
 
-    // Client đã chặn theo tổng dung lượng, nhưng request có thể bị giả mạo — kiểm
-    // lại ở đây, nếu không một request tự chế có thể nhét hàng chục MB vào mỗi
-    // tin nhắn rồi bị ghi lại ở mọi lượt chat sau đó.
-    const oversized = sanitizedMessages.some(
-      (message) =>
-        message.parts
+    // Chỉ kiểm tra tin nhắn vừa gửi lên, KHÔNG kiểm tra cả cuộc trò chuyện: client gửi
+    // lại toàn bộ lịch sử ở mỗi lượt, nên soi cả mảng sẽ đem luật mới áp ngược lên dữ
+    // liệu cũ — một tin nhắn lưu từ trước mà vượt trần sẽ chặn cứng mọi lượt chat sau
+    // đó, trong khi không có cách nào gỡ tệp khỏi tin nhắn cũ.
+    const incoming = [...sanitizedMessages].reverse().find((message) => message.role === "user");
+    const incomingBytes = incoming
+      ? incoming.parts
           .filter(isFileUIPart)
-          .reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0) > MAX_TOTAL_BYTES
-    );
-    if (oversized) {
-      return new Response("Attachments exceed the per-message size limit", { status: 413 });
+          .reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0)
+      : 0;
+    if (incomingBytes > MAX_TOTAL_BYTES) {
+      return new Response("ATTACHMENTS_TOO_LARGE", { status: 413 });
     }
     const modelMessages = await convertToModelMessages(sanitizedMessages);
     // Gọi AI Stream (streamText) & Cấu hình

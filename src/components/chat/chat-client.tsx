@@ -207,14 +207,20 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           <span>
             {/^Failed after \d+ attempts/.test(error.message)
               ? "Model AI đang quá tải tạm thời, vui lòng thử lại sau ít phút."
+              : error.message.includes("ATTACHMENTS_TOO_LARGE")
+              ? "Tệp đính kèm vượt quá giới hạn dung lượng. Vui lòng bớt tệp rồi gửi lại."
               : "Có lỗi xảy ra khi kết nối với AI."}
           </span>
-          <button
-            onClick={() => regenerate()}
-            className="underline font-medium hover:text-red-300 cursor-pointer"
-          >
-            Thử lại
-          </button>
+          {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
+              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước. */}
+          {!error.message.includes("ATTACHMENTS_TOO_LARGE") && (
+            <button
+              onClick={() => regenerate()}
+              className="underline font-medium hover:text-red-300 cursor-pointer"
+            >
+              Thử lại
+            </button>
+          )}
         </div>
       )}
 

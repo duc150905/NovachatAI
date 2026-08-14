@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, ImageIcon } from "lucide-react";
 
 /**
@@ -10,11 +11,11 @@ import { ArrowLeft, ImageIcon } from "lucide-react";
 
 interface ImageLightboxProps {
   url: string;
-  filename: string;
+  filename?: string;
   onClose: () => void;
 }
 
-export default function ImageLightbox({ url, filename, onClose }: ImageLightboxProps) {
+export default function ImageLightbox({ url, filename = "Ảnh đính kèm", onClose }: ImageLightboxProps) {
   // Esc để đóng. Gắn ở window vì lớp phủ không giữ focus — người dùng vừa bấm
   // vào ảnh thu nhỏ nên focus vẫn đang ở nút đó.
   useEffect(() => {
@@ -25,7 +26,12 @@ export default function ImageLightbox({ url, filename, onClose }: ImageLightboxP
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
 
-  return (
+  // Portal thẳng ra document.body: nếu render tại chỗ, lớp phủ sẽ nằm trong
+  // stacking context z-20 của khung nhập liệu (chat-input.tsx), khiến z-[100]
+  // dưới đây chỉ có độ sâu hiệu lực là 20 trên toàn trang — banner lỗi z-50
+  // của khung chat khi đó lại vẽ đè lên trên. Component này chỉ mount từ tay
+  // cầm sự kiện click phía client nên document luôn tồn tại, không cần chặn SSR.
+  return createPortal(
     <div
       className="fixed inset-0 z-[100] flex flex-col animate-fade-in"
       style={{ backgroundColor: "rgba(0,0,0,.92)" }}
@@ -58,6 +64,7 @@ export default function ImageLightbox({ url, filename, onClose }: ImageLightboxP
           className="max-h-full max-w-full object-contain rounded-lg"
         />
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

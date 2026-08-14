@@ -345,15 +345,20 @@ export default function LoginPage() {
                     nằm trong CÙNG một form. Thiếu nó, trình quản lý mật khẩu của
                     Chrome không biết mật khẩu này thuộc tài khoản nào và sẽ gợi ý
                     lưu vào một email đã lưu từ trước. Email vẫn hiện dạng chữ ngay
-                    phía trên nên ẩn ô này không làm mất thông tin gì. */}
+                    phía trên nên ẩn ô này không làm mất thông tin gì.
+                    Ẩn bằng cách thu nhỏ còn 1px + opacity 0 (KHÔNG dùng display:
+                    none): bộ phân tích form-mật-khẩu của Chromium từng bỏ qua
+                    hẳn các trường không render, nên phải để nó vẫn "hiện diện"
+                    trong layout dù mắt thường không thấy được. */}
                 <input
                   type="email"
                   readOnly
                   tabIndex={-1}
                   aria-hidden="true"
                   autoComplete="username"
+                  name="username"
                   value={email}
-                  style={{ display: "none" }}
+                  style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none" }}
                 />
 
                 <input
@@ -386,9 +391,19 @@ export default function LoginPage() {
                   }`}>
                   <div className="overflow-hidden">
                     <div>
+                      {/* Không chỉ thu gọn bằng grid-rows/opacity — khi đăng nhập, ô này
+                          collapse nhưng vẫn còn trong DOM, nên form vẫn có cả
+                          current-password lẫn new-password. Đó đúng là chữ ký mà
+                          Chromium dùng để nhận diện form ĐỔI mật khẩu, khiến trình
+                          duyệt hỏi "Cập nhật mật khẩu?" thay vì "Lưu mật khẩu?" lúc
+                          đăng nhập bình thường. `disabled` khi không đăng ký khiến
+                          cả submit lẫn bộ phân tích của Chromium bỏ qua hẳn trường
+                          này; `required`/`pointer-events-none` vẫn giữ nguyên nên
+                          không đổi gì khác. */}
                       <input
                         type="password"
                         required={isRegistering}
+                        disabled={!isRegistering}
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}

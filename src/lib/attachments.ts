@@ -26,13 +26,20 @@ export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_FILES = 10;
 
 /**
- * Trần tổng dung lượng của TẤT CẢ tệp trong một tin nhắn.
+ * Trần tổng dung lượng của TẤT CẢ tệp trong MỘT tin nhắn.
  *
- * Cần trần riêng bên cạnh `MAX_FILE_BYTES` vì hai giới hạn chặn hai thứ khác
- * nhau: một tệp 5MB thì không sao, nhưng 10 tệp 5MB nhân lên thành 50MB — mà
- * mỗi lượt chat sau đó lại ghi lại toàn bộ số đó (xem ghi chú cuối tệp).
+ * Con số này không suy ra từ chỗ lưu trữ, mà từ trần inline-data của model
+ * (Gemini nhận khoảng dưới 20MB cho một request) — và `convertToModelMessages`
+ * mã hoá lại mọi data URL thành base64, khiến payload phồng thêm ~33%. 20MB
+ * dữ liệu gốc do đó thành ~26.7MB trên đường truyền, đã vượt trần chỉ vì mã
+ * hoá chứ chưa cần gì thêm; hạ xuống 15MB để phần base64 hoá vẫn nằm dưới trần.
+ *
+ * Trần này chỉ chặn ĐÚNG một tin nhắn — trong khi tệp đính kèm của mọi tin
+ * nhắn cũ vẫn bị gửi lại ở mỗi lượt chat (xem ghi chú cuối tệp). Nghĩa là vẫn
+ * còn thiếu một trần tính trên TOÀN cuộc trò chuyện; nếu giới hạn 15MB/tin
+ * nhắn thực tế vẫn khiến cuộc trò chuyện phồng to, đó sẽ là việc cần làm tiếp.
  */
-export const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
+export const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
 
 export function isAcceptedFileType(type: string): type is AcceptedFileType {
   return (ACCEPTED_FILE_TYPES as readonly string[]).includes(type);
@@ -56,20 +63,21 @@ const SAFE_URL_PATTERN = new RegExp(
   `^data:(${ACCEPTED_FILE_TYPES.map((t) => t.replace("/", "\\/").replace("+", "\\+")).join("|")});base64,[A-Za-z0-9+/]+=*$`
 );
 
-export function isSafeAttachmentUrl(url: string): boolean {
-  if (!SAFE_URL_PATTERN.test(url)) return false;
-  const base64 = url.slice(url.indexOf(",") + 1);
-  // Base64 mã hoá 3 byte thành 4 ký tự — ước lượng dung lượng gốc mà không cần giải mã.
-  return (base64.length * 3) / 4 <= MAX_FILE_BYTES;
-}
-
 /**
- * Ước lượng tổng dung lượng tệp đính kèm trong một data URL đã qua kiểm tra.
- * Dùng chung công thức base64 với `isSafeAttachmentUrl` để hai bên không lệch.
+ * Ước lượng dung lượng gốc (byte) của một data URL base64.
+ * Base64 mã hoá 3 byte thành 4 ký tự — suy ngược ra dung lượng mà không cần giải mã.
+ *
+ * Một công thức DUY NHẤT: `isSafeAttachmentUrl` gọi lại hàm này thay vì tính
+ * riêng, để hai chỗ không bao giờ lệch nhau.
  */
 export function attachmentUrlBytes(url: string): number {
   const base64 = url.slice(url.indexOf(",") + 1);
   return (base64.length * 3) / 4;
+}
+
+export function isSafeAttachmentUrl(url: string): boolean {
+  if (!SAFE_URL_PATTERN.test(url)) return false;
+  return attachmentUrlBytes(url) <= MAX_FILE_BYTES;
 }
 
 /**
