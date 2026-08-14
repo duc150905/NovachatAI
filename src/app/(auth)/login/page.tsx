@@ -288,6 +288,7 @@ export default function LoginPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email address"
@@ -340,9 +341,25 @@ export default function LoginPage() {
 
               {/* Form Password */}
               <form onSubmit={handlePasswordSubmit} className="space-y-4">
+                {/* Ô email ẩn, chỉ để trình duyệt nhìn thấy cặp email + mật khẩu
+                    nằm trong CÙNG một form. Thiếu nó, trình quản lý mật khẩu của
+                    Chrome không biết mật khẩu này thuộc tài khoản nào và sẽ gợi ý
+                    lưu vào một email đã lưu từ trước. Email vẫn hiện dạng chữ ngay
+                    phía trên nên ẩn ô này không làm mất thông tin gì. */}
+                <input
+                  type="email"
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  autoComplete="username"
+                  value={email}
+                  style={{ display: "none" }}
+                />
+
                 <input
                   type="password"
                   required
+                  autoComplete={isRegistering ? "new-password" : "current-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Mật khẩu"
@@ -372,6 +389,7 @@ export default function LoginPage() {
                       <input
                         type="password"
                         required={isRegistering}
+                        autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Xác nhận mật khẩu"
