@@ -1,5 +1,6 @@
 import { getChatSessions } from "./actions";
 import ChatSidebar from "@/components/chat/chat-sidebar";
+import ChatHeader from "@/components/chat/chat-header";
 import { ToastProvider } from "@/components/ui/toast";
 
 export default async function ChatLayout({
@@ -23,6 +24,7 @@ export default async function ChatLayout({
 
         {/* Main chat area */}
         <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
+          <ChatHeader sessions={sessions} />
           {children}
         </main>
       </ToastProvider>
