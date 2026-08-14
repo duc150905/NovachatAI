@@ -1,5 +1,6 @@
 import { getChatSessions } from "./actions";
 import ChatSidebar from "@/components/chat/chat-sidebar";
+import { ToastProvider } from "@/components/ui/toast";
 
 export default async function ChatLayout({
   children,
@@ -16,13 +17,15 @@ export default async function ChatLayout({
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
-      {/* Sidebar */}
-      <ChatSidebar initialSessions={sessions} />
+      <ToastProvider>
+        {/* Sidebar */}
+        <ChatSidebar initialSessions={sessions} />
 
-      {/* Main chat area */}
-      <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
-        {children}
-      </main>
+        {/* Main chat area */}
+        <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
+          {children}
+        </main>
+      </ToastProvider>
     </div>
   );
 }
