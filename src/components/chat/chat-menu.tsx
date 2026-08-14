@@ -5,20 +5,27 @@ import { useParams, useRouter } from "next/navigation";
 import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
 import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
+import RenameChatDialog from "./rename-chat-dialog";
 import { MoreVertical, Pin, PinOff, PencilLine, Paperclip, Trash2 } from "lucide-react";
 
-interface ChatHeaderProps {
+interface ChatMenuProps {
   sessions: ChatSession[];
 }
 
 /**
- * Thanh tiêu đề phía trên khung chat, cho phép ghim / đổi tên / xoá / xem tệp
- * ngay tại đây thay vì bắt người dùng phải tìm đúng hàng trong sidebar.
+ * Nút "⋮" nổi phía trên góc phải khung chat, cho phép ghim / đổi tên / xoá /
+ * xem tệp ngay tại đây thay vì bắt người dùng phải tìm đúng hàng trong sidebar.
+ *
+ * Trước đây đây là cả một thanh header (tiêu đề + viền dưới); bỏ đi theo đúng
+ * tham chiếu (Gemini không có thanh header, chỉ có nút "⋮" nổi) vì tiêu đề đã
+ * hiển thị sẵn ở sidebar, và viền dưới chỉ chia đôi khung chat mà không được
+ * gì. Đổi tên bây giờ mở RenameChatDialog thay vì gõ trực tiếp vào tiêu đề,
+ * vì tiêu đề không còn hiển thị ở đây nữa.
  *
  * Gọi thẳng các server action mà sidebar đã dùng (không bọc thêm một action
  * khác làm cùng việc), để hai lối vào không thể lệch nhau về hành vi.
  */
-export default function ChatHeader({ sessions }: ChatHeaderProps) {
+export default function ChatMenu({ sessions }: ChatMenuProps) {
   const params = useParams();
   const router = useRouter();
   const chatId = params.chatId as string;
@@ -27,8 +34,7 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
 
   const [isPending, startTransition] = useTransition();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [isEditing, setIsEditing] = useState(false);
-  const [editValue, setEditValue] = useState("");
+  const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showFilesDialog, setShowFilesDialog] = useState(false);
 
   const handleTogglePin = useCallback(() => {
@@ -40,23 +46,16 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
     });
   }, [session, router]);
 
-  const handleStartRename = useCallback(() => {
-    if (!session) return;
-    setEditValue(session.title);
-    setIsEditing(true);
-    setIsMenuOpen(false);
-  }, [session]);
-
-  const handleConfirmRename = useCallback(() => {
-    if (!session) return;
-    const title = editValue.trim();
-    setIsEditing(false);
-    if (!title || title === session.title) return;
-    startTransition(async () => {
-      await renameChatSession(session.id, title);
-      router.refresh();
-    });
-  }, [session, editValue, router]);
+  const handleConfirmRename = useCallback(
+    (title: string) => {
+      if (!session) return;
+      startTransition(async () => {
+        await renameChatSession(session.id, title);
+        router.refresh();
+      });
+    },
+    [session, router]
+  );
 
   const handleDelete = useCallback(() => {
     if (!session) return;
@@ -80,43 +79,23 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
   }, [isMenuOpen]);
 
   // Chưa xác định được đoạn chat (route /chat, hoặc id lạ) thì không có gì để
-  // hiển thị — đây là điều giữ cho màn hình chào mừng không bị dính header.
+  // hiển thị — đây là điều giữ cho màn hình chào mừng không bị dính nút "⋮".
   if (!session) return null;
 
   return (
-    <div
-      className="flex items-center justify-between gap-3 px-4 h-12 flex-shrink-0 border-b"
-      style={{ borderColor: "var(--nc-divider)", backgroundColor: "transparent" }}
-    >
-      {isEditing ? (
-        <input
-          autoFocus
-          value={editValue}
-          onChange={(e) => setEditValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleConfirmRename();
-            if (e.key === "Escape") setIsEditing(false);
-          }}
-          onBlur={handleConfirmRename}
-          className="flex-1 min-w-0 bg-transparent border-0 outline-none text-[14px] font-medium"
-          style={{ color: "var(--nc-msg-text)" }}
-        />
-      ) : (
-        <span
-          className="flex-1 min-w-0 truncate text-[14px] font-medium"
-          style={{ color: "var(--nc-msg-text)" }}
-        >
-          {session.title}
-        </span>
-      )}
-
-      <div className="relative flex-shrink-0">
+    <>
+      {/* absolute + z-30: main ở layout.tsx đã là "relative" nên neo đúng vào
+          góc khung chat. z-30 cao hơn danh sách tin nhắn (không đặt z-index,
+          tức mặc định) để nút luôn bấm được, nhưng thấp hơn hẳn các lớp phủ
+          toàn màn hình — lightbox z-[100], hai hộp thoại z-[150], toast
+          z-[200] — nên không bao giờ che mất chúng. */}
+      <div className="absolute top-3 right-3 z-30">
         <button
           type="button"
           onClick={() => setIsMenuOpen((prev) => !prev)}
           disabled={isPending}
-          className="p-1.5 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-          style={{ color: "var(--nc-msg-text)" }}
+          className="rounded-full border p-2 transition-colors cursor-pointer disabled:opacity-50"
+          style={{ borderColor: "var(--nc-divider)", backgroundColor: "transparent", color: "var(--nc-msg-text)" }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
           title="Tuỳ chọn"
@@ -132,7 +111,7 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
               onClick={() => setIsMenuOpen(false)}
             />
             <div
-              className="absolute right-0 top-9 z-50 w-56 rounded-xl border p-1 shadow-xl animate-scale-in"
+              className="absolute right-0 top-11 z-50 w-56 rounded-xl border p-1 shadow-xl animate-scale-in"
               style={{
                 backgroundColor: "var(--nc-popup-bg)",
                 borderColor: "var(--nc-popup-border)",
@@ -149,7 +128,10 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
                 icon={<PencilLine className="h-4 w-4" />}
                 label="Đổi tên"
                 disabled={isPending}
-                onClick={handleStartRename}
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setShowRenameDialog(true);
+                }}
               />
               <MenuItem
                 icon={<Paperclip className="h-4 w-4" />}
@@ -172,10 +154,21 @@ export default function ChatHeader({ sessions }: ChatHeaderProps) {
         )}
       </div>
 
+      {showRenameDialog && (
+        <RenameChatDialog
+          currentTitle={session.title}
+          onCancel={() => setShowRenameDialog(false)}
+          onConfirm={(title) => {
+            setShowRenameDialog(false);
+            handleConfirmRename(title);
+          }}
+        />
+      )}
+
       {showFilesDialog && (
         <ChatFilesDialog chatId={session.id} onClose={() => setShowFilesDialog(false)} />
       )}
-    </div>
+    </>
   );
 }
 
