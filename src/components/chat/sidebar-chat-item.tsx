@@ -122,12 +122,15 @@ export default function SidebarChatItem({
           {session.title}
         </span>
 
-        {/* Tooltip tên đầy đủ khi hover — cùng cơ chế opacity + group-hover đang
-            dùng cho nút "..." bên dưới, nên xuất hiện ngay, không cần state hay
-            delay riêng. Dùng chung biến màu với menu "..." để tự đúng theme mà
-            không cần định nghĩa màu mới. */}
+        {/* Tooltip tên đầy đủ khi hover — dùng hidden/group-hover:block thay vì
+            opacity-0/group-hover:opacity-100, vì tooltip được mount tại vị trí
+            top-full (dưới hàng) nên nếu để opacity-0 nó vẫn chiếm chỗ trong
+            layout, gây phồng chiều cao cuộn của danh sách. Dùng hidden để nó
+            hoàn toàn rút khỏi layout khi không hover, và dùng chung biến màu
+            với menu "..." để tự đúng theme. */}
         <div
-          className="absolute left-2 top-full mt-1 z-50 max-w-[280px] whitespace-normal break-words rounded-lg border px-2.5 py-1.5 text-[13px] opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 shadow-xl"
+          className="absolute left-2 top-full mt-1 z-50 max-w-[280px] whitespace-normal break-words rounded-lg border px-2.5 py-1.5 text-[13px] hidden group-hover:block pointer-events-none shadow-xl"
+          aria-hidden="true"
           style={{
             backgroundColor: "var(--nc-popup-bg)",
             borderColor: "var(--nc-popup-border)",
