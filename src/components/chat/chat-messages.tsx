@@ -127,9 +127,9 @@ export default function ChatMessages({
     if (e.deltaY < 0) stickToBottomRef.current = false;
   };
 
-  // Chạm và bàn phím không có dấu hiệu hướng rõ như deltaY, nên vẫn phải đo —
-  // nhưng đo trên sự kiện `scroll` của chính vùng cuộn (bên dưới), không phải
-  // ở khung hình sau.
+  // Chạm và bàn phím không có dấu hiệu hướng rõ như deltaY, nên không đo gì cả
+  // — cứ nhả chốt vô điều kiện. Nếu thao tác đó thực ra không rời khỏi đáy,
+  // `handleScroll` bên dưới sẽ bật lại chốt ngay khi sự kiện `scroll` bắn ra.
   const handleTouchOrKey = () => {
     stickToBottomRef.current = false;
   };
@@ -137,6 +137,10 @@ export default function ChatMessages({
   // Bật lại chốt khi người dùng tự cuộn về sát đáy. Đọc ở đây là đúng thời
   // điểm: sự kiện `scroll` bắn ra sau khi trình duyệt đã cập nhật scrollTop.
   const handleScroll = () => {
+    // Chốt đã bật sẵn thì khỏi đọc layout (scrollHeight/scrollTop/clientHeight)
+    // — sự kiện `scroll` bắn liên tục lúc đang stream, đo vô ích mỗi lần chỉ
+    // tốn một lần reflow không cần thiết.
+    if (stickToBottomRef.current) return;
     const el = scrollContainerRef.current;
     if (!el) return;
     // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
@@ -179,7 +183,8 @@ export default function ChatMessages({
                   .map((part) => part.text)
                   .join(""),
                 // Bật cờ này cho tin nhắn cuối khi AI đang trả lời, để ChatMessage
-                // render text thường thay vì parse lại toàn bộ Markdown mỗi token.
+                // chạy animation hiện chữ dần (xem use-smooth-text.ts) thay vì hiện
+                // trọn nội dung ngay lập tức.
                 isStreaming: isLast && msg.role === "assistant" && status === "streaming",
                 attachments: msg.parts.filter(isFileUIPart).map((part) => ({
                   mediaType: part.mediaType,

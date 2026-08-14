@@ -31,20 +31,31 @@ export function completePartialMarkdown(text: string): string {
   let tail = lastFence === -1 ? out : out.slice(lastFence + 3);
 
   // 2. Link/ảnh viết dở thì cắt bỏ, vì `[chữ](http` hiện ra rất khó coi.
+  //
+  // Chỉ cắt khi đoạn từ `[` cuối cùng CHẠY TỚI HẾT chuỗi và đúng là một link
+  // đang viết dở: hoặc chưa đóng `]`, hoặc đã mở `(` mà chưa đóng `)`. Ngoặc
+  // vuông bình thường trong văn xuôi (`a[0]`, `- [ ]`, chú thích trong ngoặc)
+  // không phải link, và trước đây bị cắt mất sạch phần phía sau.
   const linkOpen = tail.lastIndexOf("[");
-  if (linkOpen !== -1 && !/^!?\[[^\]]*\]\([^)]*\)/.test(tail.slice(linkOpen))) {
+  if (linkOpen !== -1 && /^!?\[[^\]]*(\]\([^)]*)?$/.test(tail.slice(linkOpen))) {
     const from = linkOpen > 0 && tail[linkOpen - 1] === "!" ? linkOpen - 1 : linkOpen;
     tail = tail.slice(0, from);
   }
 
   // 3. Cặp nhấn mạnh chưa khép thì khép tạm, để chữ hiện ra đã có định dạng
   //    thay vì lòi dấu câu. Thứ tự quan trọng: xử lý `**` trước `*`.
+  //
+  // Dấu `*` đầu dòng là gạch đầu dòng, `_` nằm giữa chữ (user_id) thì GFM không
+  // coi là nhấn mạnh — đếm cả hai vào sẽ thừa ra một dấu lạc lõng ở cuối câu.
+  const forCount = tail
+    .replace(/^[ \t]*[*+-][ \t]+/gm, "")
+    .replace(/(?<=\w)_(?=\w)/g, "");
   const closers: string[] = [];
   if (countOf(tail, "`") % 2 === 1) closers.push("`");
-  if (countOf(tail, "**") % 2 === 1) closers.push("**");
-  if (countOf(tail.replace(/\*\*/g, ""), "*") % 2 === 1) closers.push("*");
-  if (countOf(tail, "__") % 2 === 1) closers.push("__");
-  if (countOf(tail.replace(/__/g, ""), "_") % 2 === 1) closers.push("_");
+  if (countOf(forCount, "**") % 2 === 1) closers.push("**");
+  if (countOf(forCount.replace(/\*\*/g, ""), "*") % 2 === 1) closers.push("*");
+  if (countOf(forCount, "__") % 2 === 1) closers.push("__");
+  if (countOf(forCount.replace(/__/g, ""), "_") % 2 === 1) closers.push("_");
 
   return head + tail + closers.reverse().join("");
 }
