@@ -6,6 +6,11 @@
  * hiện ra sai — `**bo` thành dấu sao trần, một dấu ``` chưa đóng nuốt trọn
  * phần còn lại vào khối code.
  *
+ * Khối code chưa đóng thì được ĐÓNG TẠM (không phải giữ lại hẳn), để khung
+ * code cùng phần tô màu cú pháp hiện ra ngay khi dòng mở fence gõ xong, và
+ * chữ chảy dần vào bên trong. Chỉ dòng mở fence đang gõ dở (chưa xuống dòng)
+ * là còn bị giữ lại, vì lúc đó chưa biết hết tên ngôn ngữ để dựng nhãn.
+ *
  * Đây là heuristic có chủ ý, không phải trình phân tích đầy đủ: nó chỉ xử lý
  * phần ĐUÔI đang bị cắt, vì phần phía trước đã từng là markdown hoàn chỉnh ở
  * các khung hình trước.
@@ -21,6 +26,8 @@ interface FenceScan {
   unclosedAt: number;
   /** Vị trí ngay sau dòng fence ĐÓNG cuối cùng; 0 nếu chưa khối nào đóng. */
   lastClosedEnd: number;
+  /** Dấu fence đang mở (``` hoặc ~~~~ ...), để đóng tạm cho khớp. */
+  openMarker: string | null;
 }
 
 /**
@@ -52,17 +59,11 @@ function scanFences(text: string): FenceScan {
     pos += line.length + 1;
   }
 
-  return { unclosedAt, lastClosedEnd };
+  return { unclosedAt, lastClosedEnd, openMarker: open };
 }
 
-export function completePartialMarkdown(text: string): string {
-  // 1. Khối code chưa đóng thì giữ lại HẲN, không hiện dở.
-  //
-  // Vừa tránh được lỗi nuốt phần còn lại, vừa là điều người dùng muốn: code
-  // bật ra nguyên khối lúc đã đủ, chứ không gõ ra từng ký tự như văn xuôi.
-  const { unclosedAt, lastClosedEnd } = scanFences(text);
-  const out = unclosedAt === -1 ? text : text.slice(0, unclosedAt);
-
+/** Vá phần đuôi đang bị cắt: bảng, link, cặp nhấn mạnh. */
+function repairTail(out: string, lastClosedEnd: number): string {
   // Chỉ vá phần sau khối code hoàn chỉnh cuối cùng: mọi thứ trước đó đã trọn
   // vẹn rồi, mà đụng vào thì lại đếm nhầm dấu ` của chính khối code.
   const head = out.slice(0, Math.min(lastClosedEnd, out.length));
@@ -114,4 +115,24 @@ export function completePartialMarkdown(text: string): string {
   if (countOf(forCount.replace(/__/g, ""), "_") % 2 === 1) closers.push("_");
 
   return head + tail + closers.reverse().join("");
+}
+
+export function completePartialMarkdown(text: string): string {
+  const { unclosedAt, lastClosedEnd, openMarker } = scanFences(text);
+
+  if (unclosedAt !== -1 && openMarker) {
+    const openLineEnd = text.indexOf("\n", unclosedAt);
+
+    // Dòng mở fence còn đang gõ dở (chưa xuống dòng) — chưa biết là ngôn ngữ gì,
+    // mà dựng khung lúc này thì tên ngôn ngữ sẽ mọc dần ra trên nhãn. Giữ lại
+    // đúng dòng đó, chỉ tới khi hết dòng mới dựng khung.
+    if (openLineEnd === -1) return repairTail(text.slice(0, unclosedAt), lastClosedEnd);
+
+    // Đóng tạm để khung code dựng lên NGAY và chữ chảy dần bên trong, thay vì
+    // giấu sạch rồi quăng cả khối ra một lúc. Phần trước fence đã trọn vẹn rồi
+    // (nó nằm trước một fence, không phải mép đang bị cắt) nên không cần vá thêm.
+    return text + (text.endsWith("\n") ? "" : "\n") + openMarker;
+  }
+
+  return repairTail(text, lastClosedEnd);
 }
