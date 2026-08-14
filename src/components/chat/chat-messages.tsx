@@ -107,23 +107,42 @@ export default function ChatMessages({
     // Không có dep này thì cuộc trò chuyện mới sẽ không bao giờ tự cuộn.
   }, [hasMessages, isLoading]);
 
-  // CHỈ nghe thao tác cuộn THẬT của người dùng (lăn chuột, vuốt, phím), KHÔNG
-  // nghe sự kiện `scroll` chung.
+  // Chốt bám đáy được NHẢ và BẬT LẠI bằng hai nguồn khác nhau, có chủ ý.
   //
-  // Lý do: lệnh cuộn do chính code phát ra cũng sinh ra sự kiện `scroll`, trình
-  // duyệt không phân biệt được. Trong lúc stream, nội dung phình liên tục nên
-  // handler thường chạy sau khi chiều cao đã tăng thêm: nó đọc `scrollHeight`
-  // mới nhưng `scrollTop` cũ, ra khoảng hở lớn hơn ngưỡng, rồi tự tắt chốt bám
-  // đáy. Mà `messages.length` không đổi suốt câu trả lời (vẫn một tin nhắn đang
-  // phình), nên chốt không bao giờ bật lại — auto-cuộn chết cho tới hết câu.
-  const handleUserScrollIntent = () => {
+  // NHẢ: chỉ nghe thao tác thật của người dùng (lăn chuột, vuốt, phím), và
+  // quyết định NGAY trong sự kiện. Không đo vị trí cuộn để nhả, vì hai lý do.
+  // Một: lệnh cuộn do chính code phát ra cũng sinh sự kiện `scroll`, trình duyệt
+  // không phân biệt được — trong lúc stream nội dung phình liên tục, phép đo đọc
+  // `scrollHeight` mới với `scrollTop` cũ, ra khoảng hở lớn hơn ngưỡng rồi tự
+  // tắt chốt dù người dùng không đụng gì. Hai: nếu hoãn phép đo sang khung hình
+  // sau, vòng `pin()` (cũng chạy mỗi khung, lại được đăng ký trước) đã kịp kéo
+  // về đáy trước khi đo — lúc nào cũng thấy "đang ở đáy" nên chốt không bao giờ
+  // nhả, đúng triệu chứng không cuộn lên đọc lại được. Hướng cuộn đã nằm sẵn
+  // trong `deltaY`, không cần đo gì thêm.
+  //
+  // BẬT LẠI: chỗ này thì đo trên `scroll` mới đúng, vì sự kiện bắn ra sau khi
+  // trình duyệt đã cập nhật `scrollTop`. Cuộn do code phát ra cũng lọt vào đây
+  // nhưng vô hại: nó chỉ dừng ở đáy, mà bật lại một chốt đang bật là không làm gì.
+  const handleWheel = (e: React.WheelEvent) => {
+    if (e.deltaY < 0) stickToBottomRef.current = false;
+  };
+
+  // Chạm và bàn phím không có dấu hiệu hướng rõ như deltaY, nên vẫn phải đo —
+  // nhưng đo trên sự kiện `scroll` của chính vùng cuộn (bên dưới), không phải
+  // ở khung hình sau.
+  const handleTouchOrKey = () => {
+    stickToBottomRef.current = false;
+  };
+
+  // Bật lại chốt khi người dùng tự cuộn về sát đáy. Đọc ở đây là đúng thời
+  // điểm: sự kiện `scroll` bắn ra sau khi trình duyệt đã cập nhật scrollTop.
+  const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    // Đọc ở khung hình kế tiếp, sau khi trình duyệt đã cập nhật scrollTop.
-    requestAnimationFrame(() => {
-      // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
-      stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    });
+    // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
+      stickToBottomRef.current = true;
+    }
   };
 
   const lastMsg = messages[messages.length - 1];
@@ -139,9 +158,10 @@ export default function ChatMessages({
   return (
     <div
       ref={scrollContainerRef}
-      onWheel={handleUserScrollIntent}
-      onTouchMove={handleUserScrollIntent}
-      onKeyDown={handleUserScrollIntent}
+      onWheel={handleWheel}
+      onTouchMove={handleTouchOrKey}
+      onKeyDown={handleTouchOrKey}
+      onScroll={handleScroll}
       className="flex-1 overflow-y-auto"
       style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
     >
