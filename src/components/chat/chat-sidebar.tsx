@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect, useRef } from "react";
+import { useState, useTransition, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
@@ -29,9 +29,7 @@ interface ChatSidebarProps {
 const ACCENT = "#8B5CF6";
 
 const COLLAPSED_WIDTH = 68;
-const DEFAULT_WIDTH = 272;
-const MIN_WIDTH = 220;
-const MAX_WIDTH = 460;
+const SIDEBAR_WIDTH = 272;
 const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
 // Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
 // để hai màn hình nhìn là cùng một thương hiệu.
@@ -61,9 +59,6 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
-  const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_WIDTH);
-  const [isResizing, setIsResizing] = useState<boolean>(false);
-  const asideRef = useRef<HTMLElement>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
@@ -87,9 +82,6 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục tuỳ chọn đã lưu khi mount
     setIsCollapsed(collapsed);
 
-    const savedWidth = Number(localStorage.getItem("sidebar_width"));
-    if (savedWidth >= MIN_WIDTH && savedWidth <= MAX_WIDTH) setSidebarWidth(savedWidth);
-
     const saved = (localStorage.getItem("theme") as "light" | "dark") || "dark";
     setCurrentTheme(saved);
     applyTheme(saved);
@@ -99,46 +91,6 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- đồng bộ khi server trả danh sách mới
     setSessions(initialSessions);
   }, [initialSessions]);
-
-  // ── Kéo đổi độ rộng ───────────────────────────────────
-  // Trong lúc kéo, ghi THẲNG vào DOM thay vì qua state: setState mỗi lần rê
-  // chuột sẽ render lại toàn bộ danh sách chat hàng chục lần mỗi giây. Chỉ chốt
-  // vào state một lần khi thả chuột.
-  const startResizing = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = asideRef.current?.offsetWidth ?? DEFAULT_WIDTH;
-    let latestWidth = startWidth;
-
-    setIsResizing(true);
-    // Chặn bôi đen chữ khi rê chuột ra ngoài sidebar.
-    document.body.style.userSelect = "none";
-    document.body.style.cursor = "col-resize";
-
-    const onMouseMove = (ev: MouseEvent) => {
-      latestWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + ev.clientX - startX));
-      if (asideRef.current) asideRef.current.style.width = `${latestWidth}px`;
-    };
-
-    const onMouseUp = () => {
-      window.removeEventListener("mousemove", onMouseMove);
-      window.removeEventListener("mouseup", onMouseUp);
-      document.body.style.userSelect = "";
-      document.body.style.cursor = "";
-      setIsResizing(false);
-      setSidebarWidth(latestWidth);
-      localStorage.setItem("sidebar_width", String(latestWidth));
-    };
-
-    window.addEventListener("mousemove", onMouseMove);
-    window.addEventListener("mouseup", onMouseUp);
-  }, []);
-
-  const resetWidth = useCallback(() => {
-    setSidebarWidth(DEFAULT_WIDTH);
-    if (asideRef.current) asideRef.current.style.width = `${DEFAULT_WIDTH}px`;
-    localStorage.setItem("sidebar_width", String(DEFAULT_WIDTH));
-  }, []);
 
   // ── Handlers ──────────────────────────────────────────
   const toggleCollapse = useCallback(() => {
@@ -247,44 +199,14 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   // ── Render ────────────────────────────────────────────
   return (
     <aside
-      ref={asideRef}
-      className={`h-full flex flex-col relative z-20 flex-shrink-0 border-r ${
-        // Tắt transition trong lúc kéo, nếu không mỗi khung hình lại chạy một
-        // animation 300ms và thanh kéo bị trễ hẳn so với con trỏ.
-        isResizing ? "" : "transition-all duration-300"
-      }`}
+      className="h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300"
       style={{
-        // Trong lúc kéo thì để `undefined` — nhường quyền điều khiển độ rộng cho
-        // thao tác ghi thẳng vào DOM. Nếu vẫn để React quản, một lần render vì lý
-        // do khác (tin nhắn mới về, danh sách chat cập nhật) sẽ kéo tuột độ rộng
-        // về giá trị state cũ ngay giữa lúc đang kéo.
-        width: isCollapsed ? COLLAPSED_WIDTH : isResizing ? undefined : sidebarWidth,
+        width: isCollapsed ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
         backgroundColor: "var(--nc-sb-bg)",
         borderColor: "var(--nc-sb-border)",
         color: "var(--nc-sb-text)",
       }}
     >
-      {/* Tay kéo đổi độ rộng — dải mỏng bám mép phải. Ẩn khi đang thu gọn vì
-          lúc đó độ rộng là cố định. */}
-      {!isCollapsed && (
-        <div
-          onMouseDown={startResizing}
-          onDoubleClick={resetWidth}
-          className="absolute top-0 right-0 h-full w-1.5 translate-x-1/2 z-30 group"
-          style={{ cursor: "col-resize" }}
-          title="Kéo để đổi độ rộng — nhấp đúp để về mặc định"
-        >
-          {/* Chỉ hiện một vạch mờ theo màu viền khi rê chuột vào, không tô màu
-              nhấn lúc đang kéo — con trỏ col-resize đã đủ cho biết đang kéo. */}
-          <div
-            className="h-full w-0.5 mx-auto transition-colors"
-            style={{ backgroundColor: "transparent" }}
-            onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-border)")}
-            onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-          />
-        </div>
-      )}
-
       {/* ── HEADER ── */}
       <div
         className={`flex items-center gap-2 px-2 py-3 ${
