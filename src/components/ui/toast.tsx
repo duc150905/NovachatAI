@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useIsMounted } from "@/hooks/use-is-mounted";
 
 /**
  * Toast tối giản, tự dựng thay vì kéo thêm thư viện: cả app chỉ cần đúng một
@@ -20,15 +21,18 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   // Đổi khoá mỗi lần hiện, để thông báo mới luôn đặt lại đồng hồ tự ẩn kể cả
   // khi nội dung trùng hệt thông báo đang hiện.
   const [key, setKey] = useState(0);
-  const [mounted, setMounted] = useState(false);
-
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setMounted(true), []);
+  const mounted = useIsMounted();
 
   const showToast = useCallback((next: string) => {
     setMessage(next);
     setKey((k) => k + 1);
   }, []);
+
+  // Ghi nhớ value của context: showToast đã ổn định nhờ useCallback, nhưng
+  // nếu không bọc useMemo thì object { showToast } vẫn được tạo mới mỗi lần
+  // render (do message/key đổi), khiến mọi consumer của useToast() render lại
+  // dù showToast không đổi.
+  const value = useMemo(() => ({ showToast }), [showToast]);
 
   useEffect(() => {
     if (message === null) return;
@@ -37,7 +41,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, [message, key]);
 
   return (
-    <ToastContext.Provider value={{ showToast }}>
+    <ToastContext.Provider value={value}>
       {children}
       {/* Portal ra body: cột chat có nhiều lớp tạo stacking context, để nguyên
           tại chỗ thì z-index bị nhốt lại và toast chui xuống dưới nội dung. */}

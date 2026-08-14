@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
+import { useIsMounted } from "@/hooks/use-is-mounted";
 
 /**
  * Hỏi lý do khi người dùng bấm không thích, theo mẫu của Gemini.
@@ -24,21 +25,8 @@ interface FeedbackDialogProps {
   onClose: () => void;
 }
 
-// Không dùng useState + useEffect(() => setMounted(true), []) cho cờ "đã mount
-// ở client": eslint-plugin-react-hooks (react-hooks/set-state-in-effect) coi
-// setState đồng bộ trong effect là lỗi, kể cả khi effect chỉ chạy một lần lúc
-// mount. useSyncExternalStore là cách chuẩn để lấy giá trị "chỉ đúng ở client"
-// mà không tự gọi setState: getServerSnapshot trả false lúc SSR/hydrate,
-// getSnapshot trả true sau đó — React tự render lại, không cần effect nào set
-// state cả.
-const emptySubscribe = () => () => {};
-
 export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProps) {
-  const mounted = useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
+  const mounted = useIsMounted();
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
