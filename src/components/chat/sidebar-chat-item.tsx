@@ -122,6 +122,21 @@ export default function SidebarChatItem({
           {session.title}
         </span>
 
+        {/* Tooltip tên đầy đủ khi hover — cùng cơ chế opacity + group-hover đang
+            dùng cho nút "..." bên dưới, nên xuất hiện ngay, không cần state hay
+            delay riêng. Dùng chung biến màu với menu "..." để tự đúng theme mà
+            không cần định nghĩa màu mới. */}
+        <div
+          className="absolute left-2 top-full mt-1 z-50 max-w-[280px] whitespace-normal break-words rounded-lg border px-2.5 py-1.5 text-[13px] opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 shadow-xl"
+          style={{
+            backgroundColor: "var(--nc-popup-bg)",
+            borderColor: "var(--nc-popup-border)",
+            color: "var(--nc-popup-text)",
+          }}
+        >
+          {session.title}
+        </div>
+
         <button
           onClick={(e) => {
             e.preventDefault();
