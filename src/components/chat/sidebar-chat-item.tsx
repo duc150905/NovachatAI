@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Loader2,
@@ -60,13 +60,28 @@ export default function SidebarChatItem({
   // rộng hiển thị của ô tên. Toạ độ đo bằng getBoundingClientRect + position
   // fixed, vì khung danh sách là overflow-y-auto nên overflow-x cũng thành auto
   // — tooltip đặt bằng absolute sẽ bị cắt ngay mép sidebar, không tràn ra vùng
-  // chat được.
+  // chat được. Toạ độ này chỉ đo một lần lúc hover, nên nếu người dùng cuộn
+  // danh sách mà không di chuột thì hàng trôi đi còn tooltip (position: fixed)
+  // đứng yên — effect bên dưới tự tắt tooltip khi có sự kiện cuộn để tránh lệch.
   const showTooltipIfTruncated = (e: React.MouseEvent<HTMLElement>) => {
     const span = titleRef.current;
     if (!span || span.scrollWidth <= span.clientWidth) return;
     const rect = e.currentTarget.getBoundingClientRect();
     setTooltipPos({ top: rect.top + rect.height / 2, left: rect.right + 8 });
   };
+
+  // Tắt tooltip khi cuộn: sự kiện scroll không nổi bọt (không bubble), nên
+  // phải gắn listener ở pha capture trên window mới bắt được cả cuộn bên
+  // trong khung overflow-y-auto của danh sách chat. Đặt trong useEffect, khoá
+  // theo việc tooltip có đang hiện hay không, để cleanup lo luôn cả 3 trường
+  // hợp: chuột rời hàng, tooltip tự tắt do state khác, và component unmount
+  // giữa lúc đang hover (xoá chat, lọc tìm kiếm, sắp xếp lại danh sách).
+  useEffect(() => {
+    if (!tooltipPos) return;
+    const handleScroll = () => setTooltipPos(null);
+    window.addEventListener("scroll", handleScroll, { capture: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [tooltipPos]);
 
   // ── Chế độ đổi tên: thay cả hàng bằng ô nhập ──
   if (isEditing) {
