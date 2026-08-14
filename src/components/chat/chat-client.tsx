@@ -38,7 +38,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const didWaitForTitle = useRef(false);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
-
+  // chuyển File sang định dạng AI SDK hiểu
   const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
     new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -75,7 +75,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }),
     [chatId]
   );
-
+  //Xử lí gọi api gửi và nhận dữ liệu,quản lí state messages,cập nhật lại server component 
   const { messages, sendMessage, regenerate, status, stop, error } = useChat({
     id: chatId,
     transport,
@@ -99,7 +99,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   });
 
   const isLoading = status === "submitted" || status === "streaming";
-
+  //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
   const submitText = useCallback(
     async (text: string, filesOverride?: File[]) => {
       const trimmedText = text.trim();
@@ -141,7 +141,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   useEffect(() => {
     isLoadingRef.current = isLoading;
   }, [isLoading]);
-
+  // sửa tin nhắn (gắn với nút Pencil ở chat-message.tsx)
   const handleEditMessage = useCallback(
     (messageId: string, text: string) => {
       if (isLoadingRef.current) return;
@@ -155,7 +155,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     },
     [sendMessage]
   );
-
+  // tạo lại câu trả lời (gắn nút RefreshCw)
   const handleRegenerate = useCallback(
     (messageId: string) => {
       regenerate({ messageId });

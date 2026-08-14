@@ -111,6 +111,7 @@ function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
 
 export async function POST(req: Request) {
   try {
+    // Kiểm tra Dữ liệu & Xác thực Người dùng (Auth Check)
     const { messages, chatId }: { messages?: UIMessage[]; chatId?: string } =
       await req.json();
 
@@ -127,7 +128,7 @@ export async function POST(req: Request) {
     if (authError || !user) {
       return new Response("Unauthorized", { status: 401 });
     }
-
+    // Kiểm tra Quyền Sở Hữu Đoạn Chat
     const chatSession = await db
       .select()
       .from(chats)
@@ -140,12 +141,13 @@ export async function POST(req: Request) {
 
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
+    // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
     const sanitizedMessages = messages.map((message) => ({
       ...message,
       parts: message.parts.filter((part) => !isFileUIPart(part) || isSafeAttachmentUrl(part.url)),
     }));
     const modelMessages = await convertToModelMessages(sanitizedMessages);
-
+    // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
       model: google(GEMINI_MODEL),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
@@ -163,6 +165,7 @@ Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị 
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.`,
       onFinish: async ({ text }) => {
         try {
+          // Chuẩn bị danh sách các bản ghi (records) dữ liệu tin nhắn để chuẩn bị chèn (bulk insert/save) hàng loạt vào Cơ sở dữ liệu (Database).
           const baseTime = Date.now();
           const rows = messages
             .filter((message) => isValidRole(message.role))
@@ -183,11 +186,7 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
               createdAt: new Date(baseTime + rows.length),
             });
           }
-
-          // NOTE: this delete-then-reinsert is last-writer-wins across concurrent tabs/requests
-          // for the same chat — a stale second request can overwrite messages a newer one already
-          // persisted. Acceptable for now (single-user-per-chat usage pattern); revisit if
-          // multi-tab/concurrent editing becomes a real use case.
+          // Lưu Tin Nhắn Vào Database & Đặt Tiêu Đề
           await db.transaction(async (tx) => {
             await tx.delete(dbMessages).where(eq(dbMessages.chatId, chatId));
             if (rows.length > 0) {
@@ -195,7 +194,7 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
             }
           });
 
-          // Đặt tên cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa là chạy
+          // Đặt tên tiêu đề cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa là chạy
           // đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi đè tên
           // người dùng đã tự đổi.
           const currentChat = chatSession[0];
