@@ -23,7 +23,14 @@ export default async function ChatLayout({
         <ChatSidebar initialSessions={sessions} />
 
         {/* Main chat area */}
-        <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
+        {/* pt-14 chừa chỗ cho nút "..." nổi ở góc trên bên phải (ChatMenu).
+            Phải đặt đệm ở ĐÂY chứ không phải bên trong nội dung cuộn: đệm nằm
+            trong khung cuộn thì chỉ đẩy tin nhắn đầu tiên xuống, cuộn tiếp là
+            các tin nhắn sau vẫn trôi lên nằm dưới nút. Đặt ở main thì cả khung
+            cuộn bắt đầu bên dưới nút, không tin nhắn nào chạm tới được.
+            Nút định vị absolute nên nó neo vào mép trong của main, tức là nằm
+            gọn trong vùng đệm này. */}
+        <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main pt-14">
           <ChatMenu sessions={sessions} />
           {children}
         </main>
