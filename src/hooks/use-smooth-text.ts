@@ -33,16 +33,20 @@ const CATCH_UP_FRAMES = 8;
 const MIN_CHARS_PER_FRAME = 2;
 // Trần mỗi khung hình. Đây là thứ quyết định cảm giác nhanh/chậm.
 //
-// Không có trần thì tốc độ hiện chữ bị Gemini quyết định: model trả ~90 ký tự
-// mỗi ~100ms, nên vòng lặp phải nhả tới ~22 ký tự (≈4 từ) trong một khung hình
-// mới bám kịp — mắt đọc ra thành "quăng cả cụm" chứ không phải gõ chữ.
+// ĐIỀU QUAN TRỌNG NHẤT khi chỉnh con số này: độ mượt đến từ việc trần nằm THẤP
+// HƠN tốc độ dữ liệu về. Gemini trả ~90 ký tự mỗi ~100ms (~900 ký tự/giây).
+// Đặt trần cao hơn mức đó thì bộ điều tiết không còn điều tiết gì nữa — nó rút
+// cạn ngay mọi thứ vừa về, và cái người dùng nhìn thấy chính là nhịp giao dữ
+// liệu thô của model: từng cụm ~90 ký tự dội ra mỗi 100ms, giật cục.
 //
-// Trần cũ là 8, đo trên câu trả lời dài thật (4296 ký tự về trong 4548ms) thì
-// chữ hiện xong MUỘN HƠN lúc dữ liệu về xong khoảng 4,6 giây — chữ đã nằm sẵn
-// trong máy mà vẫn cố tình giữ lại. 24 ký tự/khung (~1440/giây ở 60fps) nằm
-// trên hẳn tốc độ model trả về, nên phần hiện bám sát luồng thay vì tụt lại,
-// mà vẫn là nhỏ giọt theo khung hình chứ không phải đổ ra một cục.
-const MAX_CHARS_PER_FRAME = 24;
+// Đo trên câu trả lời dài thật (4296 ký tự về trong 4548ms):
+//   trần  8 →  480 ký tự/giây, hiện xong muộn hơn dữ liệu ~4,4 giây — mượt
+//              nhưng lê thê, chữ đã nằm sẵn trong máy mà vẫn giữ lại quá lâu.
+//   trần 24 → 1440 ký tự/giây, vượt tốc độ model nên mất hẳn tác dụng điều
+//              tiết — người dùng phản hồi là "nhanh vãi", cục mịch.
+//   trần 12 →  720 ký tự/giây, nằm dưới ~900 nên vẫn san phẳng được các cụm,
+//              mà chỉ trễ hơn dữ liệu khoảng 1,4 giây.
+const MAX_CHARS_PER_FRAME = 12;
 
 export function useSmoothText(
   fullText: string,
