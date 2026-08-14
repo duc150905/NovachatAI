@@ -303,7 +303,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       </div>
 
       {/* ── DANH SÁCH CHAT ── */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2" style={{ scrollbarWidth: "none" }}>
+      <div className="flex-1 overflow-y-auto px-2 pb-2">
         {!isCollapsed && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             Gần đây
