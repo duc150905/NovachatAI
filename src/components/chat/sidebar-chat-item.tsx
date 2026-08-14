@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import Link from "next/link";
 import {
   Loader2,
@@ -52,6 +53,21 @@ export default function SidebarChatItem({
   onTogglePin,
   onDelete,
 }: SidebarChatItemProps) {
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const [tooltipPos, setTooltipPos] = useState<{ top: number; left: number } | null>(null);
+
+  // Chỉ hiện tooltip khi tên thật sự bị cắt: so chiều rộng nội dung với chiều
+  // rộng hiển thị của ô tên. Toạ độ đo bằng getBoundingClientRect + position
+  // fixed, vì khung danh sách là overflow-y-auto nên overflow-x cũng thành auto
+  // — tooltip đặt bằng absolute sẽ bị cắt ngay mép sidebar, không tràn ra vùng
+  // chat được.
+  const showTooltipIfTruncated = (e: React.MouseEvent<HTMLElement>) => {
+    const span = titleRef.current;
+    if (!span || span.scrollWidth <= span.clientWidth) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setTooltipPos({ top: rect.top + rect.height / 2, left: rect.right + 8 });
+  };
+
   // ── Chế độ đổi tên: thay cả hàng bằng ô nhập ──
   if (isEditing) {
     return (
@@ -101,9 +117,11 @@ export default function SidebarChatItem({
         }}
         onMouseEnter={(e) => {
           if (!isActive) e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)";
+          showTooltipIfTruncated(e);
         }}
         onMouseLeave={(e) => {
           if (!isActive) e.currentTarget.style.backgroundColor = "transparent";
+          setTooltipPos(null);
         }}
       >
         <LeadingIcon className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
@@ -113,6 +131,7 @@ export default function SidebarChatItem({
             nền, dùng chung được cho cả chế độ sáng và tối. Tên ngắn nằm gọn
             trước vùng mờ nên không bị ảnh hưởng. */}
         <span
+          ref={titleRef}
           className="flex-1 min-w-0 whitespace-nowrap overflow-hidden"
           style={{
             maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
@@ -121,24 +140,6 @@ export default function SidebarChatItem({
         >
           {session.title}
         </span>
-
-        {/* Tooltip tên đầy đủ khi hover — dùng hidden/group-hover:block thay vì
-            opacity-0/group-hover:opacity-100, vì tooltip được mount tại vị trí
-            top-full (dưới hàng) nên nếu để opacity-0 nó vẫn chiếm chỗ trong
-            layout, gây phồng chiều cao cuộn của danh sách. Dùng hidden để nó
-            hoàn toàn rút khỏi layout khi không hover, và dùng chung biến màu
-            với menu "..." để tự đúng theme. */}
-        <div
-          className="absolute left-2 top-full mt-1 z-50 max-w-[280px] whitespace-normal break-words rounded-lg border px-2.5 py-1.5 text-[13px] hidden group-hover:block pointer-events-none shadow-xl"
-          aria-hidden="true"
-          style={{
-            backgroundColor: "var(--nc-popup-bg)",
-            borderColor: "var(--nc-popup-border)",
-            color: "var(--nc-popup-text)",
-          }}
-        >
-          {session.title}
-        </div>
 
         <button
           onClick={(e) => {
@@ -162,6 +163,22 @@ export default function SidebarChatItem({
           )}
         </button>
       </Link>
+
+      {tooltipPos && (
+        <div
+          className="fixed z-50 max-w-[280px] -translate-y-1/2 whitespace-normal break-words rounded-lg border px-2.5 py-1.5 text-[13px] pointer-events-none shadow-xl"
+          aria-hidden="true"
+          style={{
+            top: tooltipPos.top,
+            left: tooltipPos.left,
+            backgroundColor: "var(--nc-popup-bg)",
+            borderColor: "var(--nc-popup-border)",
+            color: "var(--nc-popup-text)",
+          }}
+        >
+          {session.title}
+        </div>
+      )}
 
       {isMenuOpen && (
         <>

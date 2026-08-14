@@ -29,7 +29,7 @@ interface ChatSidebarProps {
 const ACCENT = "#8B5CF6";
 
 const COLLAPSED_WIDTH = 68;
-const SIDEBAR_WIDTH = 272;
+const SIDEBAR_WIDTH = 300;
 const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
 // Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
 // để hai màn hình nhìn là cùng một thương hiệu.
