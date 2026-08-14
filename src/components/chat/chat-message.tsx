@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -15,6 +15,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useSmoothText } from "@/hooks/use-smooth-text";
+import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
 import ImageLightbox from "./image-lightbox";
 
 interface Message {
@@ -41,6 +42,12 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   const { text: streamedContent, isAnimating } = useSmoothText(
     message.content,
     message.isStreaming === true
+  );
+  // Vá cú pháp dở dang trước khi đưa cho trình phân tích markdown: phần chữ
+  // đang hiện chỉ là tiền tố của câu trả lời (xem complete-partial-markdown).
+  const markdownSource = useMemo(
+    () => completePartialMarkdown(streamedContent),
+    [streamedContent]
   );
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
@@ -294,82 +301,76 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
             className="text-[15px] leading-relaxed break-words"
             style={{ color: "var(--nc-msg-text)" }}
           >
-            {isAnimating ? (
-              /* While streaming: plain text for smooth rendering */
-              <p className="whitespace-pre-wrap">{streamedContent}</p>
-            ) : (
-              /* After done: full Markdown */
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{
-                  code({ className, children, ...props }) {
-                    const match = /language-(\w+)/.exec(className || "");
-                    const codeValue = String(children).replace(/\n$/, "");
-                    const isInline = !className;
-                    return isInline ? (
-                      <code
-                        {...props}
-                        className="inline-code px-1.5 py-0.5 rounded font-mono text-[13px]"
-                        style={{
-                          backgroundColor: "var(--nc-code-bg)",
-                          color: "var(--nc-msg-text)",
-                          border: "1px solid var(--nc-divider)",
-                        }}
-                      >
-                        {children}
-                      </code>
-                    ) : (
-                      <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
-                    );
-                  },
-                  p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
-                  ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
-                  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
-                  a: ({ href, children }) => (
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-purple-500 hover:text-purple-400 underline font-medium"
-                    >
-                      {children}
-                    </a>
-                  ),
-                  table: ({ children }) => (
-                    <div
-                      className="overflow-x-auto my-4 rounded-xl"
-                      style={{ border: "1px solid var(--nc-divider)" }}
-                    >
-                      <table className="min-w-full divide-y text-sm">{children}</table>
-                    </div>
-                  ),
-                  thead: ({ children }) => (
-                    <thead style={{ backgroundColor: "var(--nc-user-msg-bg)" }}>{children}</thead>
-                  ),
-                  th: ({ children }) => (
-                    <th
-                      className="px-4 py-3 font-semibold text-left"
-                      style={{ color: "var(--nc-msg-text)" }}
-                    >
-                      {children}
-                    </th>
-                  ),
-                  td: ({ children }) => (
-                    <td
-                      className="px-4 py-2"
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={{
+                code({ className, children, ...props }) {
+                  const match = /language-(\w+)/.exec(className || "");
+                  const codeValue = String(children).replace(/\n$/, "");
+                  const isInline = !className;
+                  return isInline ? (
+                    <code
+                      {...props}
+                      className="inline-code px-1.5 py-0.5 rounded font-mono text-[13px]"
                       style={{
-                        borderTop: "1px solid var(--nc-divider)",
-                        color: "var(--nc-msg-subtext)",
+                        backgroundColor: "var(--nc-code-bg)",
+                        color: "var(--nc-msg-text)",
+                        border: "1px solid var(--nc-divider)",
                       }}
                     >
                       {children}
-                    </td>
-                  ),
-                }}
-              >
-                {message.content}
-              </ReactMarkdown>
-            )}
+                    </code>
+                  ) : (
+                    <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
+                  );
+                },
+                p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+                ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
+                ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
+                a: ({ href, children }) => (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-purple-500 hover:text-purple-400 underline font-medium"
+                  >
+                    {children}
+                  </a>
+                ),
+                table: ({ children }) => (
+                  <div
+                    className="overflow-x-auto my-4 rounded-xl"
+                    style={{ border: "1px solid var(--nc-divider)" }}
+                  >
+                    <table className="min-w-full divide-y text-sm">{children}</table>
+                  </div>
+                ),
+                thead: ({ children }) => (
+                  <thead style={{ backgroundColor: "var(--nc-user-msg-bg)" }}>{children}</thead>
+                ),
+                th: ({ children }) => (
+                  <th
+                    className="px-4 py-3 font-semibold text-left"
+                    style={{ color: "var(--nc-msg-text)" }}
+                  >
+                    {children}
+                  </th>
+                ),
+                td: ({ children }) => (
+                  <td
+                    className="px-4 py-2"
+                    style={{
+                      borderTop: "1px solid var(--nc-divider)",
+                      color: "var(--nc-msg-subtext)",
+                    }}
+                  >
+                    {children}
+                  </td>
+                ),
+              }}
+            >
+              {markdownSource}
+            </ReactMarkdown>
           </div>
 
           {/* Feedback bar — chỉ hiện khi đã hiện xong chữ, tránh nút nhấp nháy
