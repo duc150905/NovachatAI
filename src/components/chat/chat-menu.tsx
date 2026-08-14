@@ -1,0 +1,206 @@
+"use client";
+
+import { useState, useTransition, useCallback, useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import type { ChatSession } from "./sidebar-chat-item";
+import ChatFilesDialog from "./chat-files-dialog";
+import RenameChatDialog from "./rename-chat-dialog";
+import { MoreVertical, Pin, PinOff, PencilLine, Paperclip, Trash2 } from "lucide-react";
+
+interface ChatMenuProps {
+  sessions: ChatSession[];
+}
+
+/**
+ * Nút "⋮" nổi phía trên góc phải khung chat, cho phép ghim / đổi tên / xoá /
+ * xem tệp ngay tại đây thay vì bắt người dùng phải tìm đúng hàng trong sidebar.
+ *
+ * Trước đây đây là cả một thanh header (tiêu đề + viền dưới); bỏ đi theo đúng
+ * tham chiếu (Gemini không có thanh header, chỉ có nút "⋮" nổi) vì tiêu đề đã
+ * hiển thị sẵn ở sidebar, và viền dưới chỉ chia đôi khung chat mà không được
+ * gì. Đổi tên bây giờ mở RenameChatDialog thay vì gõ trực tiếp vào tiêu đề,
+ * vì tiêu đề không còn hiển thị ở đây nữa.
+ *
+ * Gọi thẳng các server action mà sidebar đã dùng (không bọc thêm một action
+ * khác làm cùng việc), để hai lối vào không thể lệch nhau về hành vi.
+ */
+export default function ChatMenu({ sessions }: ChatMenuProps) {
+  const params = useParams();
+  const router = useRouter();
+  const chatId = params.chatId as string;
+
+  const session = sessions.find((s) => s.id === chatId);
+
+  const [isPending, startTransition] = useTransition();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showRenameDialog, setShowRenameDialog] = useState(false);
+  const [showFilesDialog, setShowFilesDialog] = useState(false);
+
+  const handleTogglePin = useCallback(() => {
+    if (!session) return;
+    setIsMenuOpen(false);
+    startTransition(async () => {
+      await togglePinChatSession(session.id, !session.pinned);
+      router.refresh();
+    });
+  }, [session, router]);
+
+  const handleConfirmRename = useCallback(
+    (title: string) => {
+      if (!session) return;
+      startTransition(async () => {
+        await renameChatSession(session.id, title);
+        router.refresh();
+      });
+    },
+    [session, router]
+  );
+
+  const handleDelete = useCallback(() => {
+    if (!session) return;
+    setIsMenuOpen(false);
+    // Giữ đúng nguyên văn xác nhận của sidebar để hai lối xoá đọc giống nhau.
+    if (!confirm("Xóa cuộc trò chuyện này?")) return;
+    startTransition(async () => {
+      await deleteChatSession(session.id);
+      router.push("/chat");
+    });
+  }, [session, router]);
+
+  // Escape đóng menu "⋮" giống như popup tệp đính kèm bên dưới đóng bằng Escape.
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isMenuOpen]);
+
+  // Chưa xác định được đoạn chat (route /chat, hoặc id lạ) thì không có gì để
+  // hiển thị — đây là điều giữ cho màn hình chào mừng không bị dính nút "⋮".
+  if (!session) return null;
+
+  return (
+    <>
+      {/* absolute + z-30: main ở layout.tsx đã là "relative" nên neo đúng vào
+          góc khung chat. z-30 cao hơn danh sách tin nhắn (không đặt z-index,
+          tức mặc định) để nút luôn bấm được, nhưng thấp hơn hẳn các lớp phủ
+          toàn màn hình — lightbox z-[100], hai hộp thoại z-[150], toast
+          z-[200] — nên không bao giờ che mất chúng. */}
+      <div className="absolute top-3 right-3 z-30">
+        <button
+          type="button"
+          onClick={() => setIsMenuOpen((prev) => !prev)}
+          disabled={isPending}
+          className="rounded-full border p-2 transition-colors cursor-pointer disabled:opacity-50"
+          style={{ borderColor: "var(--nc-divider)", backgroundColor: "transparent", color: "var(--nc-msg-text)" }}
+          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
+          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+          title="Tuỳ chọn"
+          aria-label="Tuỳ chọn cuộc trò chuyện"
+        >
+          <MoreVertical className="h-[18px] w-[18px]" />
+        </button>
+
+        {isMenuOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40 cursor-default"
+              onClick={() => setIsMenuOpen(false)}
+            />
+            <div
+              className="absolute right-0 top-11 z-50 w-56 rounded-xl border p-1 shadow-xl animate-scale-in"
+              style={{
+                backgroundColor: "var(--nc-popup-bg)",
+                borderColor: "var(--nc-popup-border)",
+                color: "var(--nc-popup-text)",
+              }}
+            >
+              <MenuItem
+                icon={session.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
+                label={session.pinned ? "Bỏ ghim" : "Ghim"}
+                disabled={isPending}
+                onClick={handleTogglePin}
+              />
+              <MenuItem
+                icon={<PencilLine className="h-4 w-4" />}
+                label="Đổi tên"
+                disabled={isPending}
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setShowRenameDialog(true);
+                }}
+              />
+              <MenuItem
+                icon={<Paperclip className="h-4 w-4" />}
+                label="Tệp trong cuộc trò chuyện này"
+                disabled={isPending}
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setShowFilesDialog(true);
+                }}
+              />
+              <MenuItem
+                icon={<Trash2 className="h-4 w-4" />}
+                label="Xoá"
+                danger
+                disabled={isPending}
+                onClick={handleDelete}
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {showRenameDialog && (
+        <RenameChatDialog
+          currentTitle={session.title}
+          onCancel={() => setShowRenameDialog(false)}
+          onConfirm={(title) => {
+            setShowRenameDialog(false);
+            handleConfirmRename(title);
+          }}
+        />
+      )}
+
+      {showFilesDialog && (
+        <ChatFilesDialog chatId={session.id} onClose={() => setShowFilesDialog(false)} />
+      )}
+    </>
+  );
+}
+
+function MenuItem({
+  icon,
+  label,
+  onClick,
+  danger = false,
+  disabled = false,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="w-full flex items-center gap-2.5 px-3 py-2 text-[14px] rounded-lg transition cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
+      style={{ color: danger ? "#ef4444" : "var(--nc-popup-text)" }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.backgroundColor = danger
+          ? "rgba(239,68,68,.1)"
+          : "var(--nc-popup-hover)";
+      }}
+      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
+    >
+      {icon}
+      <span>{label}</span>
+    </button>
+  );
+}
