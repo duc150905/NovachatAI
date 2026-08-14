@@ -13,7 +13,7 @@ import { chats, messages as dbMessages } from "@/db/schema";
 import type { MessageAttachment } from "@/db/schema";
 // Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
 // để hai bên không bao giờ lệch nhau.
-import { isSafeAttachmentUrl } from "@/lib/attachments";
+import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq } from "drizzle-orm";
 
 export const runtime = "nodejs";
@@ -146,6 +146,19 @@ export async function POST(req: Request) {
       ...message,
       parts: message.parts.filter((part) => !isFileUIPart(part) || isSafeAttachmentUrl(part.url)),
     }));
+
+    // Client đã chặn theo tổng dung lượng, nhưng request có thể bị giả mạo — kiểm
+    // lại ở đây, nếu không một request tự chế có thể nhét hàng chục MB vào mỗi
+    // tin nhắn rồi bị ghi lại ở mọi lượt chat sau đó.
+    const oversized = sanitizedMessages.some(
+      (message) =>
+        message.parts
+          .filter(isFileUIPart)
+          .reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0) > MAX_TOTAL_BYTES
+    );
+    if (oversized) {
+      return new Response("Attachments exceed the per-message size limit", { status: 413 });
+    }
     const modelMessages = await convertToModelMessages(sanitizedMessages);
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
