@@ -13,6 +13,7 @@ import {
   FILE_ACCEPT_ATTR,
   MAX_FILES,
   MAX_FILE_BYTES,
+  MAX_TOTAL_BYTES,
   isAcceptedFileType,
 } from "@/lib/attachments";
 
@@ -123,6 +124,27 @@ export default function ChatInput({
       rejected.push(`Chỉ đính kèm được tối đa ${MAX_FILES} tệp mỗi tin nhắn.`);
       accepted.length = Math.max(0, slotsLeft);
     }
+
+    // Cắt theo tổng dung lượng: nhận lần lượt cho tới khi chạm trần, thay vì bỏ
+    // cả lô — người dùng chọn 10 ảnh mà quá trần thì vẫn giữ được những ảnh đầu.
+    let runningBytes = pendingFiles.reduce((sum, f) => sum + f.size, 0);
+    const withinTotal: File[] = [];
+    let droppedForTotal = false;
+    for (const file of accepted) {
+      if (runningBytes + file.size > MAX_TOTAL_BYTES) {
+        droppedForTotal = true;
+        continue;
+      }
+      runningBytes += file.size;
+      withinTotal.push(file);
+    }
+    if (droppedForTotal) {
+      rejected.push(
+        `Tổng dung lượng tệp mỗi tin nhắn không vượt quá ${MAX_TOTAL_BYTES / 1024 / 1024}MB.`
+      );
+    }
+    accepted.length = 0;
+    accepted.push(...withinTotal);
 
     if (rejected.length > 0) alert(`Không thêm được:\n\n${rejected.join("\n")}`);
     if (accepted.length > 0) onFilesSelect(accepted);

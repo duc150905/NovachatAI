@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -12,8 +12,10 @@ import {
   Pencil,
   FileText,
   FileType,
+  ChevronRight,
 } from "lucide-react";
 import { useSmoothText } from "@/hooks/use-smooth-text";
+import ImageLightbox from "./image-lightbox";
 
 interface Message {
   id?: string;
@@ -44,6 +46,44 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
+
+  // Ảnh đính kèm đã gửi, đang xem toàn màn hình — null là không mở. Đặt ở đây
+  // (không phải trong nhánh isUser) để thứ tự hook luôn cố định, dù component
+  // này chỉ dùng đến với tin nhắn của người dùng.
+  const [zoomedAttachment, setZoomedAttachment] = useState<{ url: string; filename?: string } | null>(null);
+  // Hàng ảnh đính kèm cuộn ngang; ref để lái nút "tiếp theo", state để biết
+  // còn ảnh phía sau hay không mà ẩn/hiện nút cho đúng.
+  const attachmentsRowRef = useRef<HTMLDivElement>(null);
+  const [canScrollNext, setCanScrollNext] = useState(false);
+
+  const updateScrollState = useCallback(() => {
+    const el = attachmentsRowRef.current;
+    if (!el) return;
+    // Cách mép phải hơn vài px mới coi là "còn ảnh phía sau" — số thực làm
+    // tròn khiến scrollLeft lệch 1-2px so với scrollWidth dù đã cuộn hết cỡ.
+    setCanScrollNext(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
+  }, []);
+
+  // Kích thước ảnh trong hàng là cố định qua class, không phụ thuộc ảnh tải
+  // xong hay chưa, nên bố cục đã ổn định ngay khi commit — dùng useLayoutEffect
+  // để đo trước khi vẽ khung hình đầu, tránh một nhịp hàng đã tràn mà mũi tên
+  // còn chưa kịp hiện (file này luôn nằm dưới "use client" của chat-messages.tsx
+  // nên không phát sinh cảnh báo render phía server).
+  useLayoutEffect(() => {
+    updateScrollState();
+  }, [updateScrollState]);
+
+  // Sidebar có thể đóng/mở (chat-sidebar.tsx), đổi bề rộng cột chat max-w-3xl
+  // bên dưới dù nội dung hàng ảnh không đổi — ResizeObserver theo dõi đúng bề
+  // rộng hàng để tính lại còn cuộn được hay không, thay vì chỉ dựa vào lúc
+  // mount và lúc cuộn (2 dịp đó không bắt được thay đổi do sidebar).
+  useEffect(() => {
+    const el = attachmentsRowRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => updateScrollState());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [updateScrollState]);
 
   const openEditor = () => {
     // Re-seed from the latest content every time the editor is opened, so a
@@ -154,45 +194,83 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
             }}
           >
             {message.attachments && message.attachments.length > 0 && (
-              <div className="flex flex-wrap gap-2 mb-2">
-                {message.attachments.map((att, i) =>
-                  att.mediaType.startsWith("image/") ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      key={i}
-                      src={att.url}
-                      alt={att.filename || "Ảnh đính kèm"}
-                      className="max-w-[200px] max-h-[200px] rounded-xl object-cover"
-                    />
-                  ) : (
-                    // Tài liệu không xem trước được thì hiện thẻ có tên tệp, thay
-                    // vì bỏ qua im lặng như trước — người dùng sẽ không biết mình
-                    // đã gửi gì.
-                    <a
-                      key={i}
-                      href={att.url}
-                      download={att.filename || "tep-dinh-kem"}
-                      className="flex items-center gap-2 rounded-xl px-3 py-2 border no-underline"
-                      style={{
-                        borderColor: "var(--nc-user-msg-border)",
-                        backgroundColor: "var(--nc-code-bg)",
-                        color: "var(--nc-msg-text)",
-                      }}
-                    >
-                      {att.mediaType === "application/pdf" ? (
-                        <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "#ef4444" }} />
-                      ) : (
-                        <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "#3b82f6" }} />
-                      )}
-                      <span className="text-[13px] truncate max-w-[160px]">
-                        {att.filename || "Tệp đính kèm"}
-                      </span>
-                    </a>
-                  )
+              // Nhiều ảnh xếp thành lưới cũ hay bị so le kích thước và tràn nhiều
+              // hàng, nhìn lộn xộn — giờ dồn vào một hàng ngang duy nhất, cuộn
+              // khi không đủ chỗ, thay vì xuống dòng.
+              <div className="relative mb-2">
+                <div
+                  ref={attachmentsRowRef}
+                  onScroll={updateScrollState}
+                  className="flex flex-nowrap gap-2 overflow-x-auto"
+                >
+                  {message.attachments.map((att, i) =>
+                    att.mediaType.startsWith("image/") ? (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setZoomedAttachment({ url: att.url, filename: att.filename })}
+                        title="Xem ảnh"
+                        aria-label={`Xem ${att.filename || "ảnh đính kèm"}`}
+                        className="flex-shrink-0 cursor-pointer"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={att.url}
+                          alt={att.filename || "Ảnh đính kèm"}
+                          className="h-28 w-28 rounded-xl object-cover block"
+                        />
+                      </button>
+                    ) : (
+                      // Tài liệu không xem trước được thì hiện thẻ có tên tệp, thay
+                      // vì bỏ qua im lặng như trước — người dùng sẽ không biết mình
+                      // đã gửi gì.
+                      <a
+                        key={i}
+                        href={att.url}
+                        download={att.filename || "tep-dinh-kem"}
+                        className="flex items-center gap-2 rounded-xl px-3 py-2 border no-underline flex-shrink-0"
+                        style={{
+                          borderColor: "var(--nc-user-msg-border)",
+                          backgroundColor: "var(--nc-code-bg)",
+                          color: "var(--nc-msg-text)",
+                        }}
+                      >
+                        {att.mediaType === "application/pdf" ? (
+                          <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "#ef4444" }} />
+                        ) : (
+                          <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "#3b82f6" }} />
+                        )}
+                        <span className="text-[13px] truncate max-w-[160px]">
+                          {att.filename || "Tệp đính kèm"}
+                        </span>
+                      </a>
+                    )
+                  )}
+                </div>
+                {canScrollNext && (
+                  // Chỉ hiện khi hàng còn cuộn được tiếp — không render thì cũng
+                  // không chiếm chỗ bấm đè lên ảnh phía dưới khi đã hết.
+                  <button
+                    type="button"
+                    onClick={() => attachmentsRowRef.current?.scrollBy({ left: 140, behavior: "smooth" })}
+                    aria-label="Xem ảnh tiếp theo"
+                    title="Ảnh tiếp theo"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full flex items-center justify-center cursor-pointer"
+                    style={{ backgroundColor: "rgba(0,0,0,.6)", color: "#fff" }}
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
                 )}
               </div>
             )}
             {message.content}
+            {zoomedAttachment && (
+              <ImageLightbox
+                url={zoomedAttachment.url}
+                filename={zoomedAttachment.filename}
+                onClose={() => setZoomedAttachment(null)}
+              />
+            )}
           </div>
         </div>
       </div>

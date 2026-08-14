@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileText, FileType, X } from "lucide-react";
 import { isImageType } from "@/lib/attachments";
+import ImageLightbox from "./image-lightbox";
 
 /**
  * Xem trước các tệp đang chờ gửi, hiện ngay trong ô nhập liệu.
@@ -27,6 +28,9 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
     [files]
   );
 
+  // Chỉ số của ảnh đang xem toàn màn hình, null là không mở.
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+
   useEffect(() => {
     return () => {
       previews.forEach((url) => url && URL.revokeObjectURL(url));
@@ -36,7 +40,7 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
   if (files.length === 0) return null;
 
   return (
-    <div className="max-w-3xl mx-auto px-2 pb-2 flex flex-wrap gap-2">
+    <div className="max-w-3xl mx-auto px-2 pb-2 flex flex-nowrap gap-2 overflow-x-auto">
       {files.map((file, i) => {
         const preview = previews[i];
         const isPdf = file.type === "application/pdf";
@@ -44,21 +48,29 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
         return (
           <div
             key={`${file.name}-${file.size}-${i}`}
-            className="relative group rounded-xl overflow-hidden border"
+            className="relative group rounded-xl overflow-hidden border flex-shrink-0"
             style={{
               borderColor: "var(--nc-input-border)",
               backgroundColor: "var(--nc-sidebar-hover)",
             }}
           >
             {preview ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={preview}
-                alt={file.name}
-                className="h-16 w-16 object-cover block"
-              />
+              <button
+                type="button"
+                onClick={() => setOpenIndex(i)}
+                title="Xem ảnh"
+                aria-label={`Xem ${file.name}`}
+                className="block cursor-pointer"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={preview}
+                  alt={file.name}
+                  className="h-24 w-24 object-cover block"
+                />
+              </button>
             ) : (
-              <div className="h-16 w-[150px] px-2.5 flex items-center gap-2">
+              <div className="h-24 w-[170px] px-2.5 flex items-center gap-2">
                 {isPdf ? (
                   <FileType className="h-5 w-5 flex-shrink-0" style={{ color: "#ef4444" }} />
                 ) : (
@@ -83,7 +95,7 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
               onClick={() => onRemove(i)}
               aria-label={`Bỏ ${file.name}`}
               title="Bỏ tệp này"
-              className="absolute top-1 right-1 h-5 w-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              className="absolute top-1 right-1 h-5 w-5 rounded-full flex items-center justify-center transition-opacity cursor-pointer"
               style={{ backgroundColor: "rgba(0,0,0,.65)", color: "#fff" }}
             >
               <X className="h-3 w-3" />
@@ -91,6 +103,14 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
           </div>
         );
       })}
+
+      {openIndex !== null && previews[openIndex] && (
+        <ImageLightbox
+          url={previews[openIndex]}
+          filename={files[openIndex].name}
+          onClose={() => setOpenIndex(null)}
+        />
+      )}
     </div>
   );
 }

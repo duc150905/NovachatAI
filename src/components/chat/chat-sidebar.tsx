@@ -30,6 +30,10 @@ const ACCENT = "#8B5CF6";
 
 const COLLAPSED_WIDTH = 68;
 const SIDEBAR_WIDTH = 300;
+// Dưới ngưỡng này thì tự thu sidebar về dạng icon: vùng chat bị giới hạn ở
+// max-w-3xl (768px), cộng 300px sidebar là ~1068px — hẹp hơn nữa thì khung chat
+// bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
+const NARROW_QUERY = "(max-width: 1023px)";
 const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
 // Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
 // để hai màn hình nhìn là cùng một thương hiệu.
@@ -59,6 +63,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isNarrow, setIsNarrow] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
@@ -78,11 +83,8 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       if (user) setUser(user);
     });
 
-    const collapsed = localStorage.getItem("sidebar_collapsed") === "true";
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục tuỳ chọn đã lưu khi mount
-    setIsCollapsed(collapsed);
-
     const saved = (localStorage.getItem("theme") as "light" | "dark") || "dark";
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục theme đã lưu khi mount
     setCurrentTheme(saved);
     applyTheme(saved);
   }, []);
@@ -92,14 +94,33 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     setSessions(initialSessions);
   }, [initialSessions]);
 
+  // Nguồn quyết định duy nhất cho isCollapsed lúc tải trang và mỗi lần vượt
+  // ngưỡng: màn hình hẹp thì ép thu lại, rộng trở lại thì trả về đúng tuỳ chọn
+  // người dùng đã lưu.
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW_QUERY);
+
+    const apply = (narrow: boolean) => {
+      setIsNarrow(narrow);
+      setIsCollapsed(narrow || localStorage.getItem("sidebar_collapsed") === "true");
+    };
+
+    apply(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => apply(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
   // ── Handlers ──────────────────────────────────────────
   const toggleCollapse = useCallback(() => {
     setIsCollapsed((prev) => {
       const next = !prev;
-      localStorage.setItem("sidebar_collapsed", String(next));
+      // Mở tạm lúc màn hình hẹp thì không ghi đè tuỳ chọn của người dùng: nếu ghi,
+      // chỉ cần thu nhỏ cửa sổ một lần là mất luôn lựa chọn họ đặt trên màn hình rộng.
+      if (!isNarrow) localStorage.setItem("sidebar_collapsed", String(next));
       return next;
     });
-  }, []);
+  }, [isNarrow]);
 
   const handleNewChat = useCallback(() => {
     if (creatingId || isPending) return;
