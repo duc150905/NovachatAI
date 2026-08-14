@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -65,9 +65,24 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   }, []);
 
   // Kích thước ảnh trong hàng là cố định qua class, không phụ thuộc ảnh tải
-  // xong hay chưa, nên chỉ cần tính một lần lúc mount là đã đúng ngay.
-  useEffect(() => {
+  // xong hay chưa, nên bố cục đã ổn định ngay khi commit — dùng useLayoutEffect
+  // để đo trước khi vẽ khung hình đầu, tránh một nhịp hàng đã tràn mà mũi tên
+  // còn chưa kịp hiện (file này luôn nằm dưới "use client" của chat-messages.tsx
+  // nên không phát sinh cảnh báo render phía server).
+  useLayoutEffect(() => {
     updateScrollState();
+  }, [updateScrollState]);
+
+  // Sidebar có thể đóng/mở (chat-sidebar.tsx), đổi bề rộng cột chat max-w-3xl
+  // bên dưới dù nội dung hàng ảnh không đổi — ResizeObserver theo dõi đúng bề
+  // rộng hàng để tính lại còn cuộn được hay không, thay vì chỉ dựa vào lúc
+  // mount và lúc cuộn (2 dịp đó không bắt được thay đổi do sidebar).
+  useEffect(() => {
+    const el = attachmentsRowRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => updateScrollState());
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [updateScrollState]);
 
   const openEditor = () => {
