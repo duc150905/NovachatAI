@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { chats, messages } from "@/db/schema";
+import { chats, messages, type MessageAttachment } from "@/db/schema";
 import { eq, and, desc, asc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
@@ -109,6 +109,35 @@ export async function getChatMessages(chatId: string) {
     .from(messages)
     .where(eq(messages.chatId, chatId))
     .orderBy(asc(messages.createdAt));
+}
+
+/**
+ * Danh sách tệp đính kèm của một đoạn chat, cũ trước mới sau.
+ *
+ * Đọc lại từ DB thay vì gom từ `messages` đang có trên client, vì menu nằm ở
+ * header — ngoài phạm vi của ChatClient, không với tới state đó được.
+ */
+export async function getChatAttachments(chatId: string): Promise<MessageAttachment[]> {
+  const user = await getRequiredUser();
+
+  // Kiểm tra quyền sở hữu phiên chat trước khi lấy tệp đính kèm
+  const chatSession = await db
+    .select()
+    .from(chats)
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
+    .limit(1);
+
+  if (chatSession.length === 0) {
+    throw new Error("Không tìm thấy cuộc trò chuyện hoặc không có quyền truy cập");
+  }
+
+  const rows = await db
+    .select({ attachments: messages.attachments })
+    .from(messages)
+    .where(eq(messages.chatId, chatId))
+    .orderBy(asc(messages.createdAt));
+
+  return rows.flatMap((row) => row.attachments ?? []);
 }
 
 // 4. Xóa một phiên chat (sẽ tự động cascade xóa hết tin nhắn liên quan)
