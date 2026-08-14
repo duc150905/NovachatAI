@@ -28,6 +28,8 @@ export default function ChatMessages({
   const bottomAnchorRef = useRef<HTMLDivElement>(null);
   // Người dùng cuộn lên đọc lại thì ngừng tự kéo; cuộn về sát đáy thì bật lại.
   const stickToBottomRef = useRef(true);
+  // Vị trí cuộn lần trước, để `handleScroll` biết người dùng đang đi lên hay xuống.
+  const lastScrollTopRef = useRef(0);
 
   const hasMessages = messages.length > 0;
 
@@ -109,9 +111,9 @@ export default function ChatMessages({
 
   // Chốt bám đáy được NHẢ và BẬT LẠI bằng hai nguồn khác nhau, có chủ ý.
   //
-  // NHẢ: chỉ nghe thao tác thật của người dùng (lăn chuột, vuốt, phím), và
-  // quyết định NGAY trong sự kiện. Không đo vị trí cuộn để nhả, vì hai lý do.
-  // Một: lệnh cuộn do chính code phát ra cũng sinh sự kiện `scroll`, trình duyệt
+  // NHẢ: ưu tiên nghe thao tác thật của người dùng (lăn chuột, vuốt, phím), và
+  // quyết định NGAY trong sự kiện, không đo vị trí cuộn, vì hai lý do. Một:
+  // lệnh cuộn do chính code phát ra cũng sinh sự kiện `scroll`, trình duyệt
   // không phân biệt được — trong lúc stream nội dung phình liên tục, phép đo đọc
   // `scrollHeight` mới với `scrollTop` cũ, ra khoảng hở lớn hơn ngưỡng rồi tự
   // tắt chốt dù người dùng không đụng gì. Hai: nếu hoãn phép đo sang khung hình
@@ -120,26 +122,46 @@ export default function ChatMessages({
   // nhả, đúng triệu chứng không cuộn lên đọc lại được. Hướng cuộn đã nằm sẵn
   // trong `deltaY`, không cần đo gì thêm.
   //
-  // BẬT LẠI: chỗ này thì đo trên `scroll` mới đúng, vì sự kiện bắn ra sau khi
-  // trình duyệt đã cập nhật `scrollTop`. Cuộn do code phát ra cũng lọt vào đây
-  // nhưng vô hại: nó chỉ dừng ở đáy, mà bật lại một chốt đang bật là không làm gì.
+  // Ngoại lệ: kéo thanh cuộn và cuộn bằng nút giữa chuột không sinh wheel/
+  // touch/key gì cả — chỉ có `scroll`. Hai lý do trên vẫn đúng nhưng không còn
+  // lựa chọn nào khác ngoài đo vị trí, nên `handleScroll` so `scrollTop` với
+  // lần trước (không phải với `scrollHeight`) để biết hướng, tránh đúng cái
+  // bẫy khoảng-hở-do-code-tự-cuộn ở lý do Một.
+  //
+  // BẬT LẠI (và một lưới an toàn để NHẢ): chỗ này thì đo trên `scroll` mới
+  // đúng, vì sự kiện bắn ra sau khi trình duyệt đã cập nhật `scrollTop`. Cuộn
+  // do code phát ra cũng lọt vào đây nhưng vô hại: nó chỉ dừng ở đáy, mà bật
+  // lại một chốt đang bật là không làm gì.
+  //
+  // `handleScroll` còn phải tự NHẢ chốt cho các kiểu cuộn không sinh wheel/
+  // touch/key: kéo thanh cuộn bằng chuột, hoặc cuộn bằng nút giữa (phổ biến
+  // trên Windows). Cả hai chỉ bắn ra sự kiện `scroll` nên phải bắt ở đây.
   const handleWheel = (e: React.WheelEvent) => {
     if (e.deltaY < 0) stickToBottomRef.current = false;
   };
 
-  // Chạm và bàn phím không có dấu hiệu hướng rõ như deltaY, nên vẫn phải đo —
-  // nhưng đo trên sự kiện `scroll` của chính vùng cuộn (bên dưới), không phải
-  // ở khung hình sau.
+  // Chạm và bàn phím không có dấu hiệu hướng rõ như deltaY, nên không đo gì cả
+  // — cứ nhả chốt vô điều kiện. Nếu thao tác đó thực ra không rời khỏi đáy,
+  // `handleScroll` bên dưới sẽ bật lại chốt ngay khi sự kiện `scroll` bắn ra.
   const handleTouchOrKey = () => {
     stickToBottomRef.current = false;
   };
 
-  // Bật lại chốt khi người dùng tự cuộn về sát đáy. Đọc ở đây là đúng thời
-  // điểm: sự kiện `scroll` bắn ra sau khi trình duyệt đã cập nhật scrollTop.
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
+
+    const previous = lastScrollTopRef.current;
+    lastScrollTopRef.current = el.scrollTop;
+
+    // Lưới an toàn cho các kiểu cuộn KHÔNG sinh ra wheel/touch/key: kéo thanh
+    // cuộn, hoặc cuộn bằng nút giữa chuột. Chúng chỉ bắn ra `scroll`, nên nếu
+    // không bắt ở đây thì người dùng bị kéo tuột về đáy.
+    if (el.scrollTop < previous - 1) stickToBottomRef.current = false;
+
     // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
+    // Đặt SAU phép kiểm tra trên, nên khi nội dung co lại (regenerate) mà vẫn
+    // đang ở sát đáy thì chốt được bật lại ngay, không bị nhả oan.
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
       stickToBottomRef.current = true;
     }
@@ -179,7 +201,8 @@ export default function ChatMessages({
                   .map((part) => part.text)
                   .join(""),
                 // Bật cờ này cho tin nhắn cuối khi AI đang trả lời, để ChatMessage
-                // render text thường thay vì parse lại toàn bộ Markdown mỗi token.
+                // chạy animation hiện chữ dần (xem use-smooth-text.ts) thay vì hiện
+                // trọn nội dung ngay lập tức.
                 isStreaming: isLast && msg.role === "assistant" && status === "streaming",
                 attachments: msg.parts.filter(isFileUIPart).map((part) => ({
                   mediaType: part.mediaType,

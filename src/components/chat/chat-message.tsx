@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   Sparkles,
@@ -34,6 +34,78 @@ interface ChatMessageProps {
   onEdit?: (messageId: string, text: string) => void;
 }
 
+// Định nghĩa ở phạm vi module, không phải object literal trong JSX: react-markdown
+// dùng các hàm này làm KIỂU element (element type). Nếu khai inline thì mỗi lần
+// ChatMessage render (tức mỗi khung hình animation lúc đang stream) lại tạo ra
+// identity mới, khiến React coi toàn bộ cây con là loại phần tử khác và unmount/
+// remount lại hết — mất cả lựa chọn văn bản (text selection) của người dùng.
+const REMARK_PLUGINS = [remarkGfm];
+const MARKDOWN_COMPONENTS: Components = {
+  code({ className, children, ...props }) {
+    const match = /language-(\w+)/.exec(className || "");
+    const codeValue = String(children).replace(/\n$/, "");
+    const isInline = !className;
+    return isInline ? (
+      <code
+        {...props}
+        className="inline-code px-1.5 py-0.5 rounded font-mono text-[13px]"
+        style={{
+          backgroundColor: "var(--nc-code-bg)",
+          color: "var(--nc-msg-text)",
+          border: "1px solid var(--nc-divider)",
+        }}
+      >
+        {children}
+      </code>
+    ) : (
+      <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
+    );
+  },
+  p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="text-purple-500 hover:text-purple-400 underline font-medium"
+    >
+      {children}
+    </a>
+  ),
+  table: ({ children }) => (
+    <div
+      className="overflow-x-auto my-4 rounded-xl"
+      style={{ border: "1px solid var(--nc-divider)" }}
+    >
+      <table className="min-w-full divide-y text-sm">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => (
+    <thead style={{ backgroundColor: "var(--nc-user-msg-bg)" }}>{children}</thead>
+  ),
+  th: ({ children }) => (
+    <th
+      className="px-4 py-3 font-semibold text-left"
+      style={{ color: "var(--nc-msg-text)" }}
+    >
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td
+      className="px-4 py-2"
+      style={{
+        borderTop: "1px solid var(--nc-divider)",
+        color: "var(--nc-msg-subtext)",
+      }}
+    >
+      {children}
+    </td>
+  ),
+};
+
 function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
@@ -45,9 +117,14 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   );
   // Vá cú pháp dở dang trước khi đưa cho trình phân tích markdown: phần chữ
   // đang hiện chỉ là tiền tố của câu trả lời (xem complete-partial-markdown).
+  //
+  // CHỈ vá khi còn đang hiện dần (isAnimating) — đây là heuristic, không phải
+  // trình phân tích đầy đủ, nên có thể còn sót trường hợp. Giới hạn nó vào lúc
+  // đang stream để lỗi sót (nếu có) chỉ là một khung hình nhấp nháy, không bao
+  // giờ đụng vào chữ đã hoàn chỉnh (tin nhắn đã xong hoặc tải lại từ DB).
   const markdownSource = useMemo(
-    () => completePartialMarkdown(streamedContent),
-    [streamedContent]
+    () => (isAnimating ? completePartialMarkdown(streamedContent) : message.content),
+    [isAnimating, streamedContent, message.content]
   );
   const [copied, setCopied] = useState(false);
   const [liked, setLiked] = useState<boolean | null>(null);
@@ -301,74 +378,7 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
             className="text-[15px] leading-relaxed break-words"
             style={{ color: "var(--nc-msg-text)" }}
           >
-            <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
-              components={{
-                code({ className, children, ...props }) {
-                  const match = /language-(\w+)/.exec(className || "");
-                  const codeValue = String(children).replace(/\n$/, "");
-                  const isInline = !className;
-                  return isInline ? (
-                    <code
-                      {...props}
-                      className="inline-code px-1.5 py-0.5 rounded font-mono text-[13px]"
-                      style={{
-                        backgroundColor: "var(--nc-code-bg)",
-                        color: "var(--nc-msg-text)",
-                        border: "1px solid var(--nc-divider)",
-                      }}
-                    >
-                      {children}
-                    </code>
-                  ) : (
-                    <CodeBlock language={match ? match[1] : "code"} value={codeValue} />
-                  );
-                },
-                p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
-                ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
-                ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
-                a: ({ href, children }) => (
-                  <a
-                    href={href}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-purple-500 hover:text-purple-400 underline font-medium"
-                  >
-                    {children}
-                  </a>
-                ),
-                table: ({ children }) => (
-                  <div
-                    className="overflow-x-auto my-4 rounded-xl"
-                    style={{ border: "1px solid var(--nc-divider)" }}
-                  >
-                    <table className="min-w-full divide-y text-sm">{children}</table>
-                  </div>
-                ),
-                thead: ({ children }) => (
-                  <thead style={{ backgroundColor: "var(--nc-user-msg-bg)" }}>{children}</thead>
-                ),
-                th: ({ children }) => (
-                  <th
-                    className="px-4 py-3 font-semibold text-left"
-                    style={{ color: "var(--nc-msg-text)" }}
-                  >
-                    {children}
-                  </th>
-                ),
-                td: ({ children }) => (
-                  <td
-                    className="px-4 py-2"
-                    style={{
-                      borderTop: "1px solid var(--nc-divider)",
-                      color: "var(--nc-msg-subtext)",
-                    }}
-                  >
-                    {children}
-                  </td>
-                ),
-              }}
-            >
+            <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
               {markdownSource}
             </ReactMarkdown>
           </div>
@@ -547,6 +557,10 @@ function highlightCode(value: string) {
 
 function CodeBlock({ language, value }: { language: string; value: string }) {
   const [copied, setCopied] = useState(false);
+  // Component cha remount khối này mỗi khung hình lúc đang stream (xem comment
+  // ở MARKDOWN_COMPONENTS) — memo hoá để không tô cú pháp lại từ đầu mỗi lần,
+  // chỉ tính lại khi nội dung code thật sự đổi.
+  const nodes = useMemo(() => highlightCode(value), [value]);
 
   const handleCopy = async () => {
     try {
@@ -601,7 +615,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
         style={{ color: "var(--nc-msg-text)" }}
       >
         <pre>
-          <code>{highlightCode(value)}</code>
+          <code>{nodes}</code>
         </pre>
       </div>
     </div>
