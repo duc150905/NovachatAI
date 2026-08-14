@@ -8,7 +8,6 @@ import {
   ThumbsUp,
   ThumbsDown,
   RefreshCw,
-  MoreHorizontal,
   Pencil,
   FileText,
   FileType,
@@ -16,7 +15,9 @@ import {
 } from "lucide-react";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
+import { useToast } from "@/components/ui/toast";
 import ImageLightbox from "./image-lightbox";
+import FeedbackDialog from "./feedback-dialog";
 
 interface Message {
   id?: string;
@@ -106,6 +107,8 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
 };
 
+const THANKS_MESSAGE = "Cảm ơn bạn! Phản hồi của bạn giúp NovaChat tốt hơn.";
+
 function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
   const isUser = message.role === "user";
   // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
@@ -130,6 +133,8 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
+  const { showToast } = useToast();
+  const [showFeedbackDialog, setShowFeedbackDialog] = useState(false);
 
   // Ảnh đính kèm đã gửi, đang xem toàn màn hình — null là không mở. Đặt ở đây
   // (không phải trong nhánh isUser) để thứ tự hook luôn cố định, dù component
@@ -391,7 +396,11 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
               style={{ color: "var(--nc-sidebar-muted)" }}
             >
               <button
-                onClick={() => setLiked(liked === true ? null : true)}
+                onClick={() => {
+                  const next = liked === true ? null : true;
+                  setLiked(next);
+                  if (next === true) showToast(THANKS_MESSAGE);
+                }}
                 className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === true ? "text-purple-500" : ""
                   }`}
                 title="Thích"
@@ -399,7 +408,11 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
                 <ThumbsUp className="h-4 w-4" />
               </button>
               <button
-                onClick={() => setLiked(liked === false ? null : false)}
+                onClick={() => {
+                  const next = liked === false ? null : false;
+                  setLiked(next);
+                  if (next === false) setShowFeedbackDialog(true);
+                }}
                 className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === false ? "text-red-500" : ""
                   }`}
                 title="Không thích"
@@ -426,13 +439,17 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
                   <Copy className="h-4 w-4" />
                 )}
               </button>
-              <button
-                className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
-                title="Lựa chọn khác"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </button>
             </div>
+          )}
+
+          {showFeedbackDialog && (
+            <FeedbackDialog
+              onSelect={() => {
+                setShowFeedbackDialog(false);
+                showToast(THANKS_MESSAGE);
+              }}
+              onClose={() => setShowFeedbackDialog(false)}
+            />
           )}
         </div>
       </div>
