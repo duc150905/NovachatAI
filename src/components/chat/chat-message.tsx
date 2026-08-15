@@ -18,6 +18,7 @@ import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdow
 import { useToast } from "@/components/ui/toast";
 import ImageLightbox from "./image-lightbox";
 import FeedbackDialog from "./feedback-dialog";
+import ConfirmDialog from "./confirm-dialog";
 
 interface Message {
   id?: string;
@@ -31,6 +32,11 @@ interface ChatMessageProps {
   message: Message;
   isLast?: boolean;
   isLoading?: boolean;
+  // Số tin nhắn còn lại phía sau tin nhắn này. Component không tự biết vị trí
+  // của mình trong danh sách, nên chat-messages.tsx phải tính và truyền vào —
+  // dùng để quyết định có cần hỏi xác nhận trước khi tạo lại phản hồi hay không
+  // (tạo lại một tin nhắn không phải cuối cùng sẽ xoá mọi thứ phía sau nó).
+  trailingCount?: number;
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, text: string) => void;
 }
@@ -109,7 +115,17 @@ const MARKDOWN_COMPONENTS: Components = {
 
 const THANKS_MESSAGE = "Cảm ơn bạn! Phản hồi của bạn giúp NovaChat tốt hơn.";
 
-function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatMessageProps) {
+// `isLast` không còn được đọc trong thân component (nút "tạo lại" giờ dựa vào
+// `trailingCount`, không phải vị trí cuối cùng) nên KHÔNG destructure ở đây để
+// tránh unused-var — nhưng prop vẫn giữ trong ChatMessageProps vì bộ so sánh
+// memo bên dưới vẫn cần nó.
+function ChatMessage({
+  message,
+  isLoading,
+  trailingCount,
+  onRegenerate,
+  onEdit,
+}: ChatMessageProps) {
   const isUser = message.role === "user";
   // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
   // `isAnimating` vẫn true một lúc sau khi luồng đóng, để hiện nốt phần chữ
@@ -135,6 +151,11 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
   const [editValue, setEditValue] = useState(message.content);
   const { showToast } = useToast();
   const [showFeedbackDialog, setShowFeedbackDialog] = useState(false);
+  // Hỏi xác nhận trước khi tạo lại một phản hồi KHÔNG PHẢI cái cuối cùng — thao
+  // tác đó xoá luôn mọi tin nhắn phía sau, không hoàn tác được. Đặt cùng khối
+  // hook với showFeedbackDialog, phía trên mọi early return bên dưới (nhánh tin
+  // nhắn người dùng và nhánh đang sửa), dù chỉ nhánh AI mới dùng tới.
+  const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
 
   // Ảnh đính kèm đã gửi, đang xem toàn màn hình — null là không mở. Đặt ở đây
   // (không phải trong nhánh isUser) để thứ tự hook luôn cố định, dù component
@@ -189,6 +210,17 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
       console.error("Copy error:", err);
+    }
+  };
+
+  // Tạo lại ngay nếu đây đã là phản hồi cuối cùng (không xoá gì cả); còn lại
+  // thì phải hỏi trước vì sẽ xoá `trailingCount` tin nhắn phía sau.
+  const handleRegenerateClick = () => {
+    if (!message.id) return;
+    if (!trailingCount) {
+      onRegenerate?.(message.id);
+    } else {
+      setShowRegenerateConfirm(true);
     }
   };
 
@@ -419,9 +451,9 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
               >
                 <ThumbsDown className="h-4 w-4" />
               </button>
-              {isLast && message.id && (
+              {message.id && (
                 <button
-                  onClick={() => onRegenerate?.(message.id!)}
+                  onClick={handleRegenerateClick}
                   className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
                   title="Tạo lại phản hồi"
                 >
@@ -451,6 +483,19 @@ function ChatMessage({ message, isLast, isLoading, onRegenerate, onEdit }: ChatM
               onClose={() => setShowFeedbackDialog(false)}
             />
           )}
+
+          {showRegenerateConfirm && (
+            <ConfirmDialog
+              title="Tạo lại phản hồi"
+              message={`Tạo lại câu trả lời này sẽ xoá ${trailingCount} tin nhắn phía sau. Bạn có chắc không?`}
+              confirmLabel="Tạo lại"
+              onConfirm={() => {
+                setShowRegenerateConfirm(false);
+                if (message.id) onRegenerate?.(message.id);
+              }}
+              onClose={() => setShowRegenerateConfirm(false)}
+            />
+          )}
         </div>
       </div>
     </div>
@@ -470,6 +515,7 @@ export default memo(ChatMessage, (prev, next) => {
     a.isStreaming === b.isStreaming &&
     prev.isLast === next.isLast &&
     prev.isLoading === next.isLoading &&
+    prev.trailingCount === next.trailingCount &&
     prev.onRegenerate === next.onRegenerate &&
     prev.onEdit === next.onEdit &&
     (a.attachments?.length ?? 0) === (b.attachments?.length ?? 0) &&
