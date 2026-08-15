@@ -23,14 +23,12 @@ export default async function ChatLayout({
         <ChatSidebar initialSessions={sessions} />
 
         {/* Main chat area */}
-        {/* pt-14 chừa chỗ cho nút "..." nổi ở góc trên bên phải (ChatMenu).
-            Phải đặt đệm ở ĐÂY chứ không phải bên trong nội dung cuộn: đệm nằm
-            trong khung cuộn thì chỉ đẩy tin nhắn đầu tiên xuống, cuộn tiếp là
-            các tin nhắn sau vẫn trôi lên nằm dưới nút. Đặt ở main thì cả khung
-            cuộn bắt đầu bên dưới nút, không tin nhắn nào chạm tới được.
-            Nút định vị absolute nên nó neo vào mép trong của main, tức là nằm
-            gọn trong vùng đệm này. */}
-        <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main pt-14">
+        {/* Không chừa đệm ở đây: chỗ tránh nút "..." được đặt riêng trên khung
+            cuộn danh sách tin nhắn (xem chat-messages.tsx). Đệm ở main áp cho
+            MỌI màn hình, kể cả những chỗ ChatMenu không hiện — màn hình chào và
+            màn hình xác nhận đăng ký — làm nội dung căn giữa bị lệch xuống một
+            nửa phần đệm. */}
+        <main className="flex-1 flex flex-col h-full overflow-hidden relative bg-nc-main">
           <ChatMenu sessions={sessions} />
           {children}
         </main>

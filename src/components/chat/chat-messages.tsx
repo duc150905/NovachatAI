@@ -177,6 +177,16 @@ export default function ChatMessages({
   }
 
   // ── Layout danh sách tin nhắn khi đã bắt đầu chat ──
+  // `mt-14` chừa chỗ cho nút "..." nổi ở góc trên bên phải (ChatMenu).
+  //
+  // Phải là MARGIN của khung cuộn chứ không phải padding: padding nằm bên trong
+  // vùng cuộn nên chỉ đẩy tin nhắn đầu tiên xuống, cuộn tiếp là các tin nhắn sau
+  // vẫn trôi lên nằm dưới nút. Margin thì cả khung cuộn bắt đầu bên dưới nút,
+  // không tin nhắn nào chạm tới được.
+  //
+  // Và phải đặt ở ĐÂY chứ không phải ở <main>: nhánh này chỉ chạy khi đã có tin
+  // nhắn. Đặt ở main thì đệm áp cho cả màn hình chào — vốn căn giữa — nên nội
+  // dung bị lệch xuống nửa phần đệm, kể cả ở đoạn chat mới tạo chưa có tin nhắn.
   return (
     <div
       ref={scrollContainerRef}
@@ -184,7 +194,7 @@ export default function ChatMessages({
       onTouchMove={handleTouchOrKey}
       onKeyDown={handleTouchOrKey}
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto"
+      className="flex-1 overflow-y-auto mt-14"
       style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
     >
       <div ref={contentRef} className="w-full pb-4">
