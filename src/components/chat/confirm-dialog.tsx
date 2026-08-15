@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useIsMounted } from "@/hooks/use-is-mounted";
@@ -28,6 +28,7 @@ export default function ConfirmDialog({
   onClose,
 }: ConfirmDialogProps) {
   const mounted = useIsMounted();
+  const [confirmed, setConfirmed] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -80,10 +81,18 @@ export default function ConfirmDialog({
           >
             Hủy
           </button>
+          {/* Khoá ngay sau cú bấm đầu: hộp thoại này chỉ dùng cho hành động
+              không hoàn tác được, mà bấm nhanh hai lần thì `onConfirm` chạy hai
+              lần trước khi component kịp gỡ đi. */}
           <button
             type="button"
-            onClick={onConfirm}
-            className="rounded-full px-3.5 py-2 text-[13px] font-medium transition cursor-pointer text-white"
+            onClick={() => {
+              if (confirmed) return;
+              setConfirmed(true);
+              onConfirm();
+            }}
+            disabled={confirmed}
+            className="rounded-full px-3.5 py-2 text-[13px] font-medium transition cursor-pointer text-white disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ backgroundColor: "#ef4444" }}
           >
             {confirmLabel}

@@ -158,6 +158,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   // tạo lại câu trả lời (gắn nút RefreshCw)
   const handleRegenerate = useCallback(
     (messageId: string) => {
+      // Chặn lần hai giống hệt handleEditMessage ở trên: cả hai đều cắt mảng
+      // tin nhắn rồi gửi lại, nên bắn chồng lên một request đang chạy sẽ ghi
+      // đè lẫn nhau. Nút bên chat-message.tsx cũng đã bị vô hiệu lúc này —
+      // chốt ở đây là lớp thứ hai, phòng khi có chỗ khác gọi vào.
+      if (isLoadingRef.current) return;
       regenerate({ messageId });
     },
     [regenerate]
