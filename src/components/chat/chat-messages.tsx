@@ -234,6 +234,7 @@ export default function ChatMessages({
               }}
               isLast={isLast}
               isLoading={isLoading}
+              trailingCount={messages.length - 1 - index}
               onRegenerate={onRegenerate}
               onEdit={onEdit}
             />
