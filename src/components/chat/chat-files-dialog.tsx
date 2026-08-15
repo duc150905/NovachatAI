@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
-import { FileText, FileType, Loader2, X } from "lucide-react";
+import { FileText, FileType, ImageIcon, Loader2, X, type LucideIcon } from "lucide-react";
 import type { MessageAttachment } from "@/db/schema";
 import { getChatAttachments } from "@/app/chat/actions";
+import { isImageType } from "@/lib/attachments";
 import { useIsMounted } from "@/hooks/use-is-mounted";
 import ImageLightbox from "./image-lightbox";
 
@@ -16,15 +16,82 @@ import ImageLightbox from "./image-lightbox";
  * ChatClient: menu mở dialog này nằm ở header, ngoài phạm vi state của khung
  * chat nên không với tới được state tin nhắn hiện có trên client.
  *
- * Ảnh dùng `next/image` thay vì thẻ `<img>` trần: `src` là data URL, và
- * get-img-props của Next tự set `unoptimized` cho mọi `src` bắt đầu bằng
- * "data:" — không cần thêm cấu hình gì, mà vẫn tránh được cảnh báo
- * @next/next/no-img-element.
+ * Chia hai mục theo đúng mẫu: "Đã tạo" (nội dung do trợ lý tạo ra) và "Đã
+ * thêm" (tệp người dùng tải lên, tức `attachments`). NovaChat hiện chưa có
+ * tính năng nào tạo ra nội dung — mục "Đã tạo" CỐ TÌNH luôn ở trạng thái
+ * rỗng, không phải lỗi hiển thị. Khi nào có tính năng đó thì mới nối dữ liệu
+ * vào đây.
  */
 
 interface ChatFilesDialogProps {
   chatId: string;
   onClose: () => void;
+}
+
+type FileKind = "image" | "pdf" | "doc";
+
+// Màu icon theo loại tệp — dùng lại đúng hai màu đã có ở attachment-preview.tsx
+// và chat-message.tsx (PDF đỏ, tài liệu khác xanh dương) để ba nơi hiện tệp
+// đính kèm trong app trông đồng bộ. Ảnh có tông riêng (xanh lá) vì nó không
+// phải PDF cũng không phải "tài liệu" theo nghĩa hai màu kia đang biểu thị.
+// Nền ô icon dùng bản trong suốt (alpha thấp) của cùng màu đó thay vì một biến
+// --nc-* riêng, để tự ăn khớp với cả theme sáng lẫn tối mà không cần khai báo
+// thêm cặp biến sáng/tối cho từng loại tệp.
+const KIND_STYLES: Record<FileKind, { icon: LucideIcon; color: string; bg: string }> = {
+  image: { icon: ImageIcon, color: "#10b981", bg: "rgba(16, 185, 129, 0.15)" },
+  pdf: { icon: FileType, color: "#ef4444", bg: "rgba(239, 68, 68, 0.15)" },
+  doc: { icon: FileText, color: "#3b82f6", bg: "rgba(59, 130, 246, 0.15)" },
+};
+
+function getFileKind(mediaType: string): FileKind {
+  if (isImageType(mediaType)) return "image";
+  if (mediaType === "application/pdf") return "pdf";
+  return "doc";
+}
+
+/**
+ * Nhãn loại tệp hiện dưới tên (VD: "JPG", "PDF", "TXT").
+ *
+ * Ưu tiên đuôi tệp trong tên file vì đó là thứ người dùng quen nhìn. Nếu tên
+ * tệp không có đuôi (hoặc không có tên), lùi về phần subtype của mediaType
+ * (VD: "image/png" → "PNG"). `mediaType` ở đây chỉ được gõ kiểu `string`
+ * (không phải union hẹp), nên trường hợp cả hai đều thiếu — mediaType rỗng
+ * hoặc không có dấu "/" — vẫn có thể xảy ra trên lý thuyết; khi đó hiện chữ
+ * "TỆP" thay vì để trống hoặc vỡ giao diện.
+ */
+function getTypeLabel(att: MessageAttachment): string {
+  const filename = att.filename ?? "";
+  const dotIndex = filename.lastIndexOf(".");
+  if (dotIndex > 0 && dotIndex < filename.length - 1) {
+    return filename.slice(dotIndex + 1).toUpperCase();
+  }
+  const subtype = att.mediaType.split("/")[1];
+  return subtype ? subtype.toUpperCase() : "TỆP";
+}
+
+function AttachmentIconTile({ kind }: { kind: FileKind }) {
+  const { icon: Icon, color, bg } = KIND_STYLES[kind];
+  return (
+    <div
+      className="h-10 w-10 flex items-center justify-center rounded-lg flex-shrink-0"
+      style={{ backgroundColor: bg }}
+    >
+      <Icon className="h-5 w-5" style={{ color }} />
+    </div>
+  );
+}
+
+function AttachmentRowText({ filename, typeLabel }: { filename: string; typeLabel: string }) {
+  return (
+    <div className="min-w-0 flex-1 text-left">
+      <p className="text-[13px] truncate" style={{ color: "var(--nc-popup-text)" }}>
+        {filename}
+      </p>
+      <p className="text-[11px] mt-0.5" style={{ color: "var(--nc-sidebar-muted)" }}>
+        {typeLabel}
+      </p>
+    </div>
+  );
 }
 
 export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProps) {
@@ -73,7 +140,7 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[440px] max-h-[70vh] flex flex-col rounded-2xl border p-5 shadow-2xl"
+            className="w-full max-w-[440px] max-h-[75vh] flex flex-col rounded-2xl border p-5 shadow-2xl"
             style={{
               backgroundColor: "var(--nc-popup-bg)",
               borderColor: "var(--nc-popup-border)",
@@ -81,7 +148,7 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
             }}
           >
             <div className="flex items-start justify-between gap-3 flex-shrink-0">
-              <h2 className="text-[16px] font-semibold">Tệp trong cuộc trò chuyện</h2>
+              <h2 className="text-[20px] font-semibold">Tệp</h2>
               <button
                 type="button"
                 onClick={onClose}
@@ -92,59 +159,72 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
               </button>
             </div>
 
-            <div className="mt-4 overflow-y-auto -mx-1 px-1">
-              {error ? (
-                <p className="text-[13px] opacity-70 py-6 text-center">{error}</p>
-              ) : attachments === null ? (
-                <div className="flex items-center justify-center gap-2 text-[13px] opacity-70 py-6">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Đang tải...</span>
-                </div>
-              ) : attachments.length === 0 ? (
-                <p className="text-[13px] opacity-70 py-6 text-center">
-                  Cuộc trò chuyện này chưa có tệp nào.
+            {/* flex-1 min-h-0 để vùng này (chứ không phải cả panel) là chỗ cuộn
+                khi danh sách dài — panel giữ nguyên max-h-[75vh], không phồng
+                to hơn viewport. */}
+            <div className="mt-4 flex-1 min-h-0 overflow-y-auto -mx-1 px-1">
+              <section>
+                <h3 className="text-[12px] font-medium uppercase tracking-wide opacity-60 px-1 mb-2">
+                  Đã tạo
+                </h3>
+                {/* Mục này CỐ TÌNH luôn rỗng: NovaChat chưa có tính năng nào để
+                    trợ lý tạo ra nội dung (ảnh, tài liệu, ...) cho người dùng.
+                    Không phải lỗi — chỗ này chỉ chờ sẵn tính năng đó. */}
+                <p className="text-[13px] opacity-60 text-center py-6">
+                  Bạn chưa tạo ra bất cứ nội dung nào
                 </p>
-              ) : (
-                <div className="flex flex-wrap gap-2">
-                  {attachments.map((att, i) =>
-                    att.mediaType.startsWith("image/") ? (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setZoomed({ url: att.url, filename: att.filename })}
-                        title="Xem ảnh"
-                        aria-label={`Xem ${att.filename || "ảnh đính kèm"}`}
-                        className="flex-shrink-0 cursor-pointer rounded-xl overflow-hidden"
-                      >
-                        <Image
-                          src={att.url}
-                          alt={att.filename || "Ảnh đính kèm"}
-                          width={80}
-                          height={80}
-                          className="h-20 w-20 object-cover block"
-                        />
-                      </button>
-                    ) : (
-                      <a
-                        key={i}
-                        href={att.url}
-                        download={att.filename || "tep-dinh-kem"}
-                        className="flex items-center gap-2 rounded-xl px-3 py-2 border no-underline flex-shrink-0 hover:bg-nc-popup-hover transition"
-                        style={{ borderColor: "var(--nc-popup-border)" }}
-                      >
-                        {att.mediaType === "application/pdf" ? (
-                          <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "#ef4444" }} />
-                        ) : (
-                          <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "#3b82f6" }} />
-                        )}
-                        <span className="text-[13px] truncate max-w-[160px]">
-                          {att.filename || "Tệp đính kèm"}
-                        </span>
-                      </a>
-                    )
-                  )}
-                </div>
-              )}
+              </section>
+
+              <section className="mt-5">
+                <h3 className="text-[12px] font-medium uppercase tracking-wide opacity-60 px-1 mb-2">
+                  Đã thêm
+                </h3>
+
+                {error ? (
+                  <p className="text-[13px] opacity-70 py-6 text-center">{error}</p>
+                ) : attachments === null ? (
+                  <div className="flex items-center justify-center gap-2 text-[13px] opacity-70 py-6">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Đang tải...</span>
+                  </div>
+                ) : attachments.length === 0 ? (
+                  <p className="text-[13px] opacity-70 py-6 text-center">
+                    Cuộc trò chuyện này chưa có tệp nào.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-1">
+                    {attachments.map((att, i) => {
+                      const kind = getFileKind(att.mediaType);
+                      const typeLabel = getTypeLabel(att);
+                      const filename = att.filename || "Tệp đính kèm";
+
+                      return kind === "image" ? (
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => setZoomed({ url: att.url, filename: att.filename })}
+                          title="Xem ảnh"
+                          aria-label={`Xem ${filename}`}
+                          className="w-full flex items-center gap-3 rounded-xl px-2 py-2 cursor-pointer hover:bg-nc-popup-hover transition"
+                        >
+                          <AttachmentIconTile kind={kind} />
+                          <AttachmentRowText filename={filename} typeLabel={typeLabel} />
+                        </button>
+                      ) : (
+                        <a
+                          key={i}
+                          href={att.url}
+                          download={filename}
+                          className="w-full flex items-center gap-3 rounded-xl px-2 py-2 no-underline hover:bg-nc-popup-hover transition"
+                        >
+                          <AttachmentIconTile kind={kind} />
+                          <AttachmentRowText filename={filename} typeLabel={typeLabel} />
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
             </div>
           </div>
         </div>,
