@@ -18,8 +18,6 @@ import {
   Moon,
   Plus,
   PanelLeft,
-  MessageSquare,
-  Pin,
 } from "lucide-react";
 
 interface ChatSidebarProps {
@@ -331,30 +329,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           </p>
         )}
 
-        {isCollapsed ? (
-          <div className="flex flex-col items-center gap-0.5 pt-2">
-            {filteredSessions.slice(0, 8).map((session) => {
-              const isActive = activeChatId === session.id;
-              const Icon = session.pinned ? Pin : MessageSquare;
-              return (
-                <Link
-                  key={session.id}
-                  href={`/chat/${session.id}`}
-                  title={session.title}
-                  className="p-2 rounded-lg transition-colors"
-                  style={{
-                    // Đồng bộ màu icon với nội dung chat, cùng lý do như hàng
-                    // đầy đủ trong sidebar-chat-item.tsx.
-                    color: "var(--nc-msg-text)",
-                    backgroundColor: isActive ? "var(--nc-sb-hover)" : "transparent",
-                  }}
-                >
-                  <Icon className="h-4 w-4" />
-                </Link>
-              );
-            })}
-          </div>
-        ) : filteredSessions.length === 0 ? (
+        {/* Lúc thu gọn thì KHÔNG liệt kê đoạn chat nữa.
+            Trước đây chỗ này hiện tối đa 8 icon, nhưng mọi icon đều giống hệt
+            nhau nên nhìn vào không phân biệt được chat nào với chat nào — phải
+            rê chuột từng cái đọc tooltip mới biết. Đổi lại nó chiếm gần hết
+            chiều cao sidebar. Muốn chọn đoạn chat thì mở sidebar ra. */}
+        {isCollapsed ? null : filteredSessions.length === 0 ? (
           <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
