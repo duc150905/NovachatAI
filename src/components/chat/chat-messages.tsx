@@ -154,14 +154,26 @@ export default function ChatMessages({
     const previous = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
 
-    // Lưới an toàn cho các kiểu cuộn KHÔNG sinh ra wheel/touch/key: kéo thanh
-    // cuộn, hoặc cuộn bằng nút giữa chuột. Chúng chỉ bắn ra `scroll`, nên nếu
-    // không bắt ở đây thì người dùng bị kéo tuột về đáy.
-    if (el.scrollTop < previous - 1) stickToBottomRef.current = false;
+    // Đang đi LÊN thì nhả chốt, và THOÁT LUÔN — không xét bật lại trong cùng
+    // lần chạy này.
+    //
+    // Đây chính là chỗ từng hỏng: trước đây sau khi nhả, phép kiểm tra "còn
+    // cách đáy dưới 80px?" bên dưới vẫn chạy tiếp và bật lại chốt ngay. Một nấc
+    // lăn chuột chỉ dịch ~50px, tức là vẫn nằm trong 80px, nên chốt bật lại
+    // tức thì rồi khung hình sau `pin()` giật tuột về đáy. Người dùng lăn bao
+    // nhiêu lần cũng không tích đủ khoảng cách để thoát ra — đúng triệu chứng
+    // "cứng ngắc, không cuộn lên đọc lại được".
+    //
+    // Cũng là lưới an toàn cho các kiểu cuộn không sinh wheel/touch/key: kéo
+    // thanh cuộn, hoặc cuộn bằng nút giữa chuột.
+    if (el.scrollTop < previous - 1) {
+      stickToBottomRef.current = false;
+      return;
+    }
 
-    // Ngưỡng 80px: coi như vẫn đang "bám đáy" nếu chỉ lệch trong khoảng này.
-    // Đặt SAU phép kiểm tra trên, nên khi nội dung co lại (regenerate) mà vẫn
-    // đang ở sát đáy thì chốt được bật lại ngay, không bị nhả oan.
+    // Tới đây nghĩa là đang đứng yên hoặc đi XUỐNG. Ngưỡng 80px: về sát đáy thì
+    // bám trở lại. Nội dung phình ra trong lúc chốt đang nhả không lọt vào đây,
+    // vì nó không làm `scrollTop` đổi nên không bắn ra sự kiện `scroll` nào.
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) {
       stickToBottomRef.current = true;
     }
