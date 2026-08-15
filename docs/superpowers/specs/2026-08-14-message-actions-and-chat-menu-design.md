@@ -81,15 +81,34 @@ Lives in `src/components/chat/feedback-dialog.tsx`, taking `onSelect` and
 The `MoreHorizontal` button at `chat-message.tsx:429-434` has no `onClick`.
 It is deleted outright.
 
-## 5. Chat header and `⋮` menu
+## 5. The `⋮` conversation menu
 
-There is no header today: `src/app/chat/layout.tsx` renders only the sidebar
-and the message area. One is added — `src/components/chat/chat-header.tsx`,
-a client component rendered inside `<main>` above `{children}`.
+> **Revised after the first build.** This section originally specified a
+> full-width header bar carrying the chat title, with rename editing that
+> title inline. On seeing it, the user compared against Gemini — which has
+> no header bar, only a floating control — and asked for the bar to go. What
+> shipped, and what this section now describes, is the floating menu.
 
-It shows the current chat's title on the left and a `⋮` button on the right.
+`src/components/chat/chat-menu.tsx`, a client component rendered inside
+`<main>`. No bar, no title, no border: just a circular `⋮` button positioned
+absolutely at the top right of the conversation area.
+
 It renders nothing at all when there is no active chat (the `/chat` landing
 screen), so the welcome layout is untouched.
+
+Because there is no longer a title to edit in place, rename opens
+`src/components/chat/rename-chat-dialog.tsx` — a small dialog built to match
+the feedback and files dialogs, rejecting empty titles exactly as the
+sidebar does.
+
+**Clearance.** The floating button would otherwise overlap the top-right
+corner of the first message and take its clicks. The message list therefore
+carries a top *margin* — not padding, which sits inside the scrollport and
+so would only move the first message clear while later ones scrolled up
+underneath. The margin lives on the message list rather than on `<main>`
+precisely because `<main>` wraps the centred welcome screen too, and padding
+there shifted that content off-centre by half the padding on every
+message-free chat.
 
 The menu reuses the existing popover pattern and `--nc-popup-*` variables
 from `sidebar-chat-item.tsx`, and closes on selection, backdrop click or
