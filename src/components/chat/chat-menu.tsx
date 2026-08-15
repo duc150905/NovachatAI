@@ -134,7 +134,10 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
               onClick={() => setIsMenuOpen(false)}
             />
             <div
-              className="absolute right-0 top-11 z-50 w-56 rounded-xl border p-1 shadow-xl animate-scale-in"
+              // w-72: nhãn dài nhất ("Tệp trong cuộc trò chuyện này") cần khoảng
+              // 190px cho phần chữ; w-56 cũ chỉ chừa được ~166px sau khi trừ lề
+              // và icon nên nó bị bẻ xuống hai dòng.
+              className="absolute right-0 top-11 z-50 w-72 rounded-2xl border p-1.5 shadow-xl animate-scale-in"
               style={{
                 backgroundColor: "var(--nc-popup-bg)",
                 borderColor: "var(--nc-popup-border)",
@@ -234,7 +237,10 @@ function MenuItem({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="w-full flex items-center gap-2.5 px-3 py-2 text-[14px] rounded-lg transition cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
+      // whitespace-nowrap: nhãn luôn nằm gọn một hàng. Panel đã đủ rộng cho các
+      // nhãn hiện tại, nhưng khoá luôn ở đây để sau này thêm mục dài hơn thì nó
+      // tràn ra cho thấy ngay, chứ không âm thầm bẻ xuống dòng.
+      className="w-full flex items-center gap-3 px-3 py-2.5 text-[14px] rounded-xl transition cursor-pointer text-left whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
       style={{ color: danger ? "#ef4444" : "var(--nc-popup-text)" }}
       onMouseEnter={(e) => {
         e.currentTarget.style.backgroundColor = danger
