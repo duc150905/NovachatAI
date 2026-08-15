@@ -6,7 +6,18 @@ import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/ap
 import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
 import RenameChatDialog from "./rename-chat-dialog";
-import { MoreVertical, Pin, PinOff, PencilLine, Paperclip, Trash2 } from "lucide-react";
+import {
+  MoreVertical,
+  Pin,
+  PinOff,
+  PencilLine,
+  Paperclip,
+  Trash2,
+  Share2,
+  Download,
+  FileText,
+} from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 
 interface ChatMenuProps {
   sessions: ChatSession[];
@@ -36,6 +47,18 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showFilesDialog, setShowFilesDialog] = useState(false);
+  const { showToast } = useToast();
+
+  // Ba mục Chia sẻ / Tải PDF / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi
+  // cái là một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền;
+  // PDF cần dựng cách in markdown, bảng, khối code; Tài liệu cần tích hợp
+  // ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế, nhưng bấm vào phải
+  // NÓI RÕ là chưa có, không được im lặng: repo này từng phải gỡ nút "Thêm từ
+  // Drive" đúng vì bấm vào không xảy ra gì (commit 468b35b).
+  const notYetBuilt = useCallback(() => {
+    setIsMenuOpen(false);
+    showToast("Tính năng này đang được phát triển.");
+  }, [showToast]);
 
   const handleTogglePin = useCallback(() => {
     if (!session) return;
@@ -111,13 +134,34 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
               onClick={() => setIsMenuOpen(false)}
             />
             <div
-              className="absolute right-0 top-11 z-50 w-56 rounded-xl border p-1 shadow-xl animate-scale-in"
+              // w-72: nhãn dài nhất ("Tệp trong cuộc trò chuyện này") cần khoảng
+              // 190px cho phần chữ; w-56 cũ chỉ chừa được ~166px sau khi trừ lề
+              // và icon nên nó bị bẻ xuống hai dòng.
+              className="absolute right-0 top-11 z-50 w-72 rounded-2xl border p-1.5 shadow-xl animate-scale-in"
               style={{
                 backgroundColor: "var(--nc-popup-bg)",
                 borderColor: "var(--nc-popup-border)",
                 color: "var(--nc-popup-text)",
               }}
             >
+              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Ba mục Chia
+                  sẻ / Tải PDF / Xuất sang Tài liệu mới chỉ có phần giao diện —
+                  xem `notYetBuilt` bên dưới. */}
+              <MenuItem
+                icon={<Share2 className="h-4 w-4" />}
+                label="Chia sẻ cuộc trò chuyện"
+                disabled={isPending}
+                onClick={notYetBuilt}
+              />
+              <MenuItem
+                icon={<Paperclip className="h-4 w-4" />}
+                label="Tệp trong cuộc trò chuyện này"
+                disabled={isPending}
+                onClick={() => {
+                  setIsMenuOpen(false);
+                  setShowFilesDialog(true);
+                }}
+              />
               <MenuItem
                 icon={session.pinned ? <PinOff className="h-4 w-4" /> : <Pin className="h-4 w-4" />}
                 label={session.pinned ? "Bỏ ghim" : "Ghim"}
@@ -134,13 +178,16 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 }}
               />
               <MenuItem
-                icon={<Paperclip className="h-4 w-4" />}
-                label="Tệp trong cuộc trò chuyện này"
+                icon={<Download className="h-4 w-4" />}
+                label="Tải bản PDF xuống"
                 disabled={isPending}
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  setShowFilesDialog(true);
-                }}
+                onClick={notYetBuilt}
+              />
+              <MenuItem
+                icon={<FileText className="h-4 w-4" />}
+                label="Xuất sang Tài liệu"
+                disabled={isPending}
+                onClick={notYetBuilt}
               />
               <MenuItem
                 icon={<Trash2 className="h-4 w-4" />}
@@ -190,7 +237,10 @@ function MenuItem({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="w-full flex items-center gap-2.5 px-3 py-2 text-[14px] rounded-lg transition cursor-pointer text-left disabled:opacity-50 disabled:cursor-not-allowed"
+      // whitespace-nowrap: nhãn luôn nằm gọn một hàng. Panel đã đủ rộng cho các
+      // nhãn hiện tại, nhưng khoá luôn ở đây để sau này thêm mục dài hơn thì nó
+      // tràn ra cho thấy ngay, chứ không âm thầm bẻ xuống dòng.
+      className="w-full flex items-center gap-3 px-3 py-2.5 text-[14px] rounded-xl transition cursor-pointer text-left whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
       style={{ color: danger ? "#ef4444" : "var(--nc-popup-text)" }}
       onMouseEnter={(e) => {
         e.currentTarget.style.backgroundColor = danger
