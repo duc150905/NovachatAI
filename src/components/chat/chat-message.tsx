@@ -217,6 +217,17 @@ function ChatMessage({
   // thì phải hỏi trước vì sẽ xoá `trailingCount` tin nhắn phía sau.
   const handleRegenerateClick = () => {
     if (!message.id) return;
+    // Đang có câu trả lời chạy dở thì không cho tạo lại.
+    //
+    // Trước đây nút chỉ hiện ở câu cuối, mà câu cuối lúc đang stream thì cả
+    // hàng nút bị ẩn (`!isAnimating`) — nên không có đường nào bấm được. Bỏ
+    // điều kiện `isLast` để hiện nút ở mọi câu đã xong lại mở ra đúng đường đó:
+    // câu cũ đã hiện xong nên nút của nó vẫn bấm được trong lúc câu mới đang
+    // chạy. Hai request chồng nhau sẽ vừa cắt mảng tin nhắn vừa ghi token vào
+    // chính mảng đó, mà route lại xoá-rồi-ghi-lại toàn bộ theo những gì nhận
+    // được — đủ để lịch sử chat hỏng. Đây cũng là lý do `handleEditMessage`
+    // bên chat-client.tsx đã chặn sẵn theo cách này.
+    if (isLoading) return;
     if (!trailingCount) {
       onRegenerate?.(message.id);
     } else {
@@ -454,7 +465,8 @@ function ChatMessage({
               {message.id && (
                 <button
                   onClick={handleRegenerateClick}
-                  className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer"
+                  disabled={isLoading}
+                  className="p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                   title="Tạo lại phản hồi"
                 >
                   <RefreshCw className="h-4 w-4" />
