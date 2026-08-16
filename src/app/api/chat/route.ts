@@ -170,12 +170,6 @@ export async function POST(req: Request) {
         .where(and(eq(dbMessages.id, truncateAfterMessageId), eq(dbMessages.chatId, chatId)))
         .limit(1);
 
-      // TẠM THỜI — chẩn đoán. Gỡ sau khi xong.
-      console.log("[CHAN-DOAN] yeu cau cat bo:", {
-        idMoc: truncateAfterMessageId,
-        timThayMocTrongChatNay: referenceMessage.length > 0,
-      });
-
       if (referenceMessage.length > 0) {
         await db
           .delete(dbMessages)
@@ -190,7 +184,7 @@ export async function POST(req: Request) {
       const incomingText = getMessageText(incoming);
       const incomingAttachments = getMessageAttachments(incoming);
       if (incomingText || incomingAttachments) {
-        const inserted = await db
+        await db
           .insert(dbMessages)
           .values({
             id: incoming.id,
@@ -199,28 +193,8 @@ export async function POST(req: Request) {
             content: incomingText,
             attachments: incomingAttachments,
           })
-          .onConflictDoNothing()
-          .returning({ id: dbMessages.id });
-
-        // TẠM THỜI — chẩn đoán lỗi tin nhắn người dùng thất lạc. Gỡ sau khi xong.
-        console.log("[CHAN-DOAN] ghi tin nguoi dung:", {
-          idGui: incoming.id,
-          soDongThucSuGhi: inserted.length,
-          bopQuaViTrungId: inserted.length === 0,
-          chuDauCuaTin: incomingText.slice(0, 40),
-        });
-      } else {
-        console.log("[CHAN-DOAN] BO QUA tin nguoi dung: khong co chu lan tep", {
-          idGui: incoming.id,
-          soParts: incoming.parts.length,
-          cacLoaiPart: incoming.parts.map((p) => p.type),
-        });
+          .onConflictDoNothing();
       }
-    } else {
-      console.log("[CHAN-DOAN] KHONG TIM THAY tin nhan role=user nao trong mang gui len", {
-        soTinNhan: sanitizedMessages.length,
-        cacRole: sanitizedMessages.map((m) => m.role),
-      });
     }
 
     const modelMessages = await convertToModelMessages(sanitizedMessages);
