@@ -267,45 +267,34 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       </div>
 
       {/* ── HÀNG: TRÒ CHUYỆN MỚI + TÌM KIẾM ── */}
-      <div className="px-2 pb-2 space-y-0.5">
-        <button
-          onClick={handleNewChat}
-          disabled={creatingId || isPending}
-          className={`w-full flex items-center gap-2 rounded-lg h-9 text-[14px] transition-colors cursor-pointer disabled:opacity-50 ${
-            isCollapsed ? "justify-center px-0" : "px-2"
-          }`}
-          style={{ color: "var(--nc-msg-text)" }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-          title="Cuộc trò chuyện mới"
-        >
-          {creatingId ? (
-            <Loader2
-              className="h-4 w-4 animate-spin flex-shrink-0"
-              style={{ color: "var(--nc-msg-text)" }}
-            />
-          ) : (
-            <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
-          )}
-          {!isCollapsed && <span>Cuộc trò chuyện mới</span>}
-        </button>
-
-        {isCollapsed ? (
+      {/* Lúc thu gọn, thanh bên chỉ còn đúng nút đóng/mở ở trên và khối tài
+          khoản ở dưới — không "Cuộc trò chuyện mới", không tìm kiếm, không danh
+          sách đoạn chat. Vì cả khối này biến mất khi thu gọn nên bên trong không
+          cần nhánh isCollapsed nào nữa: trước đây nút mới có biến thể chỉ-icon
+          và ô tìm kiếm có biến thể "bấm để mở rộng rồi focus", cả hai giờ là mã
+          chết nên gỡ luôn thay vì để lại. */}
+      {!isCollapsed && (
+        <div className="px-2 pb-2 space-y-0.5">
           <button
-            onClick={() => {
-              setIsCollapsed(false);
-              localStorage.setItem("sidebar_collapsed", "false");
-              setTimeout(() => document.getElementById("sidebar-search")?.focus(), 150);
-            }}
-            className="w-full flex items-center justify-center rounded-lg h-9 transition-colors cursor-pointer"
+            onClick={handleNewChat}
+            disabled={creatingId || isPending}
+            className="w-full flex items-center gap-2 rounded-lg h-9 px-2 text-[14px] transition-colors cursor-pointer disabled:opacity-50"
             style={{ color: "var(--nc-msg-text)" }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-            title="Tìm kiếm"
+            title="Cuộc trò chuyện mới"
           >
-            <Search className="h-4 w-4" />
+            {creatingId ? (
+              <Loader2
+                className="h-4 w-4 animate-spin flex-shrink-0"
+                style={{ color: "var(--nc-msg-text)" }}
+              />
+            ) : (
+              <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
+            )}
+            <span>Cuộc trò chuyện mới</span>
           </button>
-        ) : (
+
           <div className="flex items-center gap-2 rounded-lg h-9 px-2">
             <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
             <input
@@ -318,8 +307,8 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
               style={{ color: "var(--nc-msg-text)" }}
             />
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ── DANH SÁCH CHAT ── */}
       <div className="flex-1 overflow-y-auto px-2 pb-2">
