@@ -14,19 +14,13 @@ import type { MessageAttachment } from "@/db/schema";
 // Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt } from "drizzle-orm";
 
 export const runtime = "nodejs";
 
 export const dynamic = "force-dynamic";
 
 const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
-
-const VALID_ROLES = new Set(["system", "user", "assistant", "tool"]);
-
-function isValidRole(role: string): role is "system" | "user" | "assistant" | "tool" {
-  return VALID_ROLES.has(role);
-}
 
 function getMessageText(message: UIMessage | undefined) {
   return (
@@ -112,7 +106,11 @@ function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
 export async function POST(req: Request) {
   try {
     // Kiểm tra Dữ liệu & Xác thực Người dùng (Auth Check)
-    const { messages, chatId }: { messages?: UIMessage[]; chatId?: string } =
+    const {
+      messages,
+      chatId,
+      truncateAfterMessageId,
+    }: { messages?: UIMessage[]; chatId?: string; truncateAfterMessageId?: string } =
       await req.json();
 
     if (!messages?.length || !chatId) {
@@ -160,6 +158,45 @@ export async function POST(req: Request) {
     if (incomingBytes > MAX_TOTAL_BYTES) {
       return new Response("ATTACHMENTS_TOO_LARGE", { status: 413 });
     }
+
+    // truncateAfterMessageId đến từ client nên không được tin cậy mù quáng: tra
+    // tin nhắn mốc PHẢI giới hạn trong đúng đoạn chat này, nếu không một client có
+    // thể truyền id tin nhắn thuộc cuộc trò chuyện của người khác để xoá nó. Không
+    // tìm thấy trong đoạn chat này thì không xoá gì cả, cứ tiếp tục lượt chat.
+    if (truncateAfterMessageId) {
+      const referenceMessage = await db
+        .select({ createdAt: dbMessages.createdAt })
+        .from(dbMessages)
+        .where(and(eq(dbMessages.id, truncateAfterMessageId), eq(dbMessages.chatId, chatId)))
+        .limit(1);
+
+      if (referenceMessage.length > 0) {
+        await db
+          .delete(dbMessages)
+          .where(and(eq(dbMessages.chatId, chatId), gt(dbMessages.createdAt, referenceMessage[0].createdAt)));
+      }
+    }
+
+    // Ghi tin nhắn của người dùng ngay khi lượt chat đến, thay vì đợi model trả lời
+    // xong rồi ghi đè toàn bộ lịch sử. onConflictDoNothing để một request bị gọi lại
+    // (retry) không tạo ra bản ghi trùng.
+    if (incoming) {
+      const incomingText = getMessageText(incoming);
+      const incomingAttachments = getMessageAttachments(incoming);
+      if (incomingText || incomingAttachments) {
+        await db
+          .insert(dbMessages)
+          .values({
+            id: incoming.id,
+            chatId,
+            role: "user",
+            content: incomingText,
+            attachments: incomingAttachments,
+          })
+          .onConflictDoNothing();
+      }
+    }
+
     const modelMessages = await convertToModelMessages(sanitizedMessages);
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
@@ -177,56 +214,68 @@ export async function POST(req: Request) {
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
 Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị thông tin trực quan.
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.`,
-      onFinish: async ({ text }) => {
-        try {
-          // Chuẩn bị danh sách các bản ghi (records) dữ liệu tin nhắn để chuẩn bị chèn (bulk insert/save) hàng loạt vào Cơ sở dữ liệu (Database).
-          const baseTime = Date.now();
-          const rows = messages
-            .filter((message) => isValidRole(message.role))
-            .map((message, index) => ({
-              chatId,
-              role: message.role,
-              content: getMessageText(message),
-              attachments: getMessageAttachments(message),
-              createdAt: new Date(baseTime + index),
-            }));
-
-          if (text) {
-            rows.push({
-              chatId,
-              role: "assistant" as const,
-              content: text,
-              attachments: null,
-              createdAt: new Date(baseTime + rows.length),
-            });
-          }
-          // Lưu Tin Nhắn Vào Database & Đặt Tiêu Đề
-          await db.transaction(async (tx) => {
-            await tx.delete(dbMessages).where(eq(dbMessages.chatId, chatId));
-            if (rows.length > 0) {
-              await tx.insert(dbMessages).values(rows);
-            }
-          });
-
-          // Đặt tên tiêu đề cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa là chạy
-          // đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi đè tên
-          // người dùng đã tự đổi.
-          const currentChat = chatSession[0];
-          if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
-            const newTitle = await generateChatTitle(lastUserMessageText, text);
-            await db
-              .update(chats)
-              .set({ title: newTitle })
-              .where(eq(chats.id, chatId));
-          }
-        } catch (dbError) {
-          console.error("Error saving chat messages:", dbError);
-        }
-      },
     });
 
+    // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
+    // chừng (đóng tab, mất mạng), để callback onFinish bên dưới vẫn chạy và phần
+    // đã sinh ra kịp được lưu lại. KHÔNG await — chỉ cần khởi động việc tiêu thụ
+    // trước khi trả Response, không chặn việc trả về.
+    //
+    // Lưu ý điều này KHÔNG lưu trọn câu trả lời khi đóng tab: việc lưu gắn vào
+    // toUIMessageStream, mà luồng đó bị huỷ cùng lúc với HTTP response, nên
+    // callback chạy với đúng phần đã kịp đi qua. Muốn đủ chữ thì phải chuyển
+    // việc lưu sang onFinish của streamText — đã cân nhắc và CỐ Ý không làm:
+    // nhìn từ server, đóng tab và bấm nút Dừng là cùng một sự kiện, nên làm vậy
+    // sẽ khiến bấm Dừng cũng lưu trọn câu trả lời, tức nút Dừng như không có tác
+    // dụng. Mất vài chữ cuối khi lỡ đóng tab là cái giá nhẹ hơn.
+    result.consumeStream();
+
     return createUIMessageStreamResponse({
-      stream: result.toUIMessageStream(),
+      stream: result.toUIMessageStream({
+        // originalMessages phải đi kèm generateMessageId: thiếu nó thì tin nhắn
+        // trả lời được cấp id mới ở mỗi lần gọi, khiến client nhân đôi tin nhắn.
+        originalMessages: sanitizedMessages,
+        generateMessageId: () => crypto.randomUUID(),
+        // Đây là "onFinish" của toUIMessageStream (khác với onFinish của streamText
+        // đã xoá ở trên) — chạy cho cả lượt kết thúc bình thường lẫn lượt bị huỷ, và
+        // đưa sẵn responseMessage kèm id để ghi thẳng xuống DB, không cần dựng lại
+        // từ text thô. Không cần nhánh riêng theo isAborted: dưới đây LUÔN ghi lại
+        // những gì đã sinh ra được, kể cả khi bị huỷ giữa chừng — đó chính là mục
+        // đích của thay đổi này. Chỉ bỏ qua khi không có gì để hiển thị: vừa không
+        // có chữ vừa không có tệp đính kèm.
+        onFinish: async ({ responseMessage }) => {
+          try {
+            const responseText = getMessageText(responseMessage);
+            const responseAttachments = getMessageAttachments(responseMessage);
+            if (responseText || responseAttachments) {
+              await db
+                .insert(dbMessages)
+                .values({
+                  id: responseMessage.id,
+                  chatId,
+                  role: "assistant",
+                  content: responseText,
+                  attachments: responseAttachments,
+                })
+                .onConflictDoNothing();
+            }
+
+            // Đặt tên tiêu đề cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa
+            // là chạy đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi
+            // đè tên người dùng đã tự đổi.
+            const currentChat = chatSession[0];
+            if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
+              const newTitle = await generateChatTitle(lastUserMessageText, responseText);
+              await db
+                .update(chats)
+                .set({ title: newTitle })
+                .where(eq(chats.id, chatId));
+            }
+          } catch (dbError) {
+            console.error("Error saving chat messages:", dbError);
+          }
+        },
+      }),
       headers: {
         // SDK đã tự đặt text/event-stream, cache-control, connection,
         // x-accel-buffering; ở đây chỉ bổ sung charset và no-transform.

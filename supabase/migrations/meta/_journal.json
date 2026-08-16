@@ -29,6 +29,13 @@
       "when": 1786330798166,
       "tag": "0003_worthless_warbound",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786877296855,
+      "tag": "0004_modern_captain_stacy",
+      "breakpoints": true
     }
   ]
 }
