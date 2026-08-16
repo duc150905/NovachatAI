@@ -36,6 +36,20 @@
       "when": 1786877296855,
       "tag": "0004_modern_captain_stacy",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786880664320,
+      "tag": "0005_enable_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786880995605,
+      "tag": "0006_rls_policies",
+      "breakpoints": true
     }
   ]
 }
