@@ -29,7 +29,11 @@ export type MessageAttachment = {
 export const messages = pgTable(
   "messages",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
+    // id là text (không phải uuid) vì được sinh ra bởi AI SDK ở phía client và
+    // lưu lại nguyên vẹn — không có default ở đây, để nếu thiếu id thì lỗi sẽ
+    // báo ngay thay vì âm thầm tạo id mới. Nhờ vậy "xóa mọi tin nhắn sau tin X"
+    // trở thành một truy vấn trực tiếp, thay vì phải xóa và ghi lại toàn bộ.
+    id: text("id").primaryKey(),
     chatId: uuid("chat_id")
       .notNull()
       .references(() => chats.id, { onDelete: "cascade" }), // Tự động xóa tin nhắn nếu xóa phiên chat
