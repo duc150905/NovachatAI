@@ -338,9 +338,25 @@ succeeds. Report the exact command used.
 - [ ] **Step 5: Abort keeps the partial answer** — send a message, press stop
   mid-answer, then reload. Expected: the partial reply is still there.
 
-- [ ] **Step 6: Closing the tab keeps the answer** — send a message and close
-  the tab while it is still answering. Reopen the chat. Expected: the full reply
-  was saved server-side, because `consumeStream` let it finish.
+- [ ] **Step 6: Closing the tab keeps what was written** — send a message and
+  close the tab while it is still answering. Reopen the chat. Expected: the
+  part of the reply generated before the tab closed is there. **Not the whole
+  reply** — see the note below.
+
+  > **Corrected after testing.** An earlier draft of this step expected the
+  > *full* answer, on the reasoning that `consumeStream()` lets the generation
+  > finish. It does — but persistence hangs off `toUIMessageStream`, whose
+  > stream is cancelled together with the HTTP response, so its callback fires
+  > with only what had passed through. The full text would require moving
+  > persistence onto `streamText`'s own `onFinish`.
+  >
+  > That was considered and deliberately rejected: from the server's side,
+  > closing a tab and pressing Stop are the same event, so saving the full
+  > answer on disconnect would also save the full answer when the user pressed
+  > Stop — making the button appear not to work. Losing the last few words of
+  > an accidentally-closed tab is the smaller harm. The old behaviour lost the
+  > question *and* the answer entirely, so this is still the improvement the
+  > spec asked for, just a smaller one than first written down.
 
 - [ ] **Step 7: Two tabs no longer overwrite** — open the same conversation in
   two tabs. Send a message in tab B, then send one in tab A without reloading.

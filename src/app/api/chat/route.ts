@@ -216,10 +216,18 @@ Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị 
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.`,
     });
 
-    // Bảo đảm luồng vẫn được tiêu thụ hết ở phía server khi client ngắt kết nối
-    // giữa chừng (đóng tab, mất mạng), để callback onFinish bên dưới vẫn chạy và
-    // phần câu trả lời đã sinh ra kịp được lưu lại. KHÔNG await — chỉ cần khởi
-    // động việc tiêu thụ trước khi trả Response, không chặn việc trả về.
+    // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
+    // chừng (đóng tab, mất mạng), để callback onFinish bên dưới vẫn chạy và phần
+    // đã sinh ra kịp được lưu lại. KHÔNG await — chỉ cần khởi động việc tiêu thụ
+    // trước khi trả Response, không chặn việc trả về.
+    //
+    // Lưu ý điều này KHÔNG lưu trọn câu trả lời khi đóng tab: việc lưu gắn vào
+    // toUIMessageStream, mà luồng đó bị huỷ cùng lúc với HTTP response, nên
+    // callback chạy với đúng phần đã kịp đi qua. Muốn đủ chữ thì phải chuyển
+    // việc lưu sang onFinish của streamText — đã cân nhắc và CỐ Ý không làm:
+    // nhìn từ server, đóng tab và bấm nút Dừng là cùng một sự kiện, nên làm vậy
+    // sẽ khiến bấm Dừng cũng lưu trọn câu trả lời, tức nút Dừng như không có tác
+    // dụng. Mất vài chữ cuối khi lỡ đóng tab là cái giá nhẹ hơn.
     result.consumeStream();
 
     return createUIMessageStreamResponse({
