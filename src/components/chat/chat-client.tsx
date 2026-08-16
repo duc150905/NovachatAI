@@ -29,6 +29,46 @@ function isChatUIMessage(message: DBMessage): message is DBMessage & { role: Cha
   return message.role === "system" || message.role === "user" || message.role === "assistant";
 }
 
+/**
+ * Tính id của tin nhắn CUỐI CÙNG cần giữ lại, để báo cho server biết phải xoá
+ * mọi thứ sau nó trước khi ghi lượt mới — dùng khi sửa tin nhắn hoặc tạo lại
+ * câu trả lời. Suy ra từ chính mảng `messages` (đã được useChat cắt sẵn ở phía
+ * client cho `messageId` đang thao tác), KHÔNG đoán theo vị trí cố định.
+ *
+ * Gửi tường minh thay vì để server tự SUY RA (ví dụ: xoá mọi tin nhắn mà body
+ * lần này không gửi kèm) là chủ đích: nếu server tự suy luận, một tab cũ còn
+ * mở — vốn đang giữ trong bộ nhớ một danh sách tin nhắn ngắn hơn — có thể gửi
+ * lượt chat của riêng nó và vô tình xoá sạch những tin nhắn mà một tab khác
+ * vừa ghi thêm. Đây chính là lỗi mà cả thay đổi lưu trữ tăng dần này được làm
+ * ra để loại bỏ, nên tín hiệu xoá phải do client nói rõ, không được đoán ngầm.
+ */
+function computeTruncateAfterMessageId(
+  trigger: "submit-message" | "regenerate-message",
+  messageId: string | undefined,
+  messages: UIMessage[]
+): string | undefined {
+  if (trigger === "regenerate-message") {
+    // `regenerate()` của AI SDK đã tự cắt `state.messages` tới đúng ngay TRƯỚC
+    // tin nhắn bị tạo lại (kể cả khi gọi không kèm id, tức tạo lại tin cuối)
+    // trước khi gửi request — nên tin cuối cùng còn lại trong mảng ở đây chính
+    // là tin cần giữ lại, không cần tìm theo id.
+    return messages.length > 0 ? messages[messages.length - 1].id : undefined;
+  }
+
+  if (messageId == null) {
+    // Gửi bình thường (submit-message không kèm messageId): không sửa, không
+    // tạo lại — không có gì để xoá, bỏ hẳn trường này.
+    return undefined;
+  }
+
+  // Sửa tin nhắn: `sendMessage({ ..., messageId })` giữ nguyên tin đó ở cuối
+  // mảng (đã thay nội dung mới) thay vì cắt bỏ nó. Tìm đúng vị trí của nó rồi
+  // lấy tin ngay trước đó; nếu nó đang là tin đầu tiên thì không có gì phía
+  // trước để giữ — trả về undefined, khớp với đường "không xoá gì" ở server.
+  const index = messages.findIndex((m) => m.id === messageId);
+  return index > 0 ? messages[index - 1].id : undefined;
+}
+
 export default function ChatClient({ chatId, initialMessages }: ChatClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -72,6 +112,21 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       new DefaultChatTransport({
         api: "/api/chat",
         body: { chatId },
+        // CHÚ Ý: một khi có `prepareSendMessagesRequest`, SDK dùng NGUYÊN body trả
+        // về ở đây thay cho body mặc định — body mặc định vốn tự kèm cả `messages`.
+        // Vì vậy phải tự đưa lại `messages` (và `chatId` qua `body` — options.body
+        // đã gộp sẵn giá trị `{ chatId }` khai báo ở trên) vào, nếu không server sẽ
+        // nhận được body thiếu tin nhắn.
+        prepareSendMessagesRequest: ({ messages, trigger, messageId, body }) => {
+          const truncateAfterMessageId = computeTruncateAfterMessageId(trigger, messageId, messages);
+          return {
+            body: {
+              ...body,
+              messages,
+              ...(truncateAfterMessageId ? { truncateAfterMessageId } : {}),
+            },
+          };
+        },
       }),
     [chatId]
   );
