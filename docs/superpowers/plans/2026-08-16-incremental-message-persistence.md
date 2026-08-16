@@ -41,9 +41,17 @@ Postgres.
 ## Spec corrections (verified, supersede the spec text)
 
 1. Persistence hooks hang off `toUIMessageStream`, not `streamText`. Its
-   `onEnd({ messages, responseMessage, isAborted, isContinuation })` fires for
-   aborts too, so the spec's separate `onAbort` is unnecessary.
-   `onFinish` is a deprecated alias for `onEnd` — use `onEnd`.
+   `onFinish({ messages, responseMessage, isAborted, isContinuation })` fires
+   for aborts too, so the spec's separate `onAbort` is unnecessary.
+
+   > **Correction, found during Task 2.** An earlier draft of this line said to
+   > use `onEnd` and called `onFinish` a deprecated alias. That is true of a
+   > later release, not of the installed `ai@6.0.191`, where `onEnd` does not
+   > exist at all — `grep -c onEnd node_modules/ai/dist/index.d.ts` returns 0.
+   > The claim came from documentation for a newer version rather than from the
+   > installed package, which is exactly what `AGENTS.md` warns against. The
+   > implementer checked `node_modules` and pushed back; `onFinish` is correct
+   > here. Re-verify against the installed package if the SDK is ever upgraded.
 2. `originalMessages` must be passed alongside `generateMessageId`, or the
    response message gets a fresh id and the client duplicates it.
 3. The spec missed `result.consumeStream()` (called without `await`, before
