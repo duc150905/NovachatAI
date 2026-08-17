@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
+import type { MessageFeedback } from "@/db/schema";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 
@@ -13,6 +14,8 @@ interface ChatMessagesProps {
   chatInputComponent: React.ReactNode;
   onRegenerate: (messageId: string) => void;
   onEdit: (messageId: string, text: string) => void;
+  feedback: Record<string, { value: MessageFeedback; reason: string | null }>;
+  onFeedback: (messageId: string, value: MessageFeedback | null, reason?: string) => void;
 }
 
 export default function ChatMessages({
@@ -22,6 +25,8 @@ export default function ChatMessages({
   chatInputComponent,
   onRegenerate,
   onEdit,
+  feedback,
+  onFeedback,
 }: ChatMessagesProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -237,6 +242,8 @@ export default function ChatMessages({
               trailingCount={messages.length - 1 - index}
               onRegenerate={onRegenerate}
               onEdit={onEdit}
+              feedback={msg.id ? feedback[msg.id]?.value ?? null : null}
+              onFeedback={onFeedback}
             />
           );
         })}

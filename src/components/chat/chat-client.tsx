@@ -6,7 +6,9 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
-import type { MessageAttachment } from "@/db/schema";
+import type { MessageAttachment, MessageFeedback } from "@/db/schema";
+import { setMessageFeedback } from "@/app/chat/actions";
+import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 
 interface DBMessage {
@@ -16,6 +18,8 @@ interface DBMessage {
   content: string;
   attachments?: MessageAttachment[] | null;
   createdAt: Date;
+  feedback?: MessageFeedback | null;
+  feedbackReason?: string | null;
 }
 
 interface ChatClientProps {
@@ -152,6 +156,64 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }
     },
   });
+
+  const { showToast } = useToast();
+
+  // Phản hồi đi SONG SONG với messages thay vì nằm trong UIMessage. Kiểu đó của
+  // AI SDK không có chỗ cho nó, và chat-messages.tsx dựng lại mỗi tin nhắn hoàn
+  // toàn từ `parts` nên thứ gì ngoài `parts` đều bị rơi. Nhét vào `metadata` thì
+  // đi được, nhưng metadata theo request lên server ở mọi lượt — tức trả tiền
+  // token để gửi cho model một lượt bấm thích mà nó buộc phải bỏ qua.
+  const [feedback, setFeedback] = useState<
+    Record<string, { value: MessageFeedback; reason: string | null }>
+  >(() =>
+    Object.fromEntries(
+      initialMessages
+        .filter((message) => message.feedback === "up" || message.feedback === "down")
+        .map((message) => [
+          message.id,
+          { value: message.feedback as MessageFeedback, reason: message.feedbackReason ?? null },
+        ])
+    )
+  );
+
+  // Ảnh chiếu của `feedback` để handleFeedback KHÔNG phải khai nó trong danh sách
+  // phụ thuộc. Nếu khai, hàm này đổi identity mỗi lần có ai bấm thích, mà bộ so
+  // sánh memo của ChatMessage so `onFeedback` theo identity — nghĩa là mọi tin
+  // nhắn trong đoạn chat render lại, kể cả toàn bộ markdown, ở mỗi lượt bấm.
+  const feedbackRef = useRef(feedback);
+  useEffect(() => {
+    feedbackRef.current = feedback;
+  }, [feedback]);
+
+  const handleFeedback = useCallback(
+    async (messageId: string, value: MessageFeedback | null, reason?: string) => {
+      const previous = feedbackRef.current[messageId];
+
+      // Đổi màu nút ngay. Đây là thao tác phụ, không đáng để người dùng ngồi chờ
+      // một vòng mạng — và cũng không đáng một spinner.
+      setFeedback((prev) => {
+        const next = { ...prev };
+        if (value === null) delete next[messageId];
+        else next[messageId] = { value, reason: reason ?? null };
+        return next;
+      });
+
+      try {
+        await setMessageFeedback(messageId, value, reason);
+      } catch (error) {
+        console.error("Không lưu được phản hồi:", error);
+        setFeedback((prev) => {
+          const next = { ...prev };
+          if (previous) next[messageId] = previous;
+          else delete next[messageId];
+          return next;
+        });
+        showToast("Không lưu được phản hồi, thử lại sau.");
+      }
+    },
+    [showToast]
+  );
 
   const isLoading = status === "submitted" || status === "streaming";
   //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
@@ -292,6 +354,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         chatInputComponent={renderChatInput}
         onRegenerate={handleRegenerate}
         onEdit={handleEditMessage}
+        feedback={feedback}
+        onFeedback={handleFeedback}
       />
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
