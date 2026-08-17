@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useSearchParam } from "@/hooks/use-search-param";
 import { createChatSession } from "./actions";
 import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
@@ -13,13 +14,22 @@ export default function ChatLandingPage() {
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isPending, startTransition] = useTransition();
-  const [isVerifying, setIsVerifying] = useState(false);
+
+  // Màn hình chờ SUY RA từ URL, không phải một state được set trong effect —
+  // setState đồng bộ trong effect bắt React render lần hai ngay sau lần đầu, nên
+  // màn hình chào nhoáng lên một nhịp trước khi bị thay thế.
+  //
+  // Phải tách thành hai phần chứ không gộp vào `useState(verified === "signup")`:
+  // initializer của useState chỉ chạy đúng một lần, mà `verified` lúc render đầu
+  // (kể cả khi hydrate) vẫn là null — giá trị thật chỉ tới ở lần render sau, nên
+  // gộp lại thì state sẽ mắc ở false mãi. `dismissed` thì là state thật, được đặt
+  // trong callback của setTimeout nên không phạm luật.
+  const verified = useSearchParam("verified");
+  const [dismissed, setDismissed] = useState(false);
+  const isVerifying = verified === "signup" && !dismissed;
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const verified = params.get("verified");
     if (verified === "signup") {
-      setIsVerifying(true);
       const channel = new BroadcastChannel("auth_verification");
 
       // Báo cho tab đăng ký ban đầu biết để nó cũng vào chat.
@@ -32,7 +42,7 @@ export default function ChatLandingPage() {
 
       // Sau 2.5s tắt màn hình chờ để họ tự do tương tác
       const timer = setTimeout(() => {
-        setIsVerifying(false);
+        setDismissed(true);
         channel.close();
         // Xóa query param để khi reload không chạy lại logic này
         const newUrl = window.location.pathname;
@@ -48,7 +58,7 @@ export default function ChatLandingPage() {
       const newUrl = window.location.pathname;
       window.history.replaceState({}, "", newUrl);
     }
-  }, []);
+  }, [verified]);
 
   const handleStartChat = (promptText: string) => {
     // Cho phép gửi khi chỉ có tệp mà không có chữ.
@@ -99,7 +109,7 @@ export default function ChatLandingPage() {
     <ChatWelcome>
       <ChatInput
         input={input}
-        handleInputChange={(e) => setInput(e.target.value)}
+        onInputChange={setInput}
         handleSubmit={(e) => {
           e.preventDefault();
           handleStartChat(input);

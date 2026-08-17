@@ -28,8 +28,10 @@ export async function GET(request: Request) {
                 cookieStore.set(name, value, options);
                 response.cookies.set(name, value, options);
               });
-            } catch (error) {
-              // Ignore cookie setting errors
+            } catch {
+              // Bỏ qua: `cookieStore.set` ném lỗi khi được gọi từ ngữ cảnh chỉ
+              // đọc. Cookie vẫn được gắn vào `response` ở dòng trên, nên phiên
+              // đăng nhập không bị mất.
             }
           },
         },

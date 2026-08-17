@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
+import { useSearchParam } from "@/hooks/use-search-param";
 import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft, MailCheck } from "lucide-react";
@@ -21,16 +22,23 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [isPendingAction, startTransition] = useTransition();
 
-  // States for email-verification flow
-  const [isVerifyingLink, setIsVerifyingLink] = useState(false);
-  const [verifiedType, setVerifiedType] = useState<"login" | "signup" | null>(null);
   // TAB A: show "Đăng ký thành công!" modal after email verified in another tab
   const [showRegisteredModal, setShowRegisteredModal] = useState(false);
 
+  // Trạng thái "đang xác thực link" suy thẳng ra từ query param, KHÔNG phải state:
+  // nó chỉ phụ thuộc vào URL và không bao giờ đổi trong suốt đời component. Trước
+  // đây nó là useState được set trong thân effect, mà setState đồng bộ trong effect
+  // bắt React render lại lần hai ngay sau lần đầu — người dùng thấy form đăng nhập
+  // nhoáng lên trước khi màn hình chờ thay thế.
+  //
+  // `verifiedType` cũ cũng bị bỏ: nó chỉ từng được gán đúng một giá trị "signup",
+  // và chỉ được đọc bên trong nhánh mà điều kiện đó đã đúng — nên nhánh tiêu đề
+  // "Đăng nhập thành công!" không bao giờ chạy tới được.
+  const verified = useSearchParam("verified");
+  const isVerifyingLink = verified === "signup";
+
   // Lắng nghe hoặc phát sự kiện xác thực email từ tab mới qua BroadcastChannel
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const verified = params.get("verified");
     const isVerifiedTab = verified === "signup" || verified === "login" || verified === "true";
     const channel = new BroadcastChannel("auth_verification");
 
@@ -42,8 +50,6 @@ export default function LoginPage() {
       }
 
       // TAB B (Tab mới xác thực): Báo cho TAB A biết rồi tự redirect sang chat
-      setIsVerifyingLink(true);
-      setVerifiedType("signup");
       channel.postMessage({ type: "EMAIL_VERIFIED", verifiedType: "signup" });
 
       const timer = setTimeout(() => {
@@ -80,7 +86,7 @@ export default function LoginPage() {
         channel.close();
       };
     }
-  }, []);
+  }, [verified]);
 
   // Xử lý khi nhấn nút Tiếp tục ở bước nhập Email
   const handleEmailSubmit = (e: React.FormEvent) => {
@@ -119,7 +125,7 @@ export default function LoginPage() {
         }
         formData.append("confirmPassword", confirmPassword);
 
-        const res = await signup(null, formData);
+        const res = await signup(formData);
         if (res?.error) {
           setError(res.error);
           setSuccessMessage(null);
@@ -135,7 +141,7 @@ export default function LoginPage() {
           }
         }
       } else {
-        const res = await login(null, formData);
+        const res = await login(formData);
         if (res?.error) {
           setError(res.error);
         } else if (res?.success) {
@@ -215,7 +221,7 @@ export default function LoginPage() {
         <div className="relative z-10 w-full flex justify-center">
           <AuthStatusCard
             tone="dark"
-            title={verifiedType === "signup" ? "Đăng ký thành công!" : "Đăng nhập thành công!"}
+            title="Đăng ký thành công!"
             description="Đang chuyển hướng bạn đến phòng chat..."
           />
         </div>
@@ -493,3 +499,4 @@ export default function LoginPage() {
     </div>
   );
 }
+

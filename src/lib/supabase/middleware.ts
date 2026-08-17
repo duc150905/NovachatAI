@@ -15,7 +15,11 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value));
+          // Cookie trên `request` cố tình KHÔNG nhận options: đây chỉ là bản ghi
+          // tạm để đoạn code phía dưới trong cùng request đọc lại được giá trị
+          // mới. Options thật (maxAge, path, sameSite...) chỉ có ý nghĩa với thứ
+          // gửi về trình duyệt, tức `supabaseResponse` bên dưới.
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           supabaseResponse = NextResponse.next({
             request,
           });

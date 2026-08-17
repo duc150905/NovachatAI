@@ -246,7 +246,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const renderChatInput = (
     <ChatInput
       input={input}
-      handleInputChange={(e) => setInput(e.target.value)}
+      onInputChange={setInput}
       handleSubmit={(e) => {
         e.preventDefault();
         submitText(input);
