@@ -1,4 +1,5 @@
-import { pgTable, uuid, text, timestamp, boolean, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
 export const chats = pgTable(
@@ -25,8 +26,11 @@ export type MessageAttachment = {
   url: string;
 };
 
-// Một nguồn duy nhất cho hai giá trị hợp lệ: cột trong DB, server action và hai
-// component ở client đều đọc từ đây, để không có chỗ nào tự khai lại rồi lệch.
+// Một nguồn duy nhất cho hai giá trị hợp lệ. Bản thân mảng này chỉ được đọc ở
+// một chỗ — cột `feedback` bên dưới (cho cả kiểu TypeScript lẫn CHECK constraint
+// trong DB) — còn setMessageFeedback và hai component ở client chỉ import kiểu
+// MessageFeedback suy ra từ nó, không đọc mảng. Vẫn để chung một nguồn vì kiểu
+// và constraint phải khớp nhau tuyệt đối, không được tự khai lại rồi lệch.
 export const MESSAGE_FEEDBACK_VALUES = ["up", "down"] as const;
 export type MessageFeedback = (typeof MESSAGE_FEEDBACK_VALUES)[number];
 
@@ -53,5 +57,26 @@ export const messages = pgTable(
   },
   (table) => [
     index("messages_chat_id_created_at_idx").on(table.chatId, table.createdAt),
+    // Cột `feedback` chỉ có kiểu MessageFeedback ở tầng TypeScript — enum của
+    // Drizzle (dòng trên) không sinh ràng buộc gì trong DB, nên một request tự
+    // ghép tay (bỏ qua server action) vẫn ghi được bất kỳ chuỗi nào. Ràng buộc
+    // này chặn ngay ở tầng DB, độc lập với việc setMessageFeedback có kiểm hay
+    // quên kiểm. NULL vẫn được chấp nhận vì `IN` trả NULL (không phải false)
+    // khi vế trái là NULL — khớp với "chưa bấm" của cột này.
+    //
+    // Cố tình không dùng inArray(): nó sinh ra IN ($1, $2) với giá trị truyền
+    // qua tham số ràng buộc — hợp lý cho một câu WHERE chạy ngay, nhưng khi
+    // drizzle-kit generate in ra thành văn bản SQL độc lập cho migration thì
+    // các tham số đó không được thay giá trị, để lại $1, $2 vô nghĩa trong file
+    // .sql. Ghép chuỗi literal bằng sql.raw() ở đây an toàn vì hai giá trị đến
+    // từ MESSAGE_FEEDBACK_VALUES — hằng số khai báo ngay phía trên, không phải
+    // dữ liệu người dùng.
+    check(
+      "messages_feedback_valid",
+      sql`${table.feedback} in (${sql.join(
+        MESSAGE_FEEDBACK_VALUES.map((value) => sql.raw(`'${value}'`)),
+        sql.raw(", ")
+      )})`
+    ),
   ]
 );
