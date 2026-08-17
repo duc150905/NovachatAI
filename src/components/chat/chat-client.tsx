@@ -34,19 +34,6 @@ function isChatUIMessage(message: DBMessage): message is DBMessage & { role: Cha
 }
 
 /**
- * Tính id của tin nhắn CUỐI CÙNG cần giữ lại, để báo cho server biết phải xoá
- * mọi thứ sau nó trước khi ghi lượt mới — dùng khi sửa tin nhắn hoặc tạo lại
- * câu trả lời. Suy ra từ chính mảng `messages` (đã được useChat cắt sẵn ở phía
- * client cho `messageId` đang thao tác), KHÔNG đoán theo vị trí cố định.
- *
- * Gửi tường minh thay vì để server tự SUY RA (ví dụ: xoá mọi tin nhắn mà body
- * lần này không gửi kèm) là chủ đích: nếu server tự suy luận, một tab cũ còn
- * mở — vốn đang giữ trong bộ nhớ một danh sách tin nhắn ngắn hơn — có thể gửi
- * lượt chat của riêng nó và vô tình xoá sạch những tin nhắn mà một tab khác
- * vừa ghi thêm. Đây chính là lỗi mà cả thay đổi lưu trữ tăng dần này được làm
- * ra để loại bỏ, nên tín hiệu xoá phải do client nói rõ, không được đoán ngầm.
- */
-/**
  * Dựng map phản hồi (thích/không thích) từ danh sách tin nhắn của MỘT đoạn
  * chat. Tách thành hàm riêng vì giờ cần dựng lại ở hai chỗ: lúc khởi tạo state
  * và mỗi khi người dùng chuyển sang đoạn chat khác (xem effect theo `chatId`
@@ -65,6 +52,19 @@ function buildFeedbackMap(
   );
 }
 
+/**
+ * Tính id của tin nhắn CUỐI CÙNG cần giữ lại, để báo cho server biết phải xoá
+ * mọi thứ sau nó trước khi ghi lượt mới — dùng khi sửa tin nhắn hoặc tạo lại
+ * câu trả lời. Suy ra từ chính mảng `messages` (đã được useChat cắt sẵn ở phía
+ * client cho `messageId` đang thao tác), KHÔNG đoán theo vị trí cố định.
+ *
+ * Gửi tường minh thay vì để server tự SUY RA (ví dụ: xoá mọi tin nhắn mà body
+ * lần này không gửi kèm) là chủ đích: nếu server tự suy luận, một tab cũ còn
+ * mở — vốn đang giữ trong bộ nhớ một danh sách tin nhắn ngắn hơn — có thể gửi
+ * lượt chat của riêng nó và vô tình xoá sạch những tin nhắn mà một tab khác
+ * vừa ghi thêm. Đây chính là lỗi mà cả thay đổi lưu trữ tăng dần này được làm
+ * ra để loại bỏ, nên tín hiệu xoá phải do client nói rõ, không được đoán ngầm.
+ */
 function computeTruncateAfterMessageId(
   trigger: "submit-message" | "regenerate-message",
   messageId: string | undefined,
