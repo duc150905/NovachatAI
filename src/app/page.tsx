@@ -98,7 +98,16 @@ export default function Home() {
 
       {/* Footer */}
       <footer className="w-full text-center py-8 text-xs text-slate-500 border-t border-white/5 z-10">
-        © 2026 NovaChat AI. Phát triển bởi Google DeepMind Pair Programming.
+        © 2026 NovaChat AI. Phát triển bởi{" "}
+        <a
+          href="https://github.com/duc150905"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-slate-400 underline decoration-white/20 hover:text-white hover:decoration-white/50 transition"
+        >
+          Lê Phỉ Minh Đức
+        </a>
+        .
       </footer>
     </div>
   );
