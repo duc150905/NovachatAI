@@ -44,6 +44,12 @@ yarn-error.log*
 # Bản ghi thật là git history, thư mục này chỉ là giấy nháp.
 /.superpowers/
 
+# Claude Code: những gì thuộc về MÁY của từng người thì không lên repo.
+# `.claude/launch.json` thì có commit — nó nói cách chạy dev server của project
+# này, đúng với mọi người. Còn quyền đã cấp và metadata worktree là của riêng máy.
+/.claude/settings.local.json
+/.claude/worktrees/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
