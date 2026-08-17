@@ -2,6 +2,7 @@ import { getChatSessions } from "./actions";
 import ChatSidebar from "@/components/chat/chat-sidebar";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
+import type { ChatSession } from "@/components/chat/sidebar-chat-item";
 
 export default async function ChatLayout({
   children,
@@ -9,7 +10,7 @@ export default async function ChatLayout({
   children: React.ReactNode;
 }) {
   // Lấy dữ liệu danh sách phiên chat trực tiếp từ Server trước khi render
-  let sessions: any[] = [];
+  let sessions: ChatSession[] = [];
   try {
     sessions = await getChatSessions();
   } catch (error) {

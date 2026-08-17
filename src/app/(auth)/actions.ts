@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 
-// Đăng nhập bằng Email/Password
-export async function login(prevState: any, formData: FormData) {
+// Đăng nhập bằng Email/Password.
+// KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
+// gọi đều truyền `null` cứng và thân hàm chưa bao giờ đọc tới nó.
+export async function login(formData: FormData) {
   const supabase = await createClient();
 
   const email = formData.get("email") as string;
@@ -29,8 +31,8 @@ export async function login(prevState: any, formData: FormData) {
   return { success: true };
 }
 
-// Đăng ký bằng Email/Password
-export async function signup(prevState: any, formData: FormData) {
+// Đăng ký bằng Email/Password. Không nhận `prevState` — xem ghi chú ở `login`.
+export async function signup(formData: FormData) {
   const supabase = await createClient();
 
   const email = formData.get("email") as string;

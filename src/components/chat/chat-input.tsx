@@ -17,9 +17,33 @@ import {
   isAcceptedFileType,
 } from "@/lib/attachments";
 
+/**
+ * Web Speech API chưa có trong lib.dom của TypeScript — chỉ
+ * `SpeechRecognitionResultList` và các kiểu con của nó là có sẵn, còn chính
+ * `SpeechRecognition` thì không. Nên khai báo tối thiểu đúng những gì chỗ này
+ * dùng, và tái dùng phần lib.dom đã có cho `results`.
+ */
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: { results: SpeechRecognitionResultList }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
 interface ChatInputProps {
   input: string;
-  handleInputChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => void;
+  // Nhận thẳng giá trị chữ, KHÔNG nhận ChangeEvent: nhập bằng giọng nói không có
+  // event nào để truyền, và trước đây phải dựng một event giả rồi ép kiểu để lọt
+  // qua. Mọi chỗ gọi vốn chỉ lấy `e.target.value`, nên đổi sang chuỗi không mất
+  // gì mà bỏ được cú ép kiểu đó.
+  onInputChange: (value: string) => void;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   isLoading: boolean;
   stop: () => void;
@@ -33,7 +57,7 @@ interface ChatInputProps {
 
 export default function ChatInput({
   input = "",
-  handleInputChange,
+  onInputChange,
   handleSubmit,
   isLoading,
   stop,
@@ -47,7 +71,7 @@ export default function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
 
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -73,7 +97,11 @@ export default function ChatInput({
   const handleVoiceInput = () => {
     if (isListening) { stopListening(); return; }
     if (typeof window === "undefined") return;
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const speechWindow = window as typeof window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const SR = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
     if (!SR) { alert("Dùng Chrome hoặc Edge để nhập giọng nói."); return; }
     try {
       const rec = new SR();
@@ -81,9 +109,9 @@ export default function ChatInput({
       rec.interimResults = false;
       rec.lang = "vi-VN";
       rec.onstart = () => setIsListening(true);
-      rec.onresult = (event: any) => {
+      rec.onresult = (event) => {
         const t = event.results[0][0].transcript;
-        if (t) handleInputChange({ target: { value: input ? `${input} ${t}` : t } } as any);
+        if (t) onInputChange(input ? `${input} ${t}` : t);
       };
       rec.onerror = () => setIsListening(false);
       rec.onend = () => setIsListening(false);
@@ -257,7 +285,7 @@ export default function ChatInput({
         <textarea
           ref={textareaRef}
           value={input}
-          onChange={handleInputChange}
+          onChange={(e) => onInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder="Hỏi NovaChat..."
