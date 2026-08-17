@@ -25,6 +25,11 @@ export type MessageAttachment = {
   url: string;
 };
 
+// Một nguồn duy nhất cho hai giá trị hợp lệ: cột trong DB, server action và hai
+// component ở client đều đọc từ đây, để không có chỗ nào tự khai lại rồi lệch.
+export const MESSAGE_FEEDBACK_VALUES = ["up", "down"] as const;
+export type MessageFeedback = (typeof MESSAGE_FEEDBACK_VALUES)[number];
+
 // Bảng lưu trữ chi tiết các tin nhắn trong mỗi phiên chat
 export const messages = pgTable(
   "messages",
@@ -40,6 +45,10 @@ export const messages = pgTable(
     role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(), // Vai trò của người gửi
     content: text("content").notNull(), // Nội dung văn bản của tin nhắn
     attachments: jsonb("attachments").$type<MessageAttachment[]>(), // Ảnh đính kèm (nếu có)
+    feedback: text("feedback", { enum: MESSAGE_FEEDBACK_VALUES }), // null = chưa bấm
+    // Chỉ có nghĩa khi feedback = "down". Bỏ dấu hoặc đổi sang "up" thì phải xoá
+    // cột này cùng lúc, xem setMessageFeedback.
+    feedbackReason: text("feedback_reason"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
