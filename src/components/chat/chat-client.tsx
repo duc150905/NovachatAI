@@ -6,7 +6,9 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
-import type { MessageAttachment } from "@/db/schema";
+import type { MessageAttachment, MessageFeedback } from "@/db/schema";
+import { setMessageFeedback } from "@/app/chat/actions";
+import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 
 interface DBMessage {
@@ -16,6 +18,8 @@ interface DBMessage {
   content: string;
   attachments?: MessageAttachment[] | null;
   createdAt: Date;
+  feedback?: MessageFeedback | null;
+  feedbackReason?: string | null;
 }
 
 interface ChatClientProps {
@@ -27,6 +31,25 @@ type ChatUIRole = UIMessage["role"];
 
 function isChatUIMessage(message: DBMessage): message is DBMessage & { role: ChatUIRole } {
   return message.role === "system" || message.role === "user" || message.role === "assistant";
+}
+
+/**
+ * Dựng map phản hồi (thích/không thích) từ danh sách tin nhắn của MỘT đoạn
+ * chat. Tách thành hàm riêng vì giờ cần dựng lại ở hai chỗ: lúc khởi tạo state
+ * và mỗi khi người dùng chuyển sang đoạn chat khác (xem effect theo `chatId`
+ * bên dưới) — gộp lại một chỗ để không lặp cùng một biểu thức Object.fromEntries.
+ */
+function buildFeedbackMap(
+  dbMessages: DBMessage[]
+): Record<string, { value: MessageFeedback; reason: string | null }> {
+  return Object.fromEntries(
+    dbMessages
+      .filter((message) => message.feedback === "up" || message.feedback === "down")
+      .map((message) => [
+        message.id,
+        { value: message.feedback as MessageFeedback, reason: message.feedbackReason ?? null },
+      ])
+  );
 }
 
 /**
@@ -152,6 +175,93 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       }
     },
   });
+
+  const { showToast } = useToast();
+
+  // Phản hồi đi SONG SONG với messages thay vì nằm trong UIMessage. Kiểu đó của
+  // AI SDK không có chỗ cho nó, và chat-messages.tsx dựng lại mỗi tin nhắn hoàn
+  // toàn từ `parts` nên thứ gì ngoài `parts` đều bị rơi. Nhét vào `metadata` thì
+  // đi được, nhưng metadata theo request lên server ở mọi lượt — tức trả tiền
+  // token để gửi cho model một lượt bấm thích mà nó buộc phải bỏ qua.
+  const [feedback, setFeedback] = useState<
+    Record<string, { value: MessageFeedback; reason: string | null }>
+  >(() => buildFeedbackMap(initialMessages));
+
+  // <ChatClient> không được gắn `key` theo chatId ở page.tsx (src/app/chat/[chatId]/page.tsx),
+  // nên React TÁI SỬ DỤNG đúng instance này khi người dùng bấm sang đoạn chat
+  // khác từ sidebar — state `feedback` phía trên vẫn còn nguyên map của đoạn
+  // chat CŨ, nút thích/không thích của đoạn chat mới hiện không màu cho tới khi
+  // tải lại trang. Theo đúng cách sidebar đã xử lý (chat-sidebar.tsx, effect
+  // đồng bộ initialSessions): dựng lại map khi ĐỔI đoạn chat.
+  //
+  // Chỉ theo dõi `chatId`, KHÔNG theo dõi `initialMessages`: renameChatSession,
+  // togglePinChatSession, deleteChatSession đều gọi revalidatePath("/chat"), tạo
+  // ra một mảng `initialMessages` MỚI dù vẫn cùng một đoạn chat. Nếu effect này
+  // chạy theo mảng đó, một bản đọc server cũ hơn lượt bấm vừa rồi sẽ dựng lại map
+  // và xoá mất dấu thích người dùng vừa đặt, trước khi bản ghi mới kịp trả về.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- chỉ dựng lại khi ĐỔI đoạn chat, xem chú thích trên
+    setFeedback(buildFeedbackMap(initialMessages));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- CHỈ phụ thuộc chatId, không phải initialMessages — xem chú thích trên
+  }, [chatId]);
+
+  const handleFeedback = useCallback(
+    async (messageId: string, value: MessageFeedback | null, reason?: string) => {
+      // `previous` và giá trị lạc quan của LƯỢT NÀY đều được đọc/ghi ngay trong
+      // cùng một updater của setFeedback, không phải từ một biến chụp sẵn trước
+      // đó (kể cả một ref mirror như trước) — updater luôn thấy đúng state đang
+      // xếp hàng mới nhất, kể cả khi nhiều lượt bấm xếp chồng trước khi lượt đầu
+      // kịp render.
+      let previous: { value: MessageFeedback; reason: string | null } | undefined;
+      let ownEntry: { value: MessageFeedback; reason: string | null } | undefined;
+
+      // Đổi màu nút ngay. Đây là thao tác phụ, không đáng để người dùng ngồi chờ
+      // một vòng mạng — và cũng không đáng một spinner.
+      setFeedback((prev) => {
+        previous = prev[messageId];
+        const next = { ...prev };
+        if (value === null) {
+          delete next[messageId];
+          ownEntry = undefined;
+        } else {
+          ownEntry = { value, reason: reason ?? null };
+          next[messageId] = ownEntry;
+        }
+        return next;
+      });
+
+      try {
+        await setMessageFeedback(messageId, value, reason);
+      } catch (error) {
+        console.error("Không lưu được phản hồi:", error);
+
+        // CHỈ hoàn tác nếu ô này vẫn còn đúng giá trị lạc quan mà LƯỢT NÀY vừa
+        // đặt. Không có điều kiện này: bấm 👍 rồi bấm 👎 trước khi lượt 👍 kịp
+        // ghi xong — nếu lượt 👍 thất bại, catch của nó sẽ xoá sạch ô dù 👎 đã
+        // ghi thành công ở server, vì catch của lượt cũ chạy sau và đè lên ý
+        // định mới hơn. So khớp bằng giá trị đọc TRỰC TIẾP từ state hiện tại
+        // trong updater, không phải từ biến đã chụp trước — biến chụp trước có
+        // thể đã lệch khỏi lượt bấm mới nhất.
+        setFeedback((prev) => {
+          const current = prev[messageId];
+          const stillOurs =
+            ownEntry === undefined
+              ? current === undefined
+              : current !== undefined &&
+                current.value === ownEntry.value &&
+                current.reason === ownEntry.reason;
+          if (!stillOurs) return prev;
+
+          const next = { ...prev };
+          if (previous) next[messageId] = previous;
+          else delete next[messageId];
+          return next;
+        });
+        showToast("Không lưu được phản hồi, thử lại sau.");
+      }
+    },
+    [showToast]
+  );
 
   const isLoading = status === "submitted" || status === "streaming";
   //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
@@ -292,6 +402,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         chatInputComponent={renderChatInput}
         onRegenerate={handleRegenerate}
         onEdit={handleEditMessage}
+        feedback={feedback}
+        onFeedback={handleFeedback}
       />
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}

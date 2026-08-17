@@ -13,6 +13,7 @@ import {
   FileType,
   ChevronRight,
 } from "lucide-react";
+import type { MessageFeedback } from "@/db/schema";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
 import { useToast } from "@/components/ui/toast";
@@ -39,6 +40,8 @@ interface ChatMessageProps {
   trailingCount?: number;
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, text: string) => void;
+  feedback?: MessageFeedback | null;
+  onFeedback?: (messageId: string, value: MessageFeedback | null, reason?: string) => void;
 }
 
 // Định nghĩa ở phạm vi module, không phải object literal trong JSX: react-markdown
@@ -125,6 +128,8 @@ function ChatMessage({
   trailingCount,
   onRegenerate,
   onEdit,
+  feedback,
+  onFeedback,
 }: ChatMessageProps) {
   const isUser = message.role === "user";
   // Chữ đã về máy rồi, chỉ hiện dần ra cho mượt — không làm chậm câu trả lời.
@@ -146,7 +151,6 @@ function ChatMessage({
     [isAnimating, streamedContent, message.content]
   );
   const [copied, setCopied] = useState(false);
-  const [liked, setLiked] = useState<boolean | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(message.content);
   const { showToast } = useToast();
@@ -440,11 +444,12 @@ function ChatMessage({
             >
               <button
                 onClick={() => {
-                  const next = liked === true ? null : true;
-                  setLiked(next);
-                  if (next === true) showToast(THANKS_MESSAGE);
+                  if (!message.id || !onFeedback) return;
+                  const next = feedback === "up" ? null : "up";
+                  onFeedback(message.id, next);
+                  if (next === "up") showToast(THANKS_MESSAGE);
                 }}
-                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === true ? "text-purple-500" : ""
+                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${feedback === "up" ? "text-purple-500" : ""
                   }`}
                 title="Thích"
               >
@@ -452,11 +457,14 @@ function ChatMessage({
               </button>
               <button
                 onClick={() => {
-                  const next = liked === false ? null : false;
-                  setLiked(next);
-                  if (next === false) setShowFeedbackDialog(true);
+                  if (!message.id || !onFeedback) return;
+                  const next = feedback === "down" ? null : "down";
+                  // Ghi NGAY, không đợi hộp thoại: người dùng đóng nó bằng X hay
+                  // Escape thì nút vẫn phải giữ được dấu đỏ sau khi tải lại trang.
+                  onFeedback(message.id, next);
+                  if (next === "down") setShowFeedbackDialog(true);
                 }}
-                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${liked === false ? "text-red-500" : ""
+                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${feedback === "down" ? "text-red-500" : ""
                   }`}
                 title="Không thích"
               >
@@ -488,8 +496,11 @@ function ChatMessage({
 
           {showFeedbackDialog && (
             <FeedbackDialog
-              onSelect={() => {
+              onSelect={(reason) => {
                 setShowFeedbackDialog(false);
+                // Lượt ghi thứ hai của một lần không thích: cùng giá trị "down"
+                // đã ghi lúc bấm nút, giờ điền thêm lý do vừa chọn.
+                if (message.id) onFeedback?.(message.id, "down", reason);
                 showToast(THANKS_MESSAGE);
               }}
               onClose={() => setShowFeedbackDialog(false)}
@@ -530,6 +541,8 @@ export default memo(ChatMessage, (prev, next) => {
     prev.trailingCount === next.trailingCount &&
     prev.onRegenerate === next.onRegenerate &&
     prev.onEdit === next.onEdit &&
+    prev.feedback === next.feedback &&
+    prev.onFeedback === next.onFeedback &&
     (a.attachments?.length ?? 0) === (b.attachments?.length ?? 0) &&
     (a.attachments ?? []).every((att, i) => att.url === b.attachments?.[i]?.url)
   );

@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD CONSTRAINT "messages_feedback_valid" CHECK ("messages"."feedback" in ('up', 'down'));
