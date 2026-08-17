@@ -496,8 +496,11 @@ function ChatMessage({
 
           {showFeedbackDialog && (
             <FeedbackDialog
-              onSelect={() => {
+              onSelect={(reason) => {
                 setShowFeedbackDialog(false);
+                // Lượt ghi thứ hai của một lần không thích: cùng giá trị "down"
+                // đã ghi lúc bấm nút, giờ điền thêm lý do vừa chọn.
+                if (message.id) onFeedback?.(message.id, "down", reason);
                 showToast(THANKS_MESSAGE);
               }}
               onClose={() => setShowFeedbackDialog(false)}
