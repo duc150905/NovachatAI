@@ -40,6 +40,10 @@ yarn-error.log*
 # git worktrees
 /.worktrees/
 
+# Sổ tiến độ và artifact tạm của quy trình thực thi kế hoạch bằng subagent.
+# Bản ghi thật là git history, thư mục này chỉ là giấy nháp.
+/.superpowers/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
