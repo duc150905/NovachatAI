@@ -1,7 +1,7 @@
 "use server";
 
 import { db } from "@/db";
-import { chats, messages, type MessageAttachment } from "@/db/schema";
+import { chats, messages, type MessageAttachment, type MessageFeedback } from "@/db/schema";
 import { eq, and, desc, asc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
@@ -150,4 +150,46 @@ export async function deleteChatSession(chatId: string) {
 
   revalidatePath("/chat");
   // Không dùng redirect() ở đây — client-side sẽ xử lý điều hướng
+}
+
+/**
+ * Lưu hoặc xoá phản hồi thích / không thích của một câu trả lời.
+ *
+ * `value === null` nghĩa là người dùng bấm lại đúng nút đang sáng để bỏ dấu.
+ *
+ * CỐ TÌNH không gọi revalidatePath: client đã tự cập nhật trạng thái nút ngay khi
+ * bấm, nên làm mới lại server component chỉ tốn một vòng và có nguy cơ dựng lại
+ * cây tin nhắn giữa lúc đang trò chuyện.
+ */
+export async function setMessageFeedback(
+  messageId: string,
+  value: MessageFeedback | null,
+  reason?: string
+) {
+  const user = await getRequiredUser();
+
+  // messageId đến từ client nên không được tin: nếu không kiểm, bất kỳ ai cũng
+  // đặt được phản hồi lên tin nhắn trong đoạn chat của người khác. Bảng messages
+  // không giữ user_id, nên quyền sở hữu phải tra qua chats — cùng cách mà
+  // api/chat/route.ts kiểm truncateAfterMessageId.
+  const owned = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .innerJoin(chats, eq(messages.chatId, chats.id))
+    .where(and(eq(messages.id, messageId), eq(chats.userId, user.id)))
+    .limit(1);
+
+  if (owned.length === 0) {
+    throw new Error("Không tìm thấy tin nhắn hoặc không có quyền truy cập");
+  }
+
+  await db
+    .update(messages)
+    .set({
+      feedback: value,
+      // Lý do chỉ thuộc về "down". Bỏ dấu hay chuyển sang "up" mà giữ lại lý do
+      // cũ sẽ để trong DB một câu giải thích mồ côi, không còn gắn với gì cả.
+      feedbackReason: value === "down" ? reason ?? null : null,
+    })
+    .where(eq(messages.id, messageId));
 }
