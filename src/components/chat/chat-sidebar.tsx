@@ -240,8 +240,17 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
       // `!w-[300px]` phải có dấu `!`: chiều rộng đặt bằng inline style ngay bên
       // dưới, mà inline style thắng mọi class thường — chỉ !important mới ghi
       // đè được.
+      //
+      // `invisible` chứ không phải `hidden` hay thuộc tính `inert`:
+      // visibility:hidden gỡ phần tử khỏi thứ tự tab — một thanh bên nằm ngoài
+      // màn hình mà vẫn nhận focus sẽ cuộn màn hình đi chỗ khác một cách khó
+      // hiểu. `hidden` thì phá luôn hiệu ứng trượt, còn `inert` phải hỏi chiều
+      // rộng màn hình bằng JavaScript. visibility đổi theo bước rời rạc ở CUỐI
+      // transition, nên ngăn kéo vẫn trượt ra hết rồi mới biến mất.
       className={`h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300 max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:!w-[300px] ${
-        isDrawerOpen ? "max-sm:translate-x-0" : "max-sm:-translate-x-full"
+        isDrawerOpen
+          ? "max-sm:translate-x-0 max-sm:visible"
+          : "max-sm:-translate-x-full max-sm:invisible"
       }`}
       style={{
         width: isCompact ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
@@ -284,7 +293,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
           // Không cần kiểm tra chiều rộng màn hình: ngăn kéo chỉ mở được ở tầng
           // ≤639px, nên isDrawerOpen === true đã hàm ý đang ở điện thoại.
           onClick={isDrawerOpen ? onCloseDrawer : toggleCollapse}
-          className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
+          className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0 max-sm:h-11 max-sm:w-11 max-sm:flex max-sm:items-center max-sm:justify-center"
           // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
           // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
           style={{ color: "var(--nc-msg-text)" }}
@@ -308,7 +317,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
           <button
             onClick={handleNewChat}
             disabled={creatingId || isPending}
-            className="w-full flex items-center gap-2 rounded-lg h-9 px-2 text-[14px] transition-colors cursor-pointer disabled:opacity-50"
+            className="w-full flex items-center gap-2 rounded-lg h-9 max-sm:h-11 px-2 text-[14px] transition-colors cursor-pointer disabled:opacity-50"
             style={{ color: "var(--nc-msg-text)" }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
@@ -325,7 +334,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
             <span>Cuộc trò chuyện mới</span>
           </button>
 
-          <div className="flex items-center gap-2 rounded-lg h-9 px-2">
+          <div className="flex items-center gap-2 rounded-lg h-9 max-sm:h-11 px-2">
             <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
             <input
               id="sidebar-search"

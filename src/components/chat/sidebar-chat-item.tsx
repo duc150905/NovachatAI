@@ -122,7 +122,7 @@ export default function SidebarChatItem({
         // Bắt ở đây chứ không ở pathname trong ChatShell: bấm lại đúng đoạn chat
         // đang mở thì pathname không đổi, nên ngăn kéo sẽ nằm ì đó che màn hình.
         onClick={onNavigate}
-        className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-9 text-[14px] transition-colors ${
+        className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-9 max-sm:h-11 text-[14px] transition-colors ${
           isDeleting ? "opacity-50 pointer-events-none" : ""
         }`}
         style={{
@@ -170,7 +170,11 @@ export default function SidebarChatItem({
           }}
           // Giữ nút hiện khi menu đang mở, nếu không nó biến mất ngay lúc chuột
           // rời hàng để đi xuống menu.
-          className={`flex-shrink-0 p-1 rounded transition-opacity cursor-pointer ${
+          // Trên màn hình cảm ứng KHÔNG có hover, nên `opacity-0
+          // group-hover:opacity-100` làm nút này không bao giờ hiện ra — tức là
+          // đổi tên, ghim và xoá đoạn chat đều không chạm tới được. Ở tầng
+          // ≤639px nó phải hiện sẵn; trên máy tính giữ nguyên nếp ẩn theo hover.
+          className={`flex-shrink-0 p-1 rounded transition-opacity cursor-pointer max-sm:h-11 max-sm:w-11 max-sm:flex max-sm:items-center max-sm:justify-center max-sm:opacity-100 ${
             isMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
           }`}
           style={{ color: "var(--nc-sb-muted)" }}
