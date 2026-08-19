@@ -16,7 +16,10 @@ export const pdfStyles = StyleSheet.create({
     paddingHorizontal: 48,
     color: "#1f1f1f",
   },
-  docTitle: { fontSize: 22, fontWeight: "bold", marginBottom: 4 },
+  // marginBottom được đo thực nghiệm: bản cũ (4) khiến ngày bắt đầu TRƯỚC khi
+  // tiêu đề kết thúc — chồng lên 9.5pt (đo bằng bbox thật trong PDF xuất ra,
+  // không đoán). 22 cho khoảng hở ~8.5pt giữa đáy tiêu đề và đỉnh dòng ngày.
+  docTitle: { fontSize: 22, fontWeight: "bold", marginBottom: 22 },
   docDate: { fontSize: 10, color: "#666666", marginBottom: 20 },
   turn: { marginBottom: 14 },
   roleLabel: { fontSize: 10, fontWeight: "bold", color: "#555555", marginBottom: 4 },
