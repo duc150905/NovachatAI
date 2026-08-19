@@ -65,13 +65,4 @@ export const pdfStyles = StyleSheet.create({
   },
   image: { marginBottom: 8, maxWidth: 420 },
   placeholder: { fontSize: 9.5, fontStyle: "italic", color: "#777777", marginBottom: 8 },
-  pageNumber: {
-    position: "absolute",
-    bottom: 28,
-    left: 48,
-    right: 48,
-    textAlign: "center",
-    fontSize: 9,
-    color: "#999999",
-  },
 });

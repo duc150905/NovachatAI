@@ -156,11 +156,24 @@ export function ChatDocument({
           );
         })}
 
-        <Text
-          style={pdfStyles.pageNumber}
-          render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`}
-          fixed
-        />
+        {/*
+          KHÔNG có số trang ở chân trang, và đây là chủ ý sau khi đo, không phải
+          bỏ sót. Muốn đánh số trang thì phải dùng ĐỒNG THỜI `fixed` (để lặp lại
+          trên mọi trang) và `render` (để biết số trang hiện tại) trên cùng một
+          <Text> — mà đúng cặp đó làm bộ dàn trang của react-pdf 4.6.1 tính ra
+          toạ độ vô nghĩa rồi pdfkit ném "unsupported number: -1.8e+21", làm
+          HỎNG CẢ FILE PDF chứ không riêng chân trang.
+
+          Đã đo trên 4 đoạn chat thật: `fixed` + `render` hỏng 3/4; `fixed` với
+          chữ tĩnh, `render` không `fixed`, và không footer đều 4/4 chạy được.
+          Lỗi chỉ hiện khi tài liệu đủ dài để tràn trang, nên đoạn chat ngắn tải
+          bình thường còn đoạn dài thì hỏng — người dùng báo đúng hiện tượng đó:
+          chat vài lượt tải được, chat thêm thì lỗi.
+
+          Nếu sau này muốn thêm lại: PHẢI thử trên một đoạn chat dài có khối code
+          trước khi tin là được, và nhớ rằng chân trang tĩnh (không `render`) thì
+          an toàn.
+        */}
       </Page>
     </Document>
   );
