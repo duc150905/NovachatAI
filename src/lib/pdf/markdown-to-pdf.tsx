@@ -5,6 +5,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import type { Definition, Root, RootContent, PhrasingContent } from "mdast";
 import { pdfStyles } from "./styles";
+import { PDF_MONO_FONT_FAMILY } from "./fonts";
 import { stripEmoji } from "./strip-emoji";
 
 /**
@@ -14,6 +15,82 @@ import { stripEmoji } from "./strip-emoji";
  */
 function parse(markdown: string): Root {
   return unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root;
+}
+
+/**
+ * Ngân sách ký tự/dòng cho khối code — tự bẻ dòng THEO TRỤC NGANG trước khi
+ * đưa chữ cho <Text>, thay vì để react-pdf tự lo (xem wrapCodeText bên dưới
+ * để biết lý do không dựa được vào bộ dàn trang mặc định). Tính từ hình học
+ * thật, không phải đoán:
+ *
+ *   - A4 rộng 595.28pt (PAGE_SIZES.A4 trong @react-pdf/pdfkit).
+ *   - pdfStyles.page.paddingHorizontal = 48 (styles.ts), hai bên → còn
+ *     595.28 - 48*2 = 499.28pt bề ngang cho nội dung trang.
+ *   - pdfStyles.codeBlock.padding = 8 (styles.ts), bốn phía → còn
+ *     499.28 - 8*2 = 483.28pt bề ngang thật cho chữ trong khối code.
+ *   - Noto Sans Mono là font đơn cách: đo bằng fontTools trên chính file
+ *     public/fonts/NotoSansMono-Regular.ttf cho thấy MỌI glyph thử (chữ, số,
+ *     dấu ngoặc, ký tự tiếng Việt có dấu) đều rộng đúng 600/1000 em. Vì đơn
+ *     cách, con số 0.6 ĐÚNG cho mọi ký tự, không phải trung bình ước lượng như
+ *     sẽ phải làm với một font tỷ lệ. (Courier cũng là 0.6 nên khi đổi từ
+ *     Courier sang font này, ngân sách ký tự không đổi — nhưng Courier đã bị
+ *     loại vì không có ký tự tiếng Việt, xem fonts.ts.)
+ *   - pdfStyles.codeBlock.fontSize = 9.5 (styles.ts) → mỗi ký tự rộng
+ *     9.5 * 0.6 = 5.7pt.
+ *   - Ngân sách = floor(483.28 / 5.7) = 84 ký tự/dòng.
+ *
+ * Ba con số 48 / 8 / 9.5 được chép lại từ styles.ts thay vì đọc trực tiếp
+ * `pdfStyles.page.paddingHorizontal` v.v. vì kiểu của chúng trong react-pdf
+ * là `number | string | undefined` (giá trị CSS-like) — ép kiểu về number ở
+ * đây chỉ để nhân chia sẽ cần bỏ qua an toàn kiểu, rối hơn là lợi. Đổi giá
+ * trị nào trong ba style đó ở styles.ts thì phải sửa lại các hằng số dưới
+ * đây theo, không có kiểm tra tự động nào bắt lỗi lệch pha này.
+ *
+ * CHỈ đúng cho khối code Ở CẤP NGOÀI CÙNG. Lồng trong blockquote (thêm
+ * paddingLeft 10 + borderLeftWidth 3) hay list (cột listBullet rộng 16) thì
+ * bề ngang thật còn hẹp hơn ngân sách này giả định — code lồng trong hai chỗ
+ * đó hiếm gặp và không phải trường hợp finding này yêu cầu xử lý, nhưng nó là
+ * một giới hạn còn sót lại, không phải đã được chứng minh an toàn.
+ */
+const A4_WIDTH_PT = 595.28;
+const PAGE_HORIZONTAL_PADDING_PT = 48; // pdfStyles.page.paddingHorizontal
+const CODE_BLOCK_PADDING_PT = 8; // pdfStyles.codeBlock.padding
+const CODE_FONT_SIZE_PT = 9.5; // pdfStyles.codeBlock.fontSize
+const MONO_ADVANCE_PER_EM = 0.6; // đo từ NotoSansMono-Regular.ttf, xem comment trên
+const CODE_CONTENT_WIDTH_PT =
+  A4_WIDTH_PT - PAGE_HORIZONTAL_PADDING_PT * 2 - CODE_BLOCK_PADDING_PT * 2;
+const CODE_CHAR_WIDTH_PT = CODE_FONT_SIZE_PT * MONO_ADVANCE_PER_EM;
+const CODE_LINE_CHAR_BUDGET = Math.floor(CODE_CONTENT_WIDTH_PT / CODE_CHAR_WIDTH_PT);
+
+/**
+ * Bẻ dòng THẬT (chèn "\n") cho text của khối code trước khi đưa cho <Text>.
+ *
+ * Vòng sửa trước đã chặn việc mất nội dung THEO CHIỀU DỌC (`wrap` cho phép
+ * View ngắt sang trang mới). Nhưng bộ dàn trang mặc định của react-pdf chỉ
+ * bẻ dòng ở khoảng trắng hoặc điểm hyphenation trong TỪNG "từ" nó tự nhận
+ * diện — một dòng nguồn dài không hề có khoảng trắng (JSON minify, base64,
+ * URL dài) là MỘT "từ" duy nhất theo mắt nó, nên không có chỗ nào để tự bẻ
+ * và toàn bộ dòng đó tràn thẳng ra ngoài mép phải trang, bị cắt — mất nội
+ * dung THEO CHIỀU NGANG, một trục khác nhưng cùng bản chất với lỗi trước.
+ *
+ * Tự bẻ trước, đơn giản là chia đều theo CODE_LINE_CHAR_BUDGET ký tự — kể cả
+ * giữa một token không có khoảng trắng, đúng kiểu một terminal làm khi dòng
+ * dài hơn bề rộng cửa sổ. Không chèn ký tự nào (không hyphen, không dấu nối)
+ * — chỉ chèn "\n" thật, nên ghép các dòng lại (`split("\n").join("")`) luôn
+ * cho ra đúng nguyên văn gốc.
+ */
+function wrapCodeText(value: string): string {
+  return value
+    .split("\n")
+    .map((line) => {
+      if (line.length <= CODE_LINE_CHAR_BUDGET) return line;
+      const chunks: string[] = [];
+      for (let i = 0; i < line.length; i += CODE_LINE_CHAR_BUDGET) {
+        chunks.push(line.slice(i, i + CODE_LINE_CHAR_BUDGET));
+      }
+      return chunks.join("\n");
+    })
+    .join("\n");
 }
 
 /**
@@ -83,11 +160,11 @@ function inline(nodes: PhrasingContent[], key: string, defs: Definitions): React
           </Text>
         );
       case "inlineCode":
-        // fontFamily: "Courier" cùng lý do với pdfStyles.codeBlock (styles.ts)
-        // — không có nó thì code nội dòng ra chữ thường NotoSans thay vì đơn
-        // cách, khác hẳn font-mono trên màn hình.
+        // Dùng font đơn cách cùng lý do với pdfStyles.codeBlock (styles.ts):
+        // không đặt thì code nội dòng kế thừa font chữ thường, khác hẳn
+        // font-mono trên màn hình.
         return (
-          <Text key={k} style={{ backgroundColor: "#f4f4f5", fontSize: 9.5, fontFamily: "Courier" }}>
+          <Text key={k} style={{ backgroundColor: "#f4f4f5", fontSize: 9.5, fontFamily: PDF_MONO_FONT_FAMILY }}>
             {node.value}
           </Text>
         );
@@ -194,7 +271,7 @@ function blocks(nodes: RootContent[], key: string, defs: Definitions): ReactElem
         // không xé đôi một khối ngắn — nên luôn cho phép ngắt trang.
         out.push(
           <View key={k} style={pdfStyles.codeBlock} wrap>
-            <Text>{node.value}</Text>
+            <Text>{wrapCodeText(node.value)}</Text>
           </View>
         );
         break;

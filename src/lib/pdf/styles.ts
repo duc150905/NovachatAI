@@ -1,5 +1,5 @@
 import { StyleSheet } from "@react-pdf/renderer";
-import { PDF_FONT_FAMILY } from "./fonts";
+import { PDF_FONT_FAMILY, PDF_MONO_FONT_FAMILY } from "./fonts";
 
 /**
  * Một bảng style duy nhất cho cả khung tài liệu lẫn phần dựng markdown. Để hai
@@ -37,11 +37,12 @@ export const pdfStyles = StyleSheet.create({
     marginBottom: 8,
     fontSize: 9.5,
     lineHeight: 1.4,
-    // Màn hình dùng font-mono cho code (chat-message.tsx); ở đây không có
-    // style nào ghi đè PDF_FONT_FAMILY (NotoSans, một font chữ thường), nên
-    // code trong PDF trước giờ vẫn ra chữ thường thay vì đơn cách. Courier là
-    // font PostScript chuẩn react-pdf hỗ trợ sẵn — không cần nhúng thêm file.
-    fontFamily: "Courier",
+    // Màn hình dùng font-mono cho code (chat-message.tsx); không đặt gì ở đây
+    // thì code kế thừa PDF_FONT_FAMILY vốn là font chữ thường.
+    // KHÔNG dùng "Courier" dù nó dựng sẵn trong PDF và khỏi kèm file: Courier
+    // không có ký tự tiếng Việt, mà comment trong code hầu hết là tiếng Việt —
+    // đã thử và ra rác thấy rõ bằng mắt. Xem fonts.ts.
+    fontFamily: PDF_MONO_FONT_FAMILY,
   },
   blockquote: {
     borderLeftWidth: 3,
