@@ -127,7 +127,25 @@ hiện đặt bằng `style={{ width }}` nội tuyến, mà inline style thắng
 thường. Class ghi đè nó phải có `!` (dạng `max-sm:!w-[300px]`) — `!important`
 trong stylesheet thắng inline style không `!important`.
 
-### 6. Chạm và bàn phím
+### 6. Hai thứ đổi CSS không giải quyết được
+
+Tìm ra lúc lập kế hoạch triển khai, cả hai đều phải xử lý cùng đợt — thiếu một
+trong hai thì ngăn kéo mở ra cũng vô dụng.
+
+**Ngăn kéo sẽ rỗng.** Nút "Cuộc trò chuyện mới", ô tìm kiếm và danh sách đoạn
+chat đều bị chặn bởi `isCollapsed` ngay trong JSX, mà ở 375px thì `isCollapsed`
+luôn `true` (375 < 1024). Chiều rộng ép bằng CSS không mở khoá được nội dung.
+
+Cách xử lý: dẫn xuất `isCompact = isCollapsed && !isDrawerOpen` và render theo
+nó. Không cần media query thứ hai trong JavaScript, vì **ngăn kéo chỉ mở được ở
+tầng ≤639px** — nên "đang mở" tự nó đã là tín hiệu "đang ở điện thoại".
+
+**Nút "..." của mỗi đoạn chat không chạm tới được.** Nó là
+`opacity-0 group-hover:opacity-100`. Màn hình cảm ứng không có hover, nên đổi
+tên, ghim và xoá đoạn chat đều không bấm được — ngăn kéo mở ra một danh sách chỉ
+đọc được chứ không làm gì được. Ở tầng này nút phải hiện sẵn.
+
+### 7. Chạm và bàn phím
 
 Mọi nút bấm ở tầng này tối thiểu **44px** mỗi chiều. Dưới mức đó thì bấm trượt
 trên màn hình cảm ứng — và các nút icon hiện tại (`p-1.5` quanh icon 18px, tức
@@ -137,7 +155,7 @@ Khi ngăn kéo đóng, nội dung bên trong nó **không được chạm tới 
 Một thanh bên nằm ngoài màn hình mà vẫn nhận focus sẽ cuộn màn hình đi chỗ khác
 một cách khó hiểu. Ở tầng máy tính, thanh bên vẫn phải tab được như bình thường.
 
-### 7. Thứ tự chồng lớp
+### 8. Thứ tự chồng lớp
 
 Bảng z-index hiện có: tin nhắn (mặc định) < thanh bên `z-20` < `ChatMenu` `z-30`
 < lightbox `z-[100]` < hộp thoại `z-[150]` < toast `z-[200]`.
