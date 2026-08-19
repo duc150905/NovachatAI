@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { chats, messages as dbMessages } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { registerPdfFonts } from "@/lib/pdf/fonts";
-import { ChatDocument } from "@/lib/pdf/chat-document";
+import { ChatDocument, PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +44,11 @@ const MAX_EXPORTED_MESSAGES = 500;
  * trình duyệt hiện đại. Chỉ đưa dạng có dấu thì một số trình duyệt lưu ra tên rác.
  */
 function contentDisposition(title: string, date: Date) {
-  const day = date.toISOString().slice(0, 10);
+  // Cùng timezone (PDF_TIMEZONE, chat-document.tsx) với ngày in trong thân
+  // tài liệu. Trước đây chỗ này dùng toISOString() (UTC) còn thân tài liệu
+  // dùng giờ local của SERVER — hai bên có thể ra khác ngày nhau ngay trong
+  // cùng một file. en-CA cho thẳng định dạng YYYY-MM-DD, không cần cắt chuỗi.
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: PDF_TIMEZONE }).format(date);
   const pretty = `${title} - ${day}.pdf`;
   const ascii = pretty
     .normalize("NFD")
@@ -62,9 +66,8 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
-  const { chatId } = await params;
-
   try {
+    const { chatId } = await params;
     const supabase = await createClient();
     const {
       data: { user },

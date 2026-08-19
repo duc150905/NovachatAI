@@ -37,6 +37,11 @@ export const pdfStyles = StyleSheet.create({
     marginBottom: 8,
     fontSize: 9.5,
     lineHeight: 1.4,
+    // Màn hình dùng font-mono cho code (chat-message.tsx); ở đây không có
+    // style nào ghi đè PDF_FONT_FAMILY (NotoSans, một font chữ thường), nên
+    // code trong PDF trước giờ vẫn ra chữ thường thay vì đơn cách. Courier là
+    // font PostScript chuẩn react-pdf hỗ trợ sẵn — không cần nhúng thêm file.
+    fontFamily: "Courier",
   },
   blockquote: {
     borderLeftWidth: 3,

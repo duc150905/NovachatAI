@@ -1,5 +1,6 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
+import { attachmentUrlBytes } from "@/lib/attachments";
 import { pdfStyles } from "./styles";
 import { renderMarkdown } from "./markdown-to-pdf";
 import { stripEmoji } from "./strip-emoji";
@@ -11,8 +12,18 @@ export type PdfMessage = {
   attachments?: MessageAttachment[] | null;
 };
 
+/**
+ * Dùng CHUNG một timezone cho ngày trong thân tài liệu (formatDate bên dưới)
+ * và ngày trong tên tệp (route.tsx contentDisposition). Trước đây thân dùng
+ * giờ địa phương của SERVER (Intl không truyền timeZone) còn tên tệp dùng UTC
+ * (toISOString) — hai bên có thể lệch nhau một ngày quanh nửa đêm UTC (ví dụ
+ * 23:30 UTC 19/08 đã là 20/08 giờ Việt Nam). Chốt cứng giờ Việt Nam cho cả
+ * hai vì đây là ứng dụng tiếng Việt.
+ */
+export const PDF_TIMEZONE = "Asia/Ho_Chi_Minh";
+
 function formatDate(date: Date) {
-  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "long" }).format(date);
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "long", timeZone: PDF_TIMEZONE }).format(date);
 }
 
 /**
@@ -31,11 +42,6 @@ const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
 // loại, nên năm loại còn lại (webp, pdf, txt, markdown, csv) phải có chỗ đứng
 // bằng chữ — không được để một tệp lạ làm hỏng cả file PDF.
 const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png"];
-
-function dataUrlBytes(url: string) {
-  const base64 = url.slice(url.indexOf(",") + 1);
-  return Math.floor((base64.length * 3) / 4);
-}
 
 type AttachmentDecision =
   | { kind: "unsupported"; name: string }
@@ -59,7 +65,7 @@ function decideAttachments(messages: PdfMessage[]): AttachmentDecision[][] {
         return { kind: "unsupported", name };
       }
 
-      const bytes = dataUrlBytes(attachment.url);
+      const bytes = attachmentUrlBytes(attachment.url);
       if (embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
         return { kind: "over-cap", name };
       }

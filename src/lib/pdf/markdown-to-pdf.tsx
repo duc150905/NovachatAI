@@ -83,8 +83,11 @@ function inline(nodes: PhrasingContent[], key: string, defs: Definitions): React
           </Text>
         );
       case "inlineCode":
+        // fontFamily: "Courier" cùng lý do với pdfStyles.codeBlock (styles.ts)
+        // — không có nó thì code nội dòng ra chữ thường NotoSans thay vì đơn
+        // cách, khác hẳn font-mono trên màn hình.
         return (
-          <Text key={k} style={{ backgroundColor: "#f4f4f5", fontSize: 9.5 }}>
+          <Text key={k} style={{ backgroundColor: "#f4f4f5", fontSize: 9.5, fontFamily: "Courier" }}>
             {node.value}
           </Text>
         );
