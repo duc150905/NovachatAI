@@ -18,6 +18,26 @@ let registered = false;
  * và KHÔNG dùng được: react-pdf vẽ ra instance mặc định thay vì đọc trục weight,
  * nên chữ đậm ra y hệt chữ thường. Đừng gộp lại thành hai file để tiết kiệm.
  */
+/**
+ * LỖI ĐÃ BIẾT, KHÔNG SỬA: bảng ToUnicode của PDF xuất ra làm sai một số ký tự
+ * tiếng Việt khi COPY chữ ra ngoài — ví dụ "Phú Thọ" copy ra "Phú Tho" (mất
+ * dấu hỏi ở "Thọ"), và trong một file thật "NovaChat" copy ra "NọvaChat".
+ * HIỂN THỊ VẪN ĐÚNG — glyph vẽ ra đúng 100%, chỉ bảng ánh xạ glyph-ID → Unicode
+ * dùng khi copy bị lỗi với một số glyph ghép (composite).
+ *
+ * Đã điều tra và loại trừ trước khi dừng lại:
+ *   - Đổi sang bản font KHÔNG hint (unhinted) → lỗi y hệt, không phải do hint.
+ *   - Chuẩn hoá chuỗi về NFD trước khi render → lỗi NẶNG HƠN, không phải hướng đúng.
+ *   - Mọi glyph tiếng Việt đều là composite, kể cả những glyph không hề bị
+ *     lỗi — nên không có quy luật "composite thì lỗi" để mà tránh.
+ *   - `@react-pdf/renderer@4.6.1` là bản mới nhất tại thời điểm điều tra.
+ * Kết luận: đây là lỗi ở bước subset hoá font của bản thân thư viện, phụ
+ * thuộc vào ĐÚNG những glyph nào một tài liệu cụ thể dùng tới — nên không
+ * đoán trước được văn bản nào sẽ dính. ĐỪNG đổi font, đừng điều tra lại theo
+ * các hướng đã loại trừ ở trên. Nếu sau này có thời gian, hướng chưa thử là tự
+ * subset hoá font thủ công (bỏ qua bước subset của react-pdf), nhưng đó là
+ * việc lớn, ngoài phạm vi một lần sửa lỗi.
+ */
 export function registerPdfFonts() {
   if (registered) return;
 
