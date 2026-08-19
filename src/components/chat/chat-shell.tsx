@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PanelLeft } from "lucide-react";
 import ChatSidebar from "./chat-sidebar";
 import type { ChatSession } from "./sidebar-chat-item";
@@ -20,6 +20,15 @@ interface ChatShellProps {
 export default function ChatShell({ initialSessions }: ChatShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
+  // Escape đóng ngăn kéo, giống ChatMenu và các hộp thoại khác trong dự án.
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDrawerOpen]);
 
   return (
     <>

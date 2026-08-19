@@ -122,8 +122,13 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
     });
   }, [isNarrow]);
 
+  // Mọi lối điều hướng ra khỏi thanh bên đều phải đóng ngăn kéo: chọn xong mà
+  // ngăn kéo vẫn che màn hình thì người dùng phải bấm thêm một lần nữa mới thấy
+  // thứ mình vừa chọn. Ở tầng máy tính onCloseDrawer là no-op vì ngăn kéo vốn
+  // đã đóng, nên không cần rẽ nhánh theo chiều rộng màn hình.
   const handleNewChat = useCallback(() => {
     if (creatingId || isPending) return;
+    onCloseDrawer();
     setCreatingId(true);
     startTransition(async () => {
       try {
@@ -140,7 +145,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
         setCreatingId(false);
       }
     });
-  }, [creatingId, isPending, router]);
+  }, [creatingId, isPending, router, onCloseDrawer]);
 
   const handleDeleteChat = useCallback(
     (chatId: string) => {
@@ -252,7 +257,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
         }`}
       >
         {!isCompact && (
-          <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
+          <Link href="/chat" onClick={onCloseDrawer} className="flex items-center gap-2 flex-1 min-w-0 pl-1">
             <div
               className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
               style={{
@@ -370,6 +375,7 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
                 onStartRename={handleStartRename}
                 onTogglePin={handleTogglePin}
                 onDelete={handleDeleteChat}
+                onNavigate={onCloseDrawer}
               />
             ))}
           </div>
