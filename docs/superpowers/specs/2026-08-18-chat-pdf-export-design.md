@@ -85,8 +85,13 @@ font phủ tiếng Việt thì `ệ`, `ỉ`, `Đ` ra ô vuông — đúng lỗi 
 Open Graph.
 
 Màn hình dùng Geist qua `next/font/google`, tải lúc build nên không có file `.ttf`
-để lấy. Bản PDF vì vậy kèm theo repo font **Noto Sans** (khoảng 300–500KB), chọn
-vì nó phủ đầy đủ dấu tiếng Việt và có giấy phép cho phép đóng gói lại. **Chữ trong PDF sẽ không giống hệt trên màn hình.** Với một tài
+để lấy. Bản PDF vì vậy kèm theo repo font **Noto Sans**, chọn vì nó phủ đầy đủ
+dấu tiếng Việt và có giấy phép cho phép đóng gói lại.
+
+Bốn file static (thường, đậm, nghiêng, đậm nghiêng), tổng khoảng 2.5MB. Phải là
+bản static chứ không phải variable: bản variable đã được thử và react-pdf vẽ ra
+instance mặc định thay vì đọc trục weight, nên chữ đậm ra y hệt chữ thường. Lấy
+từ repo của chính dự án Noto, vì `google/fonts` chỉ còn phát hành bản variable. **Chữ trong PDF sẽ không giống hệt trên màn hình.** Với một tài
 liệu thì chấp nhận được, và đã được nêu rõ với chủ dự án trước khi chốt.
 
 ## Bốn chỗ xuống cấp, đã biết và chấp nhận
