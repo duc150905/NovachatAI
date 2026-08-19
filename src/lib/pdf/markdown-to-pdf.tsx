@@ -5,6 +5,7 @@ import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import type { Root, RootContent, PhrasingContent } from "mdast";
 import { pdfStyles } from "./styles";
+import { stripEmoji } from "./strip-emoji";
 
 /**
  * Dùng ĐÚNG bộ parser mà react-markdown dùng trên màn hình (unified +
@@ -25,7 +26,10 @@ function inline(nodes: PhrasingContent[], key: string): ReactNode[] {
     const k = `${key}-${index}`;
     switch (node.type) {
       case "text":
-        return node.value;
+        // Bỏ emoji ở ĐÚNG node "text" — không đụng vào node "code" (khối code
+        // giữ nguyên để không phá thụt lề) và không đụng cấu trúc markdown
+        // (link, danh sách...), chỉ chữ hiển thị mới bị lọc.
+        return stripEmoji(node.value);
       case "strong":
         return (
           <Text key={k} style={{ fontWeight: "bold" }}>
