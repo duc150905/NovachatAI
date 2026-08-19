@@ -36,7 +36,7 @@ Checked against the repo before writing this plan — do not re-derive:
 
 | File | Responsibility |
 | --- | --- |
-| `public/fonts/NotoSans-*.ttf` | Four font files, committed. In `public/` because it is always deployed — files read with `fs` from elsewhere depend on Next's file tracing, which is a known way to work locally and 404 on Vercel. |
+| `public/fonts/NotoSans-*.ttf` | Two variable font files plus their licence, committed. In `public/` because it is always deployed — files read with `fs` from elsewhere depend on Next's file tracing, which is a known way to work locally and 404 on Vercel. |
 | `src/lib/pdf/fonts.ts` | Register the family exactly once. Nothing else. |
 | `src/lib/pdf/styles.ts` | The single `StyleSheet` both the document shell and the markdown mapper read, so they cannot drift. |
 | `src/lib/pdf/markdown-to-pdf.tsx` | mdast to react-pdf elements. The bulk of the work. Knows nothing about chats. |
@@ -51,7 +51,7 @@ Checked against the repo before writing this plan — do not re-derive:
 This task exists to fail fast. It proves the three riskiest unknowns — that the library bundles under Next, that `renderToBuffer` works in a route handler, and that Vietnamese diacritics render — before any markdown work is built on top of them.
 
 **Files:**
-- Create: `public/fonts/NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, `NotoSans-Italic.ttf`, `NotoSans-BoldItalic.ttf`
+- Already present (downloaded and committed before dispatch): `public/fonts/NotoSans-Variable.ttf`, `NotoSans-Italic-Variable.ttf`, `OFL.txt`
 - Create: `src/lib/pdf/fonts.ts`
 - Create: `src/app/api/chat/[chatId]/pdf/route.ts`
 - Modify: `package.json`
@@ -72,18 +72,27 @@ npm install unified remark-parse
 
 `unified` and `remark-parse` are already present as indirect dependencies, so the second command only writes them into `package.json` — it does not download anything new. Promote them because relying on `react-markdown`'s dependency tree breaks silently when that package is upgraded.
 
-- [ ] **Step 2: Add the font files**
+- [ ] **Step 2: The font files are already in place**
 
-Download the four static TTFs from Google Fonts (https://fonts.google.com/noto/specimen/Noto+Sans) and place them at:
+These were downloaded before this plan was dispatched and are already committed:
 
 ```
-public/fonts/NotoSans-Regular.ttf
-public/fonts/NotoSans-Bold.ttf
-public/fonts/NotoSans-Italic.ttf
-public/fonts/NotoSans-BoldItalic.ttf
+public/fonts/NotoSans-Variable.ttf          (2.0MB)
+public/fonts/NotoSans-Italic-Variable.ttf   (2.3MB)
+public/fonts/OFL.txt
 ```
 
-Noto Sans is SIL Open Font License, which permits bundling. All four are needed because markdown produces bold and italic and react-pdf will not synthesise them from the regular weight.
+Do not download anything. Confirm the two `.ttf` files exist and move on.
+
+**Why two files and not four:** google/fonts no longer publishes static per-weight
+instances of Noto Sans — the directory contains only these two variable fonts. An
+earlier draft of this plan assumed four static files; that assumption was wrong at
+the source. Bold now has to come from the weight axis inside the upright file
+rather than from its own file. Italic is still a separate file, so italic is safe;
+it is specifically BOLD that is unproven, which Step 6 exists to settle.
+
+`OFL.txt` accompanies them because the SIL Open Font License requires the licence
+text to travel with redistributed fonts.
 
 - [ ] **Step 3: Write the font registration**
 
@@ -106,8 +115,12 @@ let registered = false;
  * được deploy, còn file đọc bằng `fs` từ chỗ khác thì phụ thuộc vào cơ chế lần
  * vết tệp của Next — chạy tốt ở máy rồi 404 trên Vercel là lỗi kinh điển.
  *
- * Phải đủ bốn kiểu: markdown sinh ra chữ đậm và nghiêng, mà react-pdf không tự
- * bóp chữ thường thành đậm — thiếu file là thiếu luôn kiểu chữ đó.
+ * Cùng một file được đăng ký hai lần với fontWeight khác nhau: Noto Sans chỉ còn
+ * bản variable, nên chữ đậm phải lấy từ trục weight bên trong file đứng thẳng chứ
+ * không có file đậm riêng. File nghiêng thì vẫn tách riêng nên chắc chắn chạy.
+ *
+ * CHƯA kiểm chứng: react-pdf có thật sự chọn được instance đậm trong variable font
+ * hay không. Bước kiểm ở cuối task này tồn tại để trả lời đúng câu đó.
  */
 export function registerPdfFonts() {
   if (registered) return;
@@ -117,10 +130,10 @@ export function registerPdfFonts() {
   Font.register({
     family: PDF_FONT_FAMILY,
     fonts: [
-      { src: path.join(dir, "NotoSans-Regular.ttf"), fontWeight: "normal", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Bold.ttf"), fontWeight: "bold", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Italic.ttf"), fontWeight: "normal", fontStyle: "italic" },
-      { src: path.join(dir, "NotoSans-BoldItalic.ttf"), fontWeight: "bold", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "normal", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "bold", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "normal", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "bold", fontStyle: "italic" },
     ],
   });
 
@@ -182,9 +195,22 @@ Expected: tsc and lint silent, build succeeds. If the build fails complaining ab
 
 Start the dev server, fetch `http://localhost:3000/api/chat/anything/pdf`, save the result, and open it.
 
-Expected: a one-page PDF where every Vietnamese diacritic renders as a letter, **not** an empty box, and where the bold and italic lines genuinely differ from the plain one. Confirm the text can be selected and copied.
+Check three things and report each one separately:
 
-This is the gate for the whole feature. If diacritics come out as boxes, stop and report — the font is wrong and nothing downstream is worth building.
+1. **Diacritics.** Every Vietnamese mark renders as a letter, not an empty box. This
+   is the hard gate: if these are boxes, STOP and report — the font is wrong and
+   nothing downstream is worth building.
+2. **Italic.** The italic line is visibly slanted. This comes from its own file, so
+   it is expected to work.
+3. **Bold.** The bold line is visibly heavier than the plain one. **This is the
+   genuinely unproven part** — bold has to come from the weight axis of a variable
+   font, and react-pdf may simply render the default instance instead. If bold looks
+   identical to plain, do NOT try to fix it and do NOT carry on quietly: report it
+   as a finding with what you observed. It is a known risk with a known fallback
+   (registering an explicit instance, or sourcing static weights), and the decision
+   about which fallback to take is not yours to make alone.
+
+Also confirm the text can be selected and copied out of the PDF.
 
 - [ ] **Step 7: Commit**
 
