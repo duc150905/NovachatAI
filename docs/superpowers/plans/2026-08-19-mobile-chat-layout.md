@@ -36,9 +36,11 @@ cùng một thẻ. Đã biên dịch thử bằng chính `tailwindcss@4.3.0` tro
   Hai bên cùng độ đặc hiệu nên thứ tự nguồn quyết định — và thứ tự đó đứng về
   phía `max-sm:`.
 - `max-sm:!w-[300px]` cho ra `width: 300px !important`, đủ để thắng inline style.
-  (Tailwind v4 chuộng dạng dấu `!` ở cuối — `max-sm:w-[300px]!` — nhưng dạng dấu
-  `!` đứng trước vẫn biên dịch y hệt ở 4.3.0. Dùng dạng nào cũng được, đừng đổi
-  qua lại giữa hai dạng trong cùng một tệp.)
+  (Tailwind v4 chuộng dạng dấu chấm than đặt ở **cuối** tên utility, nhưng dạng
+  đặt ở đầu vẫn biên dịch y hệt ở 4.3.0. Dùng dạng nào cũng được, đừng đổi qua
+  lại giữa hai dạng trong cùng một tệp. Cũng đừng viết dạng còn lại ra file
+  markdown trong repo: Tailwind quét cả `.md`, nên mỗi tên class viết trong tài
+  liệu đều sinh ra một rule thật trong stylesheet production.)
 
 ## File Structure
 
