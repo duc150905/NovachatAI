@@ -10,6 +10,7 @@ import type { MessageAttachment, MessageFeedback } from "@/db/schema";
 import { setMessageFeedback } from "@/app/chat/actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
+import { buildFeedbackMap } from "@/lib/feedback-map";
 
 interface DBMessage {
   id: string;
@@ -31,25 +32,6 @@ type ChatUIRole = UIMessage["role"];
 
 function isChatUIMessage(message: DBMessage): message is DBMessage & { role: ChatUIRole } {
   return message.role === "system" || message.role === "user" || message.role === "assistant";
-}
-
-/**
- * Dựng map phản hồi (thích/không thích) từ danh sách tin nhắn của MỘT đoạn
- * chat. Tách thành hàm riêng vì giờ cần dựng lại ở hai chỗ: lúc khởi tạo state
- * và mỗi khi người dùng chuyển sang đoạn chat khác (xem effect theo `chatId`
- * bên dưới) — gộp lại một chỗ để không lặp cùng một biểu thức Object.fromEntries.
- */
-function buildFeedbackMap(
-  dbMessages: DBMessage[]
-): Record<string, { value: MessageFeedback; reason: string | null }> {
-  return Object.fromEntries(
-    dbMessages
-      .filter((message) => message.feedback === "up" || message.feedback === "down")
-      .map((message) => [
-        message.id,
-        { value: message.feedback as MessageFeedback, reason: message.feedbackReason ?? null },
-      ])
-  );
 }
 
 /**
