@@ -1,0 +1,58 @@
+"use client";
+
+import { useCallback, useState } from "react";
+import { PanelLeft } from "lucide-react";
+import ChatSidebar from "./chat-sidebar";
+import type { ChatSession } from "./sidebar-chat-item";
+
+interface ChatShellProps {
+  initialSessions: ChatSession[];
+}
+
+/**
+ * Giữ trạng thái đóng/mở của ngăn kéo ở tầng ≤639px.
+ *
+ * Phải là một component riêng vì `chat/layout.tsx` là server component nên
+ * không giữ state được, còn nút mở ngăn kéo thì bắt buộc phải nằm NGOÀI thanh
+ * bên: nút đóng/mở sẵn có nằm bên trong thanh bên, nên khi thanh bên trượt ra
+ * ngoài màn hình thì nút mở nó cũng biến mất theo và người dùng bị kẹt.
+ */
+export default function ChatShell({ initialSessions }: ChatShellProps) {
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
+  const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
+
+  return (
+    <>
+      <ChatSidebar
+        initialSessions={initialSessions}
+        isDrawerOpen={isDrawerOpen}
+        onCloseDrawer={closeDrawer}
+      />
+
+      {/* Nền mờ: z-40 nằm trên ChatMenu (z-30) nên nút "⋮" không đè lên ngăn
+          kéo đang mở, nhưng vẫn dưới lightbox (z-100) và hộp thoại (z-150). */}
+      {isDrawerOpen && (
+        <div
+          className="sm:hidden fixed inset-0 z-40 bg-black/50 animate-fade-in"
+          onClick={closeDrawer}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* `fixed` chứ không `absolute` trong <main>: ở tầng này thanh bên đã ra
+          khỏi bố cục nên <main> chiếm trọn khung nhìn — hai cách cho ra đúng
+          cùng một vị trí, mà `fixed` thì không phải chuyển <main> thành client
+          component. 44px là mức tối thiểu bấm không trượt trên cảm ứng. */}
+      <button
+        type="button"
+        onClick={() => setIsDrawerOpen(true)}
+        className="sm:hidden fixed top-3 left-3 z-30 h-11 w-11 flex items-center justify-center rounded-full border transition-colors cursor-pointer"
+        style={{ borderColor: "var(--nc-divider)", color: "var(--nc-msg-text)" }}
+        title="Danh sách cuộc trò chuyện"
+        aria-label="Mở danh sách cuộc trò chuyện"
+      >
+        <PanelLeft className="h-[18px] w-[18px]" />
+      </button>
+    </>
+  );
+}

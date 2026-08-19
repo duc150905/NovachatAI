@@ -1,5 +1,5 @@
 import { getChatSessions } from "./actions";
-import ChatSidebar from "@/components/chat/chat-sidebar";
+import ChatShell from "@/components/chat/chat-shell";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
 import type { ChatSession } from "@/components/chat/sidebar-chat-item";
@@ -20,8 +20,8 @@ export default async function ChatLayout({
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
       <ToastProvider>
-        {/* Sidebar */}
-        <ChatSidebar initialSessions={sessions} />
+        {/* Sidebar + nút mở ngăn kéo ở tầng điện thoại */}
+        <ChatShell initialSessions={sessions} />
 
         {/* Main chat area */}
         {/* Không chừa đệm ở đây: chỗ tránh nút "..." được đặt riêng trên khung

@@ -22,6 +22,8 @@ import {
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
+  isDrawerOpen: boolean;
+  onCloseDrawer: () => void;
 }
 
 const ACCENT = "#8B5CF6";
@@ -50,7 +52,7 @@ function applyTheme(theme: "light" | "dark") {
   localStorage.setItem("theme", theme);
 }
 
-export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
+export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDrawer }: ChatSidebarProps) {
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
@@ -215,12 +217,29 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const email = user?.email || "";
   const initialLetter = fullName.charAt(0).toUpperCase();
 
+  // "Thu về dạng icon" và "ngăn kéo đang mở" là hai chuyện khác nhau: ở 375px
+  // thì isCollapsed luôn true (375 < 1024), nên nếu render theo isCollapsed thì
+  // ngăn kéo mở ra sẽ RỖNG — không danh sách, không tìm kiếm, không nút tạo mới.
+  //
+  // Ngăn kéo chỉ mở được ở tầng ≤639px, nên "đang mở" tự nó đã là tín hiệu
+  // "đang ở điện thoại và phải hiện đầy đủ". Không cần media query thứ hai.
+  const isCompact = isCollapsed && !isDrawerOpen;
+
   // ── Render ────────────────────────────────────────────
   return (
     <aside
-      className="h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300"
+      // Tầng ≤639px do CSS quyết định chứ không phải JavaScript: isCollapsed
+      // khởi tạo false rồi mới sửa trong useEffect, nên nếu bố cục phụ thuộc nó
+      // thì trên điện thoại sẽ thấy thanh bên co lại sau khi trang đã hiện.
+      //
+      // `!w-[300px]` phải có dấu `!`: chiều rộng đặt bằng inline style ngay bên
+      // dưới, mà inline style thắng mọi class thường — chỉ !important mới ghi
+      // đè được.
+      className={`h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300 max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:!w-[300px] ${
+        isDrawerOpen ? "max-sm:translate-x-0" : "max-sm:-translate-x-full"
+      }`}
       style={{
-        width: isCollapsed ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
+        width: isCompact ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
         backgroundColor: "var(--nc-sb-bg)",
         borderColor: "var(--nc-sb-border)",
         color: "var(--nc-sb-text)",
@@ -229,10 +248,10 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       {/* ── HEADER ── */}
       <div
         className={`flex items-center gap-2 px-2 py-3 ${
-          isCollapsed ? "justify-center flex-col" : "justify-between"
+          isCompact ? "justify-center flex-col" : "justify-between"
         }`}
       >
-        {!isCollapsed && (
+        {!isCompact && (
           <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
             <div
               className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
@@ -253,14 +272,20 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         )}
 
         <button
-          onClick={toggleCollapse}
+          // Cùng một nút, hai nghĩa tuỳ tầng: trên máy tính là "thu gọn/mở rộng
+          // cột", trên điện thoại (ngăn kéo đang mở) là "đóng ngăn kéo". Cùng
+          // một ý niệm "cất thanh bên đi" nên không cần icon thứ hai.
+          //
+          // Không cần kiểm tra chiều rộng màn hình: ngăn kéo chỉ mở được ở tầng
+          // ≤639px, nên isDrawerOpen === true đã hàm ý đang ở điện thoại.
+          onClick={isDrawerOpen ? onCloseDrawer : toggleCollapse}
           className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
           // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
           // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
           style={{ color: "var(--nc-msg-text)" }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-          title={isCollapsed ? "Mở rộng" : "Thu gọn"}
+          title={isDrawerOpen ? "Đóng" : isCompact ? "Mở rộng" : "Thu gọn"}
         >
           <PanelLeft className="h-[18px] w-[18px]" />
         </button>
@@ -273,7 +298,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           cần nhánh isCollapsed nào nữa: trước đây nút mới có biến thể chỉ-icon
           và ô tìm kiếm có biến thể "bấm để mở rộng rồi focus", cả hai giờ là mã
           chết nên gỡ luôn thay vì để lại. */}
-      {!isCollapsed && (
+      {!isCompact && (
         <div className="px-2 pb-2 space-y-0.5">
           <button
             onClick={handleNewChat}
@@ -312,7 +337,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
 
       {/* ── DANH SÁCH CHAT ── */}
       <div className="flex-1 overflow-y-auto px-2 pb-2">
-        {!isCollapsed && (
+        {!isCompact && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             Gần đây
           </p>
@@ -323,7 +348,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             nhau nên nhìn vào không phân biệt được chat nào với chat nào — phải
             rê chuột từng cái đọc tooltip mới biết. Đổi lại nó chiếm gần hết
             chiều cao sidebar. Muốn chọn đoạn chat thì mở sidebar ra. */}
-        {isCollapsed ? null : filteredSessions.length === 0 ? (
+        {isCompact ? null : filteredSessions.length === 0 ? (
           <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
@@ -421,7 +446,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         )}
 
         {/* ── USER PROFILE ── */}
-        {isCollapsed ? (
+        {isCompact ? (
           <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
