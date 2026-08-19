@@ -14,12 +14,9 @@ let registered = false;
  * được deploy, còn file đọc bằng `fs` từ chỗ khác thì phụ thuộc vào cơ chế lần
  * vết tệp của Next — chạy tốt ở máy rồi 404 trên Vercel là lỗi kinh điển.
  *
- * Cùng một file được đăng ký hai lần với fontWeight khác nhau: Noto Sans chỉ còn
- * bản variable, nên chữ đậm phải lấy từ trục weight bên trong file đứng thẳng chứ
- * không có file đậm riêng. File nghiêng thì vẫn tách riêng nên chắc chắn chạy.
- *
- * CHƯA kiểm chứng: react-pdf có thật sự chọn được instance đậm trong variable font
- * hay không. Bước kiểm ở cuối task này tồn tại để trả lời đúng câu đó.
+ * Phải đủ bốn file, mỗi kiểu chữ một file. Bản variable của Noto Sans đã được thử
+ * và KHÔNG dùng được: react-pdf vẽ ra instance mặc định thay vì đọc trục weight,
+ * nên chữ đậm ra y hệt chữ thường. Đừng gộp lại thành hai file để tiết kiệm.
  */
 export function registerPdfFonts() {
   if (registered) return;
@@ -29,10 +26,10 @@ export function registerPdfFonts() {
   Font.register({
     family: PDF_FONT_FAMILY,
     fonts: [
-      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "normal", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "bold", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "normal", fontStyle: "italic" },
-      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "bold", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-Regular.ttf"), fontWeight: "normal", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Bold.ttf"), fontWeight: "bold", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Italic.ttf"), fontWeight: "normal", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-BoldItalic.ttf"), fontWeight: "bold", fontStyle: "italic" },
     ],
   });
 
