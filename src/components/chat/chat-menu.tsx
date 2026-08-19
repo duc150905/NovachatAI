@@ -49,16 +49,25 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [showFilesDialog, setShowFilesDialog] = useState(false);
   const { showToast } = useToast();
 
-  // Ba mục Chia sẻ / Tải PDF / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi
-  // cái là một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền;
-  // PDF cần dựng cách in markdown, bảng, khối code; Tài liệu cần tích hợp
-  // ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế, nhưng bấm vào phải
-  // NÓI RÕ là chưa có, không được im lặng: repo này từng phải gỡ nút "Thêm từ
-  // Drive" đúng vì bấm vào không xảy ra gì (commit 468b35b).
+  // Hai mục Chia sẻ / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi cái là
+  // một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền; Tài
+  // liệu cần tích hợp ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế,
+  // nhưng bấm vào phải NÓI RÕ là chưa có, không được im lặng: repo này từng
+  // phải gỡ nút "Thêm từ Drive" đúng vì bấm vào không xảy ra gì (commit
+  // 468b35b).
   const notYetBuilt = useCallback(() => {
     setIsMenuOpen(false);
     showToast("Tính năng này đang được phát triển.");
   }, [showToast]);
+
+  // Điều hướng thẳng tới route thay vì fetch rồi tự dựng blob: header
+  // Content-Disposition đã bảo trình duyệt tải xuống, và cách này gửi kèm cookie
+  // phiên đăng nhập mà không phải thêm state chờ hay nhánh xử lý lỗi nào.
+  const handleDownloadPdf = useCallback(() => {
+    if (!session) return;
+    setIsMenuOpen(false);
+    window.location.href = `/api/chat/${session.id}/pdf`;
+  }, [session]);
 
   const handleTogglePin = useCallback(() => {
     if (!session) return;
@@ -144,9 +153,9 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 color: "var(--nc-popup-text)",
               }}
             >
-              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Ba mục Chia
-                  sẻ / Tải PDF / Xuất sang Tài liệu mới chỉ có phần giao diện —
-                  xem `notYetBuilt` bên dưới. */}
+              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Hai mục Chia
+                  sẻ / Xuất sang Tài liệu mới chỉ có phần giao diện — xem
+                  `notYetBuilt` bên dưới. Tải PDF đã nối vào route thật. */}
               <MenuItem
                 icon={<Share2 className="h-4 w-4" />}
                 label="Chia sẻ cuộc trò chuyện"
@@ -181,7 +190,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 icon={<Download className="h-4 w-4" />}
                 label="Tải bản PDF xuống"
                 disabled={isPending}
-                onClick={notYetBuilt}
+                onClick={handleDownloadPdf}
               />
               <MenuItem
                 icon={<FileText className="h-4 w-4" />}
