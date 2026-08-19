@@ -90,7 +90,12 @@ export async function GET(
       <ChatDocument
         title={chat.title}
         createdAt={chat.createdAt}
-        messages={rows.map((row) => ({ id: row.id, role: row.role, content: row.content }))}
+        messages={rows.map((row) => ({
+          id: row.id,
+          role: row.role,
+          content: row.content,
+          attachments: row.attachments,
+        }))}
       />
     );
 
