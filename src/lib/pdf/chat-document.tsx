@@ -1,5 +1,6 @@
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { pdfStyles } from "./styles";
+import { renderMarkdown } from "./markdown-to-pdf";
 
 export type PdfMessage = { id: string; role: string; content: string };
 
@@ -29,7 +30,7 @@ export function ChatDocument({
               {/* Nhãn để chung, KHÔNG dùng tên hay email chủ tài khoản: file PDF
                   này là thứ đem gửi cho người khác. */}
               <Text style={pdfStyles.roleLabel}>{isUser ? "Người dùng:" : "NovaChat:"}</Text>
-              <Text style={{ fontStyle: isUser ? "italic" : "normal" }}>{message.content}</Text>
+              {renderMarkdown(message.content, isUser)}
               {!isUser && <View style={pdfStyles.rule} />}
             </View>
           );
