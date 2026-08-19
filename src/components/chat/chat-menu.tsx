@@ -24,6 +24,27 @@ interface ChatMenuProps {
 }
 
 /**
+ * Đọc tên tệp từ header Content-Disposition mà route PDF trả về (xem
+ * `contentDisposition` trong route.tsx). Tải bằng fetch + blob thì trình
+ * duyệt không tự đọc header này như khi điều hướng thẳng, nên phải tự lấy —
+ * nếu không, tên tệp tải xuống sẽ là một chuỗi ngẫu nhiên vô nghĩa lấy từ URL
+ * blob:. Ưu tiên `filename*` (RFC 5987, giữ dấu tiếng Việt) trước `filename`.
+ */
+function filenameFromContentDisposition(header: string | null): string {
+  if (!header) return "cuoc-tro-chuyen.pdf";
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1]);
+    } catch {
+      // Header lỗi định dạng — rơi xuống nhánh filename= ASCII bên dưới.
+    }
+  }
+  const asciiMatch = /filename="?([^";]+)"?/i.exec(header);
+  return asciiMatch ? asciiMatch[1] : "cuoc-tro-chuyen.pdf";
+}
+
+/**
  * Nút "⋮" nổi phía trên góc phải khung chat, cho phép ghim / đổi tên / xoá /
  * xem tệp ngay tại đây thay vì bắt người dùng phải tìm đúng hàng trong sidebar.
  *
@@ -49,16 +70,54 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [showFilesDialog, setShowFilesDialog] = useState(false);
   const { showToast } = useToast();
 
-  // Ba mục Chia sẻ / Tải PDF / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi
-  // cái là một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền;
-  // PDF cần dựng cách in markdown, bảng, khối code; Tài liệu cần tích hợp
-  // ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế, nhưng bấm vào phải
-  // NÓI RÕ là chưa có, không được im lặng: repo này từng phải gỡ nút "Thêm từ
-  // Drive" đúng vì bấm vào không xảy ra gì (commit 468b35b).
+  // Hai mục Chia sẻ / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi cái là
+  // một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền; Tài
+  // liệu cần tích hợp ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế,
+  // nhưng bấm vào phải NÓI RÕ là chưa có, không được im lặng: repo này từng
+  // phải gỡ nút "Thêm từ Drive" đúng vì bấm vào không xảy ra gì (commit
+  // 468b35b).
   const notYetBuilt = useCallback(() => {
     setIsMenuOpen(false);
     showToast("Tính năng này đang được phát triển.");
   }, [showToast]);
+
+  // fetch + blob thay vì điều hướng thẳng (window.location.href) tới route: khi
+  // route trả lỗi (401 hết phiên, 500 lỗi server — middleware.ts CỐ Ý loại trừ
+  // api/ khỏi matcher nên phiên hết hạn là chuyện thực tế xảy ra), điều hướng
+  // thẳng thay nguyên khung chat bằng trang chữ "Unauthorized" hoặc một cục
+  // JSON lỗi. Kiểm response.ok trước khi động vào DOM, báo lỗi bằng toast sẵn
+  // có và giữ nguyên người dùng ở màn hình chat nếu thất bại.
+  const handleDownloadPdf = useCallback(() => {
+    if (!session) return;
+    setIsMenuOpen(false);
+    // Bọc trong startTransition (React 19 hỗ trợ async trong đây) để tận dụng
+    // luôn `isPending` đã có — nút "⋮" mờ đi và không bấm được trong lúc tải,
+    // đúng kiểu chỉ báo đang chạy mà các thao tác khác (ghim, đổi tên, xoá)
+    // trong component này đã dùng, không cần thêm state riêng cho một mình PDF.
+    startTransition(async () => {
+      let objectUrl: string | null = null;
+      try {
+        const response = await fetch(`/api/chat/${session.id}/pdf`);
+        if (!response.ok) {
+          showToast("Không tải được PDF. Vui lòng thử lại.");
+          return;
+        }
+        const blob = await response.blob();
+        objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = filenameFromContentDisposition(response.headers.get("content-disposition"));
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+      } catch (err) {
+        console.error("PDF download error:", err);
+        showToast("Không tải được PDF. Vui lòng thử lại.");
+      } finally {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      }
+    });
+  }, [session, startTransition, showToast]);
 
   const handleTogglePin = useCallback(() => {
     if (!session) return;
@@ -144,9 +203,9 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 color: "var(--nc-popup-text)",
               }}
             >
-              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Ba mục Chia
-                  sẻ / Tải PDF / Xuất sang Tài liệu mới chỉ có phần giao diện —
-                  xem `notYetBuilt` bên dưới. */}
+              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Hai mục Chia
+                  sẻ / Xuất sang Tài liệu mới chỉ có phần giao diện — xem
+                  `notYetBuilt` bên dưới. Tải PDF đã nối vào route thật. */}
               <MenuItem
                 icon={<Share2 className="h-4 w-4" />}
                 label="Chia sẻ cuộc trò chuyện"
@@ -181,7 +240,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 icon={<Download className="h-4 w-4" />}
                 label="Tải bản PDF xuống"
                 disabled={isPending}
-                onClick={notYetBuilt}
+                onClick={handleDownloadPdf}
               />
               <MenuItem
                 icon={<FileText className="h-4 w-4" />}
