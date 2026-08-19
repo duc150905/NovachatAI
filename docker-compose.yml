@@ -1,0 +1,24 @@
+# Postgres dùng RIÊNG cho test. Không liên quan gì tới database thật trên Supabase.
+#
+# Bật:  docker compose up -d
+# Tắt:  docker compose down
+#
+# Cố ý KHÔNG khai volume: dữ liệu mất khi container dừng là điều mong muốn, vì mỗi
+# lần chạy test cần một database sạch. Muốn xoá sạch thì `docker compose down` rồi
+# `up -d` lại là xong, không phải đi tìm volume mồ côi.
+services:
+  test-db:
+    image: postgres:17-alpine
+    container_name: novachat-test-db
+    environment:
+      POSTGRES_USER: novachat
+      POSTGRES_PASSWORD: novachat
+      POSTGRES_DB: novachat_test
+    ports:
+      # 5433 chứ không phải 5432: để không đụng Postgres nào đã cài sẵn trên máy.
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U novachat -d novachat_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

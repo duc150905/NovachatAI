@@ -20,6 +20,29 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Chạy test
+
+Test chia hai loại. Loại thuần chạy ngay:
+
+```bash
+npm test
+```
+
+Loại chạm database cần một Postgres riêng — **không bao giờ** dùng database thật,
+vì test có `TRUNCATE` bảng. Bật container trước:
+
+```bash
+docker compose up -d
+```
+
+rồi `npm test` lại. Tắt khi xong bằng `docker compose down`.
+
+Container chạy ở cổng 5433 (không phải 5432, để khỏi đụng Postgres cài sẵn trên
+máy) và không có volume, nên dữ liệu mất khi tắt — đó là điều mong muốn.
+
+`tests/setup.ts` tự ghi đè `DATABASE_URL` sang container và **từ chối chạy** nếu
+giá trị đó trông giống Supabase. Đừng gỡ lớp chặn đó.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
