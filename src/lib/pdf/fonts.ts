@@ -73,20 +73,36 @@ export function registerPdfFonts() {
     ],
   });
 
-  // Tắt hyphenation của react-pdf cho TOÀN tài liệu. Mặc định (không đăng ký
-  // callback nào) react-pdf KHÔNG "không làm gì" như có thể tưởng — đọc
-  // @react-pdf/textkit (wordHyphenation() trong lib/textkit.js) cho thấy nó
-  // tự dùng gói `hyphen` với mẫu (pattern) tiếng Anh để tách MỌI "từ" (chuỗi
-  // ký tự giữa hai khoảng trắng) thành âm tiết rồi chèn dấu "-" thật vào chỗ
-  // ngắt dòng nếu một dòng cần bẻ giữa từ đó — kể cả khi "từ" đó là một token
-  // JSON/code, không phải tiếng Anh thật. Dấu "-" đó không có trong nguồn:
-  // ai copy JSON ra khỏi PDF sẽ dính một ký tự bị bịa thêm, hỏng cú pháp.
-  // Tiếng Việt không có khái niệm hyphenation, code càng không — nên trả về
-  // nguyên "từ" không tách (cùng dạng dữ liệu mà defaultHyphenate của chính
-  // react-pdf trả về khi không có callback nào, nhưng ở đây được ĐĂNG KÝ rõ
-  // ràng để ghi đè bộ tách âm tiết tiếng Anh mặc định) là cách tắt hoàn toàn,
-  // không phải một giá trị đoán mò.
-  Font.registerHyphenationCallback((word) => [word]);
+  // Hyphenation. Mặc định (không đăng ký callback) react-pdf KHÔNG "không làm
+  // gì" như dễ tưởng: @react-pdf/textkit dùng gói `hyphen` với mẫu tiếng Anh
+  // để tách mọi "từ" thành âm tiết, rồi chèn dấu "-" THẬT vào chỗ ngắt dòng —
+  // kể cả khi "từ" đó là một token JSON. Đó là lý do một khối JSON từng xuất ra
+  // thành `{"-` rồi mới xuống dòng: copy ra là JSON sai cú pháp.
+  //
+  // Nhưng tắt hẳn (trả về nguyên từ, không tách) thì lại hỏng kiểu khác, đã đo:
+  // một URL dài không có khoảng trắng trong văn xuôi không còn chỗ nào để ngắt,
+  // nên nó chạy thẳng ra ngoài mép giấy và phần đuôi BỊ MẤT — x1 = 596.6pt trên
+  // trang A4 rộng 595.3pt.
+  //
+  // Nên đây là chọn giữa hai cái dở, và mất chữ nặng hơn một ký tự thừa: chỉ
+  // tách những "từ" dài quá mức, đủ để chúng luôn ngắt được, và để yên mọi từ
+  // bình thường. Hệ quả phải biết: một URL rất dài khi copy ra sẽ dính thêm dấu
+  // "-" ở chỗ ngắt dòng.
+  //
+  // Ngưỡng 40: bề ngang nội dung là 595.28 - 48*2 = 499.28pt (styles.ts), cỡ chữ
+  // thân bài 11pt, Be Vietnam Pro là font tỷ lệ với bề rộng trung bình khoảng
+  // nửa em, tức ~5.5pt mỗi ký tự → khoảng 90 ký tự mỗi dòng. Cắt ở 40 nên mỗi
+  // mảnh vẫn thừa chỗ kể cả khi nó bắt đầu ở giữa dòng.
+  //
+  // Khối code KHÔNG bị ảnh hưởng: text của nó đã được bẻ sẵn thành dòng ngắn
+  // hơn ngân sách (xem wrapCodeText trong markdown-to-pdf.tsx), nên không dòng
+  // nào cần ngắt và callback này không được dùng tới — không có dấu "-" nào.
+  const MAX_UNBREAKABLE_WORD = 40;
+  Font.registerHyphenationCallback((word) =>
+    word.length > MAX_UNBREAKABLE_WORD
+      ? (word.match(new RegExp(`.{1,${MAX_UNBREAKABLE_WORD}}`, "g")) ?? [word])
+      : [word]
+  );
 
   registered = true;
 }
