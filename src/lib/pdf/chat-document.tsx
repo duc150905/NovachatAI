@@ -16,12 +16,14 @@ function formatDate(date: Date) {
 }
 
 /**
- * Trần tổng dung lượng ảnh nhúng trong MỘT file PDF.
- *
- * `attachments.ts` giới hạn 15MB mỗi tin nhắn, nhưng không có gì chặn tổng của cả
- * một đoạn chat dài. `renderToBuffer` giữ toàn bộ file trong bộ nhớ, nên không có
- * trần thì một cuộc trò chuyện nhiều ảnh sẽ giết request mà không ai hiểu vì sao.
- * Thà ra PDF thiếu ảnh còn hơn.
+ * Trần tổng dung lượng ảnh NHÚNG VÀO PDF — đây là trần cho ĐẦU RA, không phải
+ * đầu vào. Toàn bộ `attachments` của các tin nhắn đọc được đã nằm sẵn trong bộ
+ * nhớ TRƯỚC KHI hàm này chạy (route.tsx `db.select()` đọc cả cột đó về), nên
+ * trần 10MB ở đây không hề chặn được lượng RAM cần để ĐỌC dữ liệu từ DB — nó
+ * chỉ chặn việc sinh ra một file PDF quá nặng từ dữ liệu đã đọc xong. Trần cho
+ * bước ĐỌC nằm ở `MAX_EXPORTED_MESSAGES` trong route.tsx. Comment cũ ở đây
+ * từng nói trần này "chặn request nhiều ảnh giết request" — sai, và chính vì
+ * sai nên việc route.tsx đọc không giới hạn số dòng đã lọt qua review trước.
  */
 const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
 
@@ -72,10 +74,13 @@ export function ChatDocument({
   title,
   createdAt,
   messages,
+  truncated = false,
 }: {
   title: string;
   createdAt: Date;
   messages: PdfMessage[];
+  /** true khi route.tsx đã cắt bớt tin nhắn vì vượt MAX_EXPORTED_MESSAGES. */
+  truncated?: boolean;
 }) {
   const attachmentDecisions = decideAttachments(messages);
 
@@ -84,6 +89,17 @@ export function ChatDocument({
       <Page size="A4" style={pdfStyles.page} wrap>
         <Text style={pdfStyles.docTitle}>{title}</Text>
         <Text style={pdfStyles.docDate}>{formatDate(createdAt)}</Text>
+
+        {/* Cắt cụt phải LỘ RA, không được âm thầm — người nhận file này đọc
+            xong tưởng cuộc trò chuyện chỉ có bấy nhiêu là sai lệch thông tin,
+            còn hơn cả việc thiếu vài trăm tin nhắn. Đặt ngay đầu trang để chắc
+            chắn được thấy, không đợi cuộn tới cuối một file có thể rất dài. */}
+        {truncated && (
+          <Text style={pdfStyles.placeholder}>
+            [Cuộc trò chuyện có nhiều tin nhắn hơn mức PDF này hỗ trợ — chỉ {messages.length} tin
+            nhắn đầu tiên được đưa vào file.]
+          </Text>
+        )}
 
         {messages.map((message, messageIndex) => {
           const isUser = message.role === "user";

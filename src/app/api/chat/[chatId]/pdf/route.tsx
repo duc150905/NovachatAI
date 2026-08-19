@@ -16,6 +16,27 @@ export const dynamic = "force-dynamic";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * Trần số tin nhắn đọc cho MỘT lần xuất PDF.
+ *
+ * `db.select().from(dbMessages)` trước đây KHÔNG có LIMIT, và cột `attachments`
+ * được chọn cùng — mỗi data URL trong đó được vật chất hoá đầy đủ trong bộ nhớ
+ * Node trước khi `ChatDocument` kịp tính đến trần 10MB ảnh nhúng (xem
+ * MAX_EMBEDDED_IMAGE_BYTES ở chat-document.tsx — trần đó chặn ĐẦU RA, không
+ * chặn bước đọc này). `attachments.ts` cho phép 15MB/tin nhắn, nên 20 tin
+ * nhắn cỡ đó đã là ~300MB — đủ làm chết tiến trình Node, kéo theo cả request
+ * của người dùng khác chứ không chỉ export này thất bại.
+ *
+ * 500 được chọn vì đa số cuộc trò chuyện thực tế chỉ vài chục đến vài trăm
+ * lượt; số này đủ rộng để không cắt cụt các cuộc trò chuyện dài bình thường,
+ * trong khi vẫn đưa ra một trần cố định thay vì không trần gì cả. Đây KHÔNG
+ * phải một trần byte chặt — một cuộc trò chuyện 500 tin nhắn toàn tệp đính
+ * kèm tối đa vẫn có thể nặng hàng GB; nếu con số này sau này vẫn không đủ,
+ * hướng đúng là giới hạn theo tổng byte (như MAX_TOTAL_BYTES ở attachments.ts
+ * làm cho một tin nhắn) chứ không phải chỉ đếm dòng.
+ */
+const MAX_EXPORTED_MESSAGES = 500;
+
+/**
  * Ghép tên tệp cho phần tải xuống.
  *
  * Trả về HAI dạng vì header HTTP chỉ an toàn với ASCII: `filename=` đã bỏ dấu
@@ -78,11 +99,18 @@ export async function GET(
 
     const chat = chatRows[0];
 
+    // +1 để biết có bị cắt hay không mà không cần một query COUNT riêng: đọc
+    // dư một dòng, nếu về đủ MAX_EXPORTED_MESSAGES + 1 dòng thì chắc chắn còn
+    // tin nhắn phía sau bị bỏ lại.
     const rows = await db
       .select()
       .from(dbMessages)
       .where(eq(dbMessages.chatId, chatId))
-      .orderBy(asc(dbMessages.createdAt));
+      .orderBy(asc(dbMessages.createdAt))
+      .limit(MAX_EXPORTED_MESSAGES + 1);
+
+    const truncated = rows.length > MAX_EXPORTED_MESSAGES;
+    const limitedRows = truncated ? rows.slice(0, MAX_EXPORTED_MESSAGES) : rows;
 
     registerPdfFonts();
 
@@ -90,12 +118,13 @@ export async function GET(
       <ChatDocument
         title={chat.title}
         createdAt={chat.createdAt}
-        messages={rows.map((row) => ({
+        messages={limitedRows.map((row) => ({
           id: row.id,
           role: row.role,
           content: row.content,
           attachments: row.attachments,
         }))}
+        truncated={truncated}
       />
     );
 
