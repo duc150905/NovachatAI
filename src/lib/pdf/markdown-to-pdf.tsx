@@ -181,11 +181,16 @@ function blocks(nodes: RootContent[], key: string, defs: Definitions): ReactElem
         break;
       }
       case "code":
-        // Khối ngắn thì cấm ngắt trang để nó không bị xé đôi; khối dài hơn một
-        // trang thì BẮT BUỘC phải cho ngắt, nếu không react-pdf sẽ đẩy phần thừa
-        // ra ngoài mép giấy và mất luôn.
+        // Từng cấm ngắt trang khi khối có ≤30 dòng NGUỒN, để không bị xé đôi.
+        // Nhưng số dòng nguồn không phải là chiều cao thật sau khi hiển thị:
+        // một blob JSON minify nằm trên đúng MỘT dòng nguồn (0 ký tự xuống
+        // dòng) vẫn có thể cao hơn cả trang sau khi react-pdf tự bẻ dòng theo
+        // bề rộng — wrap={false} khi đó khiến nó vẽ đè lên trang hiện tại và
+        // phần thừa bị cắt mất ở mép giấy, chỉ có một console.warn báo lại.
+        // Mất nội dung không bao giờ chấp nhận được, kể cả để đổi lấy việc
+        // không xé đôi một khối ngắn — nên luôn cho phép ngắt trang.
         out.push(
-          <View key={k} style={pdfStyles.codeBlock} wrap={node.value.split("\n").length > 30}>
+          <View key={k} style={pdfStyles.codeBlock} wrap>
             <Text>{node.value}</Text>
           </View>
         );
