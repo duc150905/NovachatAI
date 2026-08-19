@@ -124,6 +124,27 @@ function blocks(nodes: RootContent[], key: string): ReactElement[] {
           );
         });
         break;
+      case "table":
+        // react-pdf không có thẻ bảng, nên bảng là flexbox dựng tay: mỗi hàng một
+        // View ngang, mỗi ô chia đều. Không đo được nội dung như trình duyệt nên
+        // cột luôn bằng nhau — chấp nhận được cho một tài liệu.
+        out.push(
+          <View key={k} style={pdfStyles.table}>
+            {node.children.map((row, rowIndex) => (
+              <View key={`${k}-r${rowIndex}`} style={pdfStyles.tableRow}>
+                {row.children.map((cell, cellIndex) => (
+                  <Text
+                    key={`${k}-r${rowIndex}-c${cellIndex}`}
+                    style={rowIndex === 0 ? pdfStyles.tableHeaderCell : pdfStyles.tableCell}
+                  >
+                    {inline(cell.children, `${k}-r${rowIndex}-c${cellIndex}`)}
+                  </Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        );
+        break;
       case "thematicBreak":
         out.push(<View key={k} style={pdfStyles.rule} />);
         break;

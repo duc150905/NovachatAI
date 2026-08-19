@@ -42,6 +42,18 @@ export const pdfStyles = StyleSheet.create({
     marginBottom: 8,
     color: "#444444",
   },
+  table: { marginBottom: 8, borderTopWidth: 1, borderTopColor: "#dddddd" },
+  tableRow: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: "#dddddd" },
+  tableCell: { flexGrow: 1, flexShrink: 1, flexBasis: 0, padding: 5, fontSize: 10 },
+  tableHeaderCell: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    padding: 5,
+    fontSize: 10,
+    fontWeight: "bold",
+    backgroundColor: "#f4f4f5",
+  },
   image: { marginBottom: 8, maxWidth: 420 },
   placeholder: { fontSize: 9.5, fontStyle: "italic", color: "#777777", marginBottom: 8 },
   pageNumber: {
