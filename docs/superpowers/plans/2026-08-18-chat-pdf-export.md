@@ -36,12 +36,12 @@ Checked against the repo before writing this plan — do not re-derive:
 
 | File | Responsibility |
 | --- | --- |
-| `public/fonts/NotoSans-*.ttf` | Two variable font files plus their licence, committed. In `public/` because it is always deployed — files read with `fs` from elsewhere depend on Next's file tracing, which is a known way to work locally and 404 on Vercel. |
+| `public/fonts/NotoSans-*.ttf` | Four static weights plus their licence, committed. In `public/` because it is always deployed — files read with `fs` from elsewhere depend on Next's file tracing, which is a known way to work locally and 404 on Vercel. |
 | `src/lib/pdf/fonts.ts` | Register the family exactly once. Nothing else. |
 | `src/lib/pdf/styles.ts` | The single `StyleSheet` both the document shell and the markdown mapper read, so they cannot drift. |
 | `src/lib/pdf/markdown-to-pdf.tsx` | mdast to react-pdf elements. The bulk of the work. Knows nothing about chats. |
 | `src/lib/pdf/chat-document.tsx` | Document shell: title, date, role labels, rules. Knows nothing about markdown internals. |
-| `src/app/api/chat/[chatId]/pdf/route.ts` | Auth, ownership, data loading, headers. Knows nothing about layout. |
+| `src/app/api/chat/[chatId]/pdf/route.tsx` | Auth, ownership, data loading, headers. Knows nothing about layout. |
 | `src/components/chat/chat-menu.tsx` | One menu item stops calling `notYetBuilt`. |
 
 ---
@@ -51,9 +51,9 @@ Checked against the repo before writing this plan — do not re-derive:
 This task exists to fail fast. It proves the three riskiest unknowns — that the library bundles under Next, that `renderToBuffer` works in a route handler, and that Vietnamese diacritics render — before any markdown work is built on top of them.
 
 **Files:**
-- Already present (downloaded and committed before dispatch): `public/fonts/NotoSans-Variable.ttf`, `NotoSans-Italic-Variable.ttf`, `OFL.txt`
+- Already present (downloaded and committed before dispatch): `public/fonts/NotoSans-Regular.ttf`, `NotoSans-Bold.ttf`, `NotoSans-Italic.ttf`, `NotoSans-BoldItalic.ttf`, `OFL.txt`
 - Create: `src/lib/pdf/fonts.ts`
-- Create: `src/app/api/chat/[chatId]/pdf/route.ts`
+- Create: `src/app/api/chat/[chatId]/pdf/route.tsx`
 - Modify: `package.json`
 
 **Interfaces:**
@@ -74,22 +74,26 @@ npm install unified remark-parse
 
 - [ ] **Step 2: The font files are already in place**
 
-These were downloaded before this plan was dispatched and are already committed:
+These were downloaded and committed before this task was dispatched:
 
 ```
-public/fonts/NotoSans-Variable.ttf          (2.0MB)
-public/fonts/NotoSans-Italic-Variable.ttf   (2.3MB)
+public/fonts/NotoSans-Regular.ttf      (621KB)
+public/fonts/NotoSans-Bold.ttf         (631KB)
+public/fonts/NotoSans-Italic.ttf       (639KB)
+public/fonts/NotoSans-BoldItalic.ttf   (646KB)
 public/fonts/OFL.txt
 ```
 
-Do not download anything. Confirm the two `.ttf` files exist and move on.
+Do not download anything. Confirm the four `.ttf` files exist and move on.
 
-**Why two files and not four:** google/fonts no longer publishes static per-weight
-instances of Noto Sans — the directory contains only these two variable fonts. An
-earlier draft of this plan assumed four static files; that assumption was wrong at
-the source. Bold now has to come from the weight axis inside the upright file
-rather than from its own file. Italic is still a separate file, so italic is safe;
-it is specifically BOLD that is unproven, which Step 6 exists to settle.
+**Where they came from, and why it matters:** `google/fonts` no longer publishes
+static per-weight instances of Noto Sans — that directory holds only variable
+fonts. A first attempt used those, and bold did not render: react-pdf drew the
+default instance instead of resolving the weight axis, measured at ~2.5% heavier
+than plain where italic differed by ~13%. These four files come from the Noto
+project's own repository (`notofonts/notofonts.github.io`, `fonts/NotoSans/hinted/ttf`),
+which does ship statics. Bold now has its own file, exactly like italic — which is
+why italic worked when bold did not.
 
 `OFL.txt` accompanies them because the SIL Open Font License requires the licence
 text to travel with redistributed fonts.
@@ -115,12 +119,9 @@ let registered = false;
  * được deploy, còn file đọc bằng `fs` từ chỗ khác thì phụ thuộc vào cơ chế lần
  * vết tệp của Next — chạy tốt ở máy rồi 404 trên Vercel là lỗi kinh điển.
  *
- * Cùng một file được đăng ký hai lần với fontWeight khác nhau: Noto Sans chỉ còn
- * bản variable, nên chữ đậm phải lấy từ trục weight bên trong file đứng thẳng chứ
- * không có file đậm riêng. File nghiêng thì vẫn tách riêng nên chắc chắn chạy.
- *
- * CHƯA kiểm chứng: react-pdf có thật sự chọn được instance đậm trong variable font
- * hay không. Bước kiểm ở cuối task này tồn tại để trả lời đúng câu đó.
+ * Phải đủ bốn file, mỗi kiểu chữ một file. Bản variable của Noto Sans đã được thử
+ * và KHÔNG dùng được: react-pdf vẽ ra instance mặc định thay vì đọc trục weight,
+ * nên chữ đậm ra y hệt chữ thường. Đừng gộp lại thành hai file để tiết kiệm.
  */
 export function registerPdfFonts() {
   if (registered) return;
@@ -130,10 +131,10 @@ export function registerPdfFonts() {
   Font.register({
     family: PDF_FONT_FAMILY,
     fonts: [
-      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "normal", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Variable.ttf"), fontWeight: "bold", fontStyle: "normal" },
-      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "normal", fontStyle: "italic" },
-      { src: path.join(dir, "NotoSans-Italic-Variable.ttf"), fontWeight: "bold", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-Regular.ttf"), fontWeight: "normal", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Bold.ttf"), fontWeight: "bold", fontStyle: "normal" },
+      { src: path.join(dir, "NotoSans-Italic.ttf"), fontWeight: "normal", fontStyle: "italic" },
+      { src: path.join(dir, "NotoSans-BoldItalic.ttf"), fontWeight: "bold", fontStyle: "italic" },
     ],
   });
 
@@ -143,7 +144,7 @@ export function registerPdfFonts() {
 
 - [ ] **Step 4: Write the smoke-test route**
 
-Create `src/app/api/chat/[chatId]/pdf/route.ts`. This version ignores the chat entirely and renders fixed text — real data arrives in Task 2.
+Create `src/app/api/chat/[chatId]/pdf/route.tsx`. This version ignores the chat entirely and renders fixed text — real data arrives in Task 2.
 
 ```tsx
 import { Document, Page, Text, View, renderToBuffer } from "@react-pdf/renderer";
@@ -197,25 +198,26 @@ Start the dev server, fetch `http://localhost:3000/api/chat/anything/pdf`, save 
 
 Check three things and report each one separately:
 
-1. **Diacritics.** Every Vietnamese mark renders as a letter, not an empty box. This
-   is the hard gate: if these are boxes, STOP and report — the font is wrong and
-   nothing downstream is worth building.
-2. **Italic.** The italic line is visibly slanted. This comes from its own file, so
-   it is expected to work.
-3. **Bold.** The bold line is visibly heavier than the plain one. **This is the
-   genuinely unproven part** — bold has to come from the weight axis of a variable
-   font, and react-pdf may simply render the default instance instead. If bold looks
-   identical to plain, do NOT try to fix it and do NOT carry on quietly: report it
-   as a finding with what you observed. It is a known risk with a known fallback
-   (registering an explicit instance, or sourcing static weights), and the decision
-   about which fallback to take is not yours to make alone.
+1. **Diacritics.** Every Vietnamese mark renders as a letter, not an empty box. If
+   these are boxes, STOP and report — the font is wrong and nothing downstream is
+   worth building.
+2. **Italic.** The italic line is visibly slanted.
+3. **Bold.** The bold line is visibly heavier than the plain one. A first attempt
+   with variable fonts failed here — react-pdf drew the default instance rather
+   than resolving the weight axis. The four static files now in `public/fonts/`
+   were fetched specifically to fix that, so bold is expected to work. If it still
+   does not, STOP and report with what you measured; do not improvise another font.
+
+Comparing by eye is not enough for bold — a small weight difference is easy to
+imagine. Measure it, for example by rasterising the page and comparing ink density
+between the plain and bold lines, and put the numbers in your report.
 
 Also confirm the text can be selected and copied out of the PDF.
 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add package.json package-lock.json public/fonts src/lib/pdf/fonts.ts "src/app/api/chat/[chatId]/pdf/route.ts"
+git add package.json package-lock.json public/fonts src/lib/pdf/fonts.ts "src/app/api/chat/[chatId]/pdf/route.tsx"
 git commit -m "Prove a PDF with Vietnamese text renders before building on it"
 ```
 
@@ -226,7 +228,7 @@ git commit -m "Prove a PDF with Vietnamese text renders before building on it"
 **Files:**
 - Create: `src/lib/pdf/styles.ts`
 - Create: `src/lib/pdf/chat-document.tsx`
-- Modify: `src/app/api/chat/[chatId]/pdf/route.ts`
+- Modify: `src/app/api/chat/[chatId]/pdf/route.tsx`
 
 **Interfaces:**
 - Consumes: `registerPdfFonts()`, `PDF_FONT_FAMILY` (Task 1).
@@ -362,7 +364,7 @@ khối đó đi và nói rõ, đừng bịa một cách khác.
 
 - [ ] **Step 3: Rewrite the route with auth, ownership, and headers**
 
-Replace the entire contents of `src/app/api/chat/[chatId]/pdf/route.ts`:
+Replace the entire contents of `src/app/api/chat/[chatId]/pdf/route.tsx`:
 
 ```tsx
 import { renderToBuffer } from "@react-pdf/renderer";
@@ -476,7 +478,7 @@ Start the app, log in, open a conversation, and copy its id from the URL. Then:
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/pdf "src/app/api/chat/[chatId]/pdf/route.ts"
+git add src/lib/pdf "src/app/api/chat/[chatId]/pdf/route.tsx"
 git commit -m "Render a real conversation to PDF, guarded by an ownership check"
 ```
 
@@ -784,7 +786,7 @@ git commit -m "Draw markdown tables as a flexbox grid in the PDF"
 
 **Files:**
 - Modify: `src/lib/pdf/chat-document.tsx`
-- Modify: `src/app/api/chat/[chatId]/pdf/route.ts`
+- Modify: `src/app/api/chat/[chatId]/pdf/route.tsx`
 
 **Interfaces:**
 - Consumes: `PdfMessage` (Task 2).
@@ -808,7 +810,7 @@ export type PdfMessage = {
 
 - [ ] **Step 2: Pass attachments through from the route**
 
-In `src/app/api/chat/[chatId]/pdf/route.ts`, extend the mapping inside `ChatDocument`:
+In `src/app/api/chat/[chatId]/pdf/route.tsx`, extend the mapping inside `ChatDocument`:
 
 ```tsx
       messages={rows.map((row) => ({
@@ -902,7 +904,7 @@ If you cannot produce a non-image attachment through the UI, say so in your repo
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/lib/pdf "src/app/api/chat/[chatId]/pdf/route.ts"
+git add src/lib/pdf "src/app/api/chat/[chatId]/pdf/route.tsx"
 git commit -m "Put attachments in the PDF, with a placeholder for what cannot render"
 ```
 
