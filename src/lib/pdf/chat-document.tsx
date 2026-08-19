@@ -2,6 +2,7 @@ import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
 import { pdfStyles } from "./styles";
 import { renderMarkdown } from "./markdown-to-pdf";
+import { stripEmoji } from "./strip-emoji";
 
 export type PdfMessage = {
   id: string;
@@ -91,7 +92,21 @@ export function ChatDocument({
               {/* Nhãn để chung, KHÔNG dùng tên hay email chủ tài khoản: file PDF
                   này là thứ đem gửi cho người khác. */}
               <Text style={pdfStyles.roleLabel}>{isUser ? "Người dùng:" : "NovaChat:"}</Text>
-              {renderMarkdown(message.content, isUser)}
+              {/* Trên màn hình (chat-message.tsx) tin nhắn người dùng KHÔNG qua
+                  ReactMarkdown, chỉ một <div whitespace-pre-wrap> — chỉ tin nhắn
+                  AI mới parse markdown. Parse markdown cho cả hai phía từng khiến
+                  "chi phí 5*3*2 = 30" người dùng gõ ra thành "chi phí 32 = 30"
+                  trong PDF (5*3*2 bị hiểu thành in nghiêng lồng nhau), và
+                  "<Button onClick={x} />" mất trắng vì bị coi là thẻ HTML. Giữ
+                  đúng nguyên văn: chỉ in nghiêng, \n là ngắt dòng bắt buộc trong
+                  react-pdf nên không cần xử lý thêm. */}
+              {isUser ? (
+                <Text style={{ ...pdfStyles.paragraph, fontStyle: "italic" }}>
+                  {stripEmoji(message.content)}
+                </Text>
+              ) : (
+                renderMarkdown(message.content)
+              )}
               {attachmentDecisions[messageIndex].map((decision, attachmentIndex) => {
                 const key = `${message.id}-att-${attachmentIndex}`;
 

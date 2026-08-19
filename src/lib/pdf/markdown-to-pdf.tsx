@@ -160,12 +160,6 @@ function blocks(nodes: RootContent[], key: string): ReactElement[] {
   return out;
 }
 
-export function renderMarkdown(markdown: string, italic = false): ReactElement[] {
-  const rendered = blocks(parse(markdown).children, "md");
-  if (!italic) return rendered;
-  return [
-    <View key="md-italic" style={{ fontStyle: "italic" }}>
-      {rendered}
-    </View>,
-  ];
+export function renderMarkdown(markdown: string): ReactElement[] {
+  return blocks(parse(markdown).children, "md");
 }
