@@ -81,7 +81,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   // lời hứa của lần trước vẫn có thể về sau lần sau — số này để bỏ qua kết quả
   // đã cũ thay vì hiện nhầm link.
   const shareRequestRef = useRef(0);
-  const { showToast } = useToast();
+  const { showToast, hideToast } = useToast();
 
   /**
    * Tạo link chia sẻ NGAY TẠI CÚ BẤM, không phải trong useEffect của hộp thoại.
@@ -129,14 +129,24 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
    * `isPending` đã có — nút "⋮" mờ đi và không bấm được trong lúc tải.
    */
   const downloadExport = useCallback(
-    (format: "pdf" | "docx", fallbackName: string, failureMessage: string) => {
+    (
+      format: "pdf" | "docx",
+      fallbackName: string,
+      pendingMessage: string,
+      failureMessage: string
+    ) => {
       if (!session) return;
       setIsMenuOpen(false);
+      // Toast dạng "ở lại": không biết trước dựng tệp mất bao lâu. Một cuộc trò
+      // chuyện dài mất quá 4 giây, mà toast thường tự tắt sau 4 giây — lời nhắn
+      // sẽ biến mất đúng lúc người dùng còn đang chờ và tưởng nút bấm hỏng.
+      showToast(pendingMessage, { sticky: true });
       startTransition(async () => {
         let objectUrl: string | null = null;
         try {
           const response = await fetch(`/api/chat/${session.id}/${format}`);
           if (!response.ok) {
+            // Toast lỗi đè lên toast "đang tạo" và tự tắt như bình thường.
             showToast(failureMessage);
             return;
           }
@@ -151,6 +161,9 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
           document.body.appendChild(link);
           link.click();
           link.remove();
+          // Tắt hẳn thay vì hiện thêm "đã xong": trình duyệt đã có thanh tải
+          // xuống của riêng nó, thông báo thứ hai chỉ là tiếng ồn.
+          hideToast();
         } catch (err) {
           console.error(`Export ${format} error:`, err);
           showToast(failureMessage);
@@ -159,7 +172,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
         }
       });
     },
-    [session, startTransition, showToast]
+    [session, startTransition, showToast, hideToast]
   );
 
   const handleTogglePin = useCallback(() => {
@@ -283,7 +296,12 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 label="Tải bản PDF xuống"
                 disabled={isPending}
                 onClick={() =>
-                  downloadExport("pdf", "cuoc-tro-chuyen.pdf", "Không tải được PDF. Vui lòng thử lại.")
+                  downloadExport(
+                    "pdf",
+                    "cuoc-tro-chuyen.pdf",
+                    "Đang tạo bản PDF…",
+                    "Không tải được PDF. Vui lòng thử lại."
+                  )
                 }
               />
               <MenuItem
@@ -294,6 +312,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                   downloadExport(
                     "docx",
                     "cuoc-tro-chuyen.docx",
+                    "Đang tạo tài liệu Word…",
                     "Không xuất được tài liệu. Vui lòng thử lại."
                   )
                 }
