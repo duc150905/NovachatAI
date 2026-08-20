@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect } from "react";
+import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import { createSharedChat, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
 import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
 import ShareChatDialog from "./share-chat-dialog";
@@ -70,15 +70,51 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showFilesDialog, setShowFilesDialog] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareError, setShareError] = useState(false);
+  // Mỗi lần bấm chia sẻ mang một số thứ tự. Đóng hộp thoại rồi bấm lại ngay thì
+  // lời hứa của lần trước vẫn có thể về sau lần sau — số này để bỏ qua kết quả
+  // đã cũ thay vì hiện nhầm link.
+  const shareRequestRef = useRef(0);
   const { showToast } = useToast();
+
+  /**
+   * Tạo link chia sẻ NGAY TẠI CÚ BẤM, không phải trong useEffect của hộp thoại.
+   *
+   * Bản đầu đặt lời gọi này trong một effect chạy lúc hộp thoại mount, và nó đã
+   * sinh ra hai link cho một lần bấm: effect chạy lại mỗi khi component mount
+   * lại, mà mount lại thì có nhiều đường — Fast Refresh lúc đang mở hộp thoại,
+   * một lần render lại làm cây con bị dựng lại, hay bất cứ thứ gì sau này.
+   *
+   * Đây là thao tác GHI, không phải đồng bộ hoá với thứ gì bên ngoài, nên chỗ
+   * của nó là trình xử lý sự kiện: sự kiện chỉ xảy ra khi có người bấm thật.
+   */
+  const handleShare = useCallback(() => {
+    if (!session) return;
+    const requestId = shareRequestRef.current + 1;
+    shareRequestRef.current = requestId;
+
+    setIsMenuOpen(false);
+    setShareUrl(null);
+    setShareError(false);
+    setShowShareDialog(true);
+
+    createSharedChat(session.id)
+      .then((shareId) => {
+        if (shareRequestRef.current !== requestId) return;
+        setShareUrl(`${window.location.origin}/share/${shareId}`);
+      })
+      .catch(() => {
+        if (shareRequestRef.current !== requestId) return;
+        setShareError(true);
+      });
+  }, [session]);
 
   // Chỉ còn mục "Xuất sang Tài liệu" là MỚI CÓ GIAO DIỆN — nó cần tích hợp với
   // dịch vụ ngoài, là một mảng việc riêng. Mục vẫn nằm trong menu cho đúng bản
   // thiết kế, nhưng bấm vào phải NÓI RÕ là chưa có, không được im lặng: repo
   // này từng phải gỡ nút "Thêm từ Drive" đúng vì bấm vào không xảy ra gì
   // (commit 468b35b).
-  //
-  // "Chia sẻ cuộc trò chuyện" đã rời khỏi danh sách này — xem ShareChatDialog.
   const notYetBuilt = useCallback(() => {
     setIsMenuOpen(false);
     showToast("Tính năng này đang được phát triển.");
@@ -213,10 +249,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 icon={<Share2 className="h-4 w-4" />}
                 label="Chia sẻ cuộc trò chuyện"
                 disabled={isPending}
-                onClick={() => {
-                  setIsMenuOpen(false);
-                  setShowShareDialog(true);
-                }}
+                onClick={handleShare}
               />
               <MenuItem
                 icon={<Paperclip className="h-4 w-4" />}
@@ -278,7 +311,11 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
       )}
 
       {showShareDialog && (
-        <ShareChatDialog chatId={session.id} onClose={() => setShowShareDialog(false)} />
+        <ShareChatDialog
+          url={shareUrl}
+          error={shareError}
+          onClose={() => setShowShareDialog(false)}
+        />
       )}
 
       {showFilesDialog && (

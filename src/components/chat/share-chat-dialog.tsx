@@ -3,43 +3,29 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Loader2, X } from "lucide-react";
-import { createSharedChat } from "@/app/chat/actions";
 import { useIsMounted } from "@/hooks/use-is-mounted";
 
 /**
- * Tạo link công khai rồi hiện ra để chép.
+ * Hiện link công khai vừa tạo, cho chép lại.
  *
- * Link được tạo NGAY khi hộp thoại mở, không đợi bấm thêm nút nào: người dùng
- * mở mục "Chia sẻ" là đã quyết định chia sẻ rồi. Thêm một bước xác nhận nữa chỉ
- * làm chậm, không cho họ thông tin gì mới.
+ * Component này CỐ TÌNH không tự tạo link. Nó chỉ nhận `url` đã có hoặc `error`.
+ * Bản đầu tự gọi createSharedChat trong một effect lúc mount, và một lần bấm
+ * chia sẻ đã sinh ra hai link — effect chạy lại mỗi lần component mount lại.
+ * Việc tạo link giờ nằm ở trình xử lý sự kiện bấm trong chat-menu.tsx.
+ *
+ * `url === null` và `error === false` nghĩa là đang tạo.
  */
 export default function ShareChatDialog({
-  chatId,
+  url,
+  error,
   onClose,
 }: {
-  chatId: string;
+  url: string | null;
+  error: boolean;
   onClose: () => void;
 }) {
   const isMounted = useIsMounted();
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    // `cancelled` để không setState sau khi hộp thoại đã đóng: người dùng bấm
-    // Escape trong lúc action còn đang chạy là chuyện bình thường.
-    let cancelled = false;
-    createSharedChat(chatId)
-      .then((shareId) => {
-        if (!cancelled) setUrl(`${window.location.origin}/share/${shareId}`);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [chatId]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
