@@ -80,3 +80,51 @@ export const messages = pgTable(
     ),
   ]
 );
+
+/**
+ * Một tin nhắn trong BẢN CHÉP của cuộc trò chuyện đã chia sẻ.
+ *
+ * `createdAt` là chuỗi ISO chứ không phải Date: jsonb không có kiểu ngày, nên
+ * giá trị đọc ra khỏi cột luôn là chuỗi. Khai đúng như thứ thật sự nằm trong
+ * cột, thay vì khai Date rồi để chỗ dùng tự vỡ.
+ *
+ * KHÔNG có `feedback`: like/dislike là ý kiến riêng của chủ đoạn chat về câu
+ * trả lời, không phải nội dung cuộc trò chuyện, nên không đi ra ngoài.
+ */
+export type SharedMessage = {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  attachments: MessageAttachment[] | null;
+  createdAt: string;
+};
+
+/**
+ * Bản chép đông cứng của một cuộc trò chuyện tại thời điểm bấm chia sẻ.
+ *
+ * Vì sao CHÉP chứ không trỏ về `messages` kèm mốc thời gian: sửa một tin nhắn
+ * cũ sẽ xoá sạch mọi tin nhắn sau nó (`truncateAfterMessageId` trong
+ * api/chat/route.ts), nên cách lọc theo mốc sẽ khiến nửa cuối cuộc trò chuyện
+ * biến mất khỏi link đã gửi đi, không báo trước ai.
+ */
+export const sharedChats = pgTable(
+  "shared_chats",
+  {
+    // Chính là mã trong link công khai. uuid v4 = 122 bit ngẫu nhiên, không dò
+    // ra được — và đây là lớp bảo vệ DUY NHẤT của trang công khai.
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    // CASCADE: xoá đoạn chat là xoá luôn link. "Xoá" mà thứ đó vẫn nằm công
+    // khai trên mạng là một cái bẫy quyền riêng tư.
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    messages: jsonb("messages").$type<SharedMessage[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Hộp thoại quản lý liệt kê link của một người, mới nhất trước.
+    index("shared_chats_user_id_created_at_idx").on(table.userId, table.createdAt),
+  ]
+);

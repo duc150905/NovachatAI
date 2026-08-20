@@ -15,7 +15,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Database rules
 
-- Schema lives in `src/db/schema.ts`. Tables: `chats` (id, user_id, title, pinned, created_at), `messages` (id, chat_id → chats.id ON DELETE CASCADE, role, content, attachments, created_at).
+- Schema lives in `src/db/schema.ts`. Tables: `chats` (id, user_id, title, pinned, created_at), `messages` (id, chat_id → chats.id ON DELETE CASCADE, role, content, attachments, created_at), `shared_chats` (id, user_id, chat_id → chats.id ON DELETE CASCADE, title, messages jsonb, created_at).
+- `shared_chats.messages` is a frozen **copy**, not a view over `messages`, and it is meant to be denormalised — do not "clean it up". Editing an old message deletes every message after it, so anything computed from the live table would silently drop half of a link that had already been sent to someone. Its `id` doubles as the public slug, and the row deliberately carries no `feedback`.
+- `drizzle-kit generate` writes neither RLS policies nor journal entries for hand-written migrations. A new table needs a hand-written RLS migration (see `0006`, `0010`) **and** a matching entry added by hand to `supabase/migrations/meta/_journal.json` — the test helper runs migrations from that journal, so a missing entry skips the migration in silence.
 - Any schema change must ship with a matching migration in `supabase/migrations/` (via `drizzle-kit`, config in `drizzle.config.ts`). Never hand-edit the DB without a migration.
 - `chats.user_id` has no DB-level FK to `auth.users` (separate Supabase-managed schema) — ownership must be enforced in application code (`eq(chats.userId, user.id)`) in every route/action that touches a chat.
 

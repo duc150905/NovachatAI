@@ -1,0 +1,117 @@
+import { notFound } from "next/navigation";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { sharedChats } from "@/db/schema";
+import MarkdownContent from "@/components/chat/markdown-content";
+import type { Metadata } from "next";
+
+// Trang công khai KHÔNG được lập chỉ mục. Gửi link cho một người không có nghĩa
+// là muốn cả thế giới tra ra — ChatGPT từng để hàng nghìn đoạn chat riêng tư bị
+// tìm thấy trên Google đúng vì thiếu dòng này.
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
+
+export default async function SharedChatPage({
+  params,
+}: {
+  params: Promise<{ shareId: string }>;
+}) {
+  const { shareId } = await params;
+
+  // Chặn trước khi chạm database: cột id là kiểu uuid, nên so nó với một chuỗi
+  // bậy sẽ khiến Postgres ném lỗi kiểu và trang trả 500 thay vì 404. Ai gõ bừa
+  // vào thanh địa chỉ cũng dựng được một trang lỗi 500 — vừa xấu, vừa nói cho
+  // họ biết chuỗi nào là "sai định dạng" còn chuỗi nào là "đúng dạng nhưng
+  // không tồn tại", tức lộ ra một chút thông tin để dò.
+  const isUuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(shareId);
+  if (!isUuid) notFound();
+
+  // Không có bộ lọc theo user: đây chính là chỗ trang trở thành công khai. Thứ
+  // bảo vệ nó là mã link 122 bit không đoán ra được.
+  const [share] = await db
+    .select()
+    .from(sharedChats)
+    .where(eq(sharedChats.id, shareId))
+    .limit(1);
+
+  // Link đã xoá và link chưa từng tồn tại phải nhìn GIỐNG HỆT nhau, để không ai
+  // dò được sự tồn tại của một link bằng cách đọc thông báo lỗi.
+  if (!share) notFound();
+
+  return (
+    <div className="min-h-screen bg-nc-main" style={{ color: "var(--nc-msg-text)" }}>
+      <div className="mx-auto w-full max-w-3xl px-4 py-10">
+        <header className="mb-8 border-b pb-5" style={{ borderColor: "var(--nc-divider)" }}>
+          <h1 className="text-2xl font-semibold tracking-tight">{share.title}</h1>
+          {/* Chỉ tiêu đề và ngày. KHÔNG hiện email, tên hay ảnh đại diện của
+              người chia sẻ — trang này ra thế giới, còn danh tính của họ không
+              phải thứ họ chọn chia sẻ. */}
+          <p className="mt-1.5 text-[13px]" style={{ color: "var(--nc-sb-muted)" }}>
+            Chia sẻ ngày {share.createdAt.toLocaleDateString("vi-VN")}
+          </p>
+        </header>
+
+        <div className="space-y-8">
+          {share.messages.map((message) => (
+            <article key={message.id}>
+              <p
+                className="mb-2 text-[13px] font-medium"
+                style={{ color: "var(--nc-sb-muted)" }}
+              >
+                {message.role === "user" ? "Người dùng" : "NovaChat"}
+              </p>
+
+              {message.attachments && message.attachments.length > 0 && (
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {message.attachments.map((file, index) => (
+                    <AttachmentPreview key={index} file={file} />
+                  ))}
+                </div>
+              )}
+
+              <div className="text-[15px] leading-relaxed break-words">
+                <MarkdownContent>{message.content}</MarkdownContent>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Ảnh hiện thẳng, tệp khác hiện tên. Tệp đính kèm trong app này lưu dạng data
+ * URL ngay trong database (xem src/lib/attachments.ts), nên trang công khai
+ * hiện được chúng mà không cần quyền truy cập kho lưu trữ nào.
+ */
+function AttachmentPreview({
+  file,
+}: {
+  file: { mediaType: string; filename?: string; url: string };
+}) {
+  if (file.mediaType.startsWith("image/")) {
+    return (
+      // Dùng <img> chứ không phải next/image: nguồn là data URL nằm sẵn trong
+      // database, không phải tệp mà bộ tối ưu ảnh của Next có thể xử lý.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={file.url}
+        alt={file.filename ?? "Ảnh đính kèm"}
+        className="max-h-64 rounded-xl border"
+        style={{ borderColor: "var(--nc-divider)" }}
+      />
+    );
+  }
+
+  return (
+    <span
+      className="rounded-lg border px-2.5 py-1.5 text-[13px]"
+      style={{ borderColor: "var(--nc-divider)" }}
+    >
+      {file.filename ?? "Tệp đính kèm"}
+    </span>
+  );
+}

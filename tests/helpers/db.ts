@@ -71,7 +71,9 @@ export async function ensureTestSchema() {
  * CASCADE để cuốn theo `messages` qua khoá ngoại.
  */
 export async function resetTables() {
-  await testDb.execute(sql`TRUNCATE TABLE "messages", "chats" RESTART IDENTITY CASCADE`);
+  await testDb.execute(
+    sql`TRUNCATE TABLE "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
+  );
 }
 
 export async function closeTestDb() {

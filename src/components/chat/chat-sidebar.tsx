@@ -8,6 +8,7 @@ import { logout } from "@/app/(auth)/actions";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
+import PublicLinksDialog from "./public-links-dialog";
 import {
   LogOut,
   Sparkles,
@@ -18,6 +19,7 @@ import {
   Moon,
   Plus,
   PanelLeft,
+  Link2,
 } from "lucide-react";
 
 interface ChatSidebarProps {
@@ -66,6 +68,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
+  const [showPublicLinks, setShowPublicLinks] = useState<boolean>(false);
   const [currentTheme, setCurrentTheme] = useState<"light" | "dark">("dark");
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -388,6 +391,20 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                 </div>
               ) : (
                 <div className="space-y-0.5">
+                  {/* Cùng chỗ Gemini đặt ("Settings & help → Your public links"):
+                      link chia sẻ là vật thể riêng, sống độc lập với đoạn chat
+                      sinh ra nó, nên chỗ quản nó không nằm trong menu đoạn chat. */}
+                  <button
+                    onClick={() => {
+                      setShowSettings(false);
+                      setShowPublicLinks(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                  >
+                    <Link2 className="h-4 w-4 text-nc-muted" />
+                    <span>Link công khai của bạn</span>
+                  </button>
+
                   <button
                     onClick={() => setShowThemeSubmenu(true)}
                     className="w-full flex items-center justify-between px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
@@ -461,6 +478,8 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           </div>
         )}
       </div>
+
+      {showPublicLinks && <PublicLinksDialog onClose={() => setShowPublicLinks(false)} />}
     </aside>
   );
 }
