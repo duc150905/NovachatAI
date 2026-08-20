@@ -20,6 +20,15 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
+/**
+ * Chờ bấy lâu rồi mới hiện toast "đang tạo tài liệu".
+ *
+ * 400ms là ngưỡng quen thuộc của các bộ chỉ báo tải: dài hơn cái chớp mắt nên
+ * việc nhanh không kịp làm phiền ai, mà vẫn ngắn hơn nhiều so với lúc người ta
+ * bắt đầu nghi nút bấm hỏng.
+ */
+const PENDING_TOAST_DELAY_MS = 400;
+
 interface ChatMenuProps {
   sessions: ChatSession[];
 }
@@ -137,16 +146,34 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
     ) => {
       if (!session) return;
       setIsMenuOpen(false);
-      // Toast dạng "ở lại": không biết trước dựng tệp mất bao lâu. Một cuộc trò
-      // chuyện dài mất quá 4 giây, mà toast thường tự tắt sau 4 giây — lời nhắn
-      // sẽ biến mất đúng lúc người dùng còn đang chờ và tưởng nút bấm hỏng.
-      showToast(pendingMessage, { sticky: true });
+
+      // Toast "đang tạo" HOÃN lại một nhịp thay vì hiện ngay: đoạn chat ngắn
+      // dựng xong trong vài trăm mili giây, và một thông báo loé lên rồi tắt
+      // ngay còn khó chịu hơn là không có gì. Chỉ việc nào thật sự phải chờ mới
+      // đáng nói ra.
+      //
+      // Và khi đã hiện thì nó ở lại (`sticky`) tới lúc xong: toast thường tự
+      // tắt sau 4 giây, mà cuộc trò chuyện dài mất lâu hơn thế — lời nhắn sẽ
+      // biến mất đúng lúc người dùng còn đang chờ và tưởng nút bấm hỏng.
+      let pendingShown = false;
+      const pendingTimer = setTimeout(() => {
+        pendingShown = true;
+        showToast(pendingMessage, { sticky: true });
+      }, PENDING_TOAST_DELAY_MS);
+
+      // `hide` chỉ đúng cho nhánh thành công. Ở nhánh lỗi, toast lỗi đã đè lên
+      // rồi — gọi hideToast() nữa là xoá mất chính thông báo lỗi đó.
+      const stopPending = (hide: boolean) => {
+        clearTimeout(pendingTimer);
+        if (hide && pendingShown) hideToast();
+      };
+
       startTransition(async () => {
         let objectUrl: string | null = null;
         try {
           const response = await fetch(`/api/chat/${session.id}/${format}`);
           if (!response.ok) {
-            // Toast lỗi đè lên toast "đang tạo" và tự tắt như bình thường.
+            stopPending(false);
             showToast(failureMessage);
             return;
           }
@@ -163,9 +190,10 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
           link.remove();
           // Tắt hẳn thay vì hiện thêm "đã xong": trình duyệt đã có thanh tải
           // xuống của riêng nó, thông báo thứ hai chỉ là tiếng ồn.
-          hideToast();
+          stopPending(true);
         } catch (err) {
           console.error(`Export ${format} error:`, err);
+          stopPending(false);
           showToast(failureMessage);
         } finally {
           if (objectUrl) URL.revokeObjectURL(objectUrl);
