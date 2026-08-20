@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildChatDocx, type DocxMessage } from "@/lib/docx/chat-document";
-import { bufferXml } from "./helpers/docx";
+import { bufferXml, stylesXml } from "./helpers/docx";
 
 const CREATED = new Date("2026-08-20T03:00:00Z");
 
@@ -67,5 +67,60 @@ describe("buildChatDocx", () => {
   it("KHÔNG chép emoji đi mất — khác bản PDF", async () => {
     const xml = await xmlOf([message({ content: "xong rồi 🎉" })]);
     expect(xml).toContain("🎉");
+  });
+});
+
+describe("khoảng cách và kiểu chữ", () => {
+  it("có khai giãn cách — bản xuất đầu tiên KHÔNG có thẻ nào và bị chê là chật", async () => {
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      messages: [message({ content: "đoạn một\n\nđoạn hai" })],
+      truncated: false,
+    });
+    // Giãn cách mặc định nằm ở styles.xml chứ không phải trên từng đoạn trong
+    // document.xml — đó là cách docx khai "mặc định cho cả tài liệu". Bản xuất
+    // đầu tiên không có style nào nên cũng không có thẻ này ở đâu cả.
+    const styles = await stylesXml(buffer);
+    expect(styles).toContain("<w:spacing");
+    expect(styles).toMatch(/w:line="276"/);
+  });
+
+  it("khai cỡ chữ mặc định, không để Word tự đoán", async () => {
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      messages: [message()],
+      truncated: false,
+    });
+    const styles = await stylesXml(buffer);
+    expect(styles).toContain('<w:sz w:val="22"');
+    expect(styles).toContain('w:ascii="Calibri"');
+  });
+
+  it("mỗi dòng trong khối code KHÔNG lĩnh khoảng cách dưới của đoạn thường", async () => {
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      messages: [message({ content: "```ts\nmot();\nhai();\nba();\n```" })],
+      truncated: false,
+    });
+    const doc = await bufferXml(buffer);
+    const styles = await stylesXml(buffer);
+    // Ba dòng mã phải mang style riêng...
+    expect((doc.match(/w:val="NcCode"/g) ?? []).length).toBe(3);
+    // ...và style đó phải đặt khoảng cách dưới về 0, nếu không cả khối giãn đôi.
+    expect(styles).toMatch(/NcCode[\s\S]*?w:after="0"/);
+  });
+
+  it("nhãn lượt nói có khoảng trống phía TRÊN để tách hai lượt", async () => {
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      messages: [message()],
+      truncated: false,
+    });
+    const styles = await stylesXml(buffer);
+    expect(styles).toMatch(/NcRole[\s\S]*?w:before="360"/);
   });
 });

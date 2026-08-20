@@ -12,6 +12,7 @@ import type { MessageAttachment } from "@/db/schema";
 import { attachmentUrlBytes } from "@/lib/attachments";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
+import { DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
 
 export type DocxMessage = {
   id: string;
@@ -84,10 +85,10 @@ export async function buildChatDocx({
   for (const message of messages) {
     children.push(
       new Paragraph({
+        style: ROLE_STYLE_ID,
         children: [
           new TextRun({
             text: message.role === "user" ? "Người dùng:" : "NovaChat:",
-            bold: true,
           }),
         ],
       })
@@ -139,6 +140,9 @@ export async function buildChatDocx({
 
   const doc = new Document({
     title,
+    // Không khai style thì tệp sinh ra KHÔNG có lấy một thẻ <w:spacing> nào —
+    // Word hiện đúng thứ tệp nói, và thứ tệp nói là "các đoạn dính liền nhau".
+    styles: DOCX_STYLES,
     // Cấu hình đánh số lấy từ chính module dựng (markdown-to-docx), không khai
     // lại ở đây: hai chỗ khai riêng sẽ lệch nhau lúc nào không hay, và biểu
     // hiện là danh sách đánh số mất sạch số mà không báo lỗi gì.

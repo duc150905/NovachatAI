@@ -17,6 +17,7 @@ import {
   parseMarkdown,
   type Definitions,
 } from "@/lib/markdown/parse-markdown";
+import { CODE_STYLE_ID } from "./styles";
 
 /**
  * Font đơn cách cho code. "Courier New" thay vì một font đẹp hơn vì nó có sẵn
@@ -229,10 +230,15 @@ function blocks(
         // Mỗi dòng một Paragraph: Word không có khái niệm "khối code", và một
         // Paragraph chứa cả khối sẽ bị bẻ dòng theo lề thay vì giữ nguyên xuống
         // dòng của mã.
+        //
+        // Dùng style CODE_STYLE_ID chứ không chỉ đặt font trên từng run: style
+        // mang theo cả khoảng cách dưới = 0, nếu không mỗi DÒNG mã lại lĩnh 8pt
+        // mặc định và cả khối bị giãn đôi ra.
         out.push(
           ...node.value.split("\n").map(
             (line) =>
               new Paragraph({
+                style: CODE_STYLE_ID,
                 children: [new TextRun({ text: line, font: MONO_FONT })],
               })
           )
