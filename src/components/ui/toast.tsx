@@ -12,33 +12,53 @@ import { useIsMounted } from "@/hooks/use-is-mounted";
  * nhiều toast là chuyện chưa ai cần, mà lại kéo theo quản lý hàng đợi.
  */
 
-const ToastContext = createContext<{ showToast: (message: string) => void } | null>(null);
+/**
+ * `sticky` = ở lại cho tới khi có toast khác đè lên hoặc ai đó gọi hideToast().
+ *
+ * Có để phục vụ những việc KHÔNG biết trước bao lâu thì xong — xuất PDF/Word
+ * chẳng hạn. Một cuộc trò chuyện dài mất quá 4 giây để dựng tệp, mà toast tự
+ * tắt sau 4 giây thì lời nhắn "đang tạo" biến mất đúng lúc người dùng cần nó
+ * nhất và họ tưởng nút bấm hỏng.
+ */
+type ToastOptions = { sticky?: boolean };
+
+const ToastContext = createContext<{
+  showToast: (message: string, options?: ToastOptions) => void;
+  hideToast: () => void;
+} | null>(null);
 
 const VISIBLE_MS = 4000;
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [message, setMessage] = useState<string | null>(null);
+  const [sticky, setSticky] = useState(false);
   // Đổi khoá mỗi lần hiện, để thông báo mới luôn đặt lại đồng hồ tự ẩn kể cả
   // khi nội dung trùng hệt thông báo đang hiện.
   const [key, setKey] = useState(0);
   const mounted = useIsMounted();
 
-  const showToast = useCallback((next: string) => {
+  const showToast = useCallback((next: string, options?: ToastOptions) => {
     setMessage(next);
+    setSticky(options?.sticky === true);
     setKey((k) => k + 1);
+  }, []);
+
+  const hideToast = useCallback(() => {
+    setMessage(null);
+    setSticky(false);
   }, []);
 
   // Ghi nhớ value của context: showToast đã ổn định nhờ useCallback, nhưng
   // nếu không bọc useMemo thì object { showToast } vẫn được tạo mới mỗi lần
   // render (do message/key đổi), khiến mọi consumer của useToast() render lại
   // dù showToast không đổi.
-  const value = useMemo(() => ({ showToast }), [showToast]);
+  const value = useMemo(() => ({ showToast, hideToast }), [showToast, hideToast]);
 
   useEffect(() => {
-    if (message === null) return;
+    if (message === null || sticky) return;
     const timer = setTimeout(() => setMessage(null), VISIBLE_MS);
     return () => clearTimeout(timer);
-  }, [message, key]);
+  }, [message, key, sticky]);
 
   return (
     <ToastContext.Provider value={value}>

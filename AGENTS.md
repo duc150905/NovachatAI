@@ -11,7 +11,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - DB: Drizzle ORM + `postgres` over Supabase Postgres
 - AI: Vercel AI SDK (`ai` v6) + `@ai-sdk/google` (Gemini), streaming via `streamText`
 - UI: Tailwind CSS v4, `react-markdown` + `remark-gfm`, hand-rolled syntax highlighter (no Prism/Shiki)
-- PDF export: `@react-pdf/renderer`, driven from the same `unified` + `remark-parse` + `remark-gfm` AST the screen renders, so both agree on what a piece of markdown means (`src/lib/pdf/`)
+- Document export: PDF via `@react-pdf/renderer` (`src/lib/pdf/`), Word via `docx` (`src/lib/docx/`)
+- The markdown **parser** is shared by all three outputs — screen, PDF, Word — from `src/lib/markdown/parse-markdown.ts`, so none of them can disagree about what a piece of markdown means. The three **renderers** are deliberately separate: they have nothing in common but the shape of the loop, and one abstraction over all three would be harder than the three of them. Share the parse, not the render.
 
 # Database rules
 
