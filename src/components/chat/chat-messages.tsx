@@ -211,8 +211,12 @@ export default function ChatMessages({
       onTouchMove={handleTouchOrKey}
       onKeyDown={handleTouchOrKey}
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto mt-14"
-      style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
+      // scrollbar-none: khung này cố ý không có thanh cuộn. Trước đây khai
+      // bằng inline style `scrollbarWidth: "none"` — chỉ Firefox và Chrome mới
+      // đây hiểu, mà app lại có ::-webkit-scrollbar tuỳ biến nên Chrome đi theo
+      // đường webkit và vẫn vẽ thanh. Class trong globals.css khai cả hai.
+      className="flex-1 overflow-y-auto mt-14 scrollbar-none"
+      style={{ borderBottom: "1px solid var(--nc-divider)" }}
     >
       <div ref={contentRef} className="w-full pb-4">
         {messages.map((msg, index) => {
