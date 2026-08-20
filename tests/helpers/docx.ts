@@ -20,3 +20,11 @@ export async function documentXml(children: (Paragraph | Table)[]): Promise<stri
   if (!file) throw new Error("Tệp docx sinh ra không có word/document.xml");
   return file.async("string");
 }
+
+/** Đọc XML thân tài liệu từ một buffer .docx đã đóng gói sẵn. */
+export async function bufferXml(buffer: Buffer): Promise<string> {
+  const zip = await JSZip.loadAsync(buffer);
+  const file = zip.file("word/document.xml");
+  if (!file) throw new Error("Tệp docx sinh ra không có word/document.xml");
+  return file.async("string");
+}
