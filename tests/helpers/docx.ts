@@ -1,5 +1,6 @@
 import { Document, Packer, type Paragraph, type Table } from "docx";
 import JSZip from "jszip";
+import { NUMBERING_CONFIG } from "@/lib/docx/markdown-to-docx";
 
 /**
  * Đóng gói vài phần tử thành một tài liệu rồi trả về XML thân tài liệu.
@@ -9,7 +10,10 @@ import JSZip from "jszip";
  * đầu bằng PK" thì xanh cả khi tài liệu rỗng, tức là không kiểm gì cả.
  */
 export async function documentXml(children: (Paragraph | Table)[]): Promise<string> {
-  const doc = new Document({ sections: [{ children }] });
+  // Phải khai CÙNG cấu hình đánh số mà tài liệu thật dùng, nếu không docx phát
+  // ra <w:numPr> mà không có <w:numId> và danh sách đánh số mất sạch số — test
+  // sẽ đỏ vì lý do chẳng liên quan gì tới thứ đang được kiểm.
+  const doc = new Document({ numbering: NUMBERING_CONFIG, sections: [{ children }] });
   const buffer = await Packer.toBuffer(doc);
   const zip = await JSZip.loadAsync(buffer);
   const file = zip.file("word/document.xml");
