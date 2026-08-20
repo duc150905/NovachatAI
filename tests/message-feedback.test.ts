@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { and, eq } from "drizzle-orm";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { chats, messages } from "@/db/schema";
+import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 
 /**
  * Ai đang "đăng nhập" trong lượt test hiện tại. Đổi biến này giữa các test chính
@@ -119,14 +120,17 @@ describe("setMessageFeedback", () => {
     expect(row.feedback).toBeNull();
   });
 
-  it("cắt lý do quá dài xuống 200 ký tự", async () => {
+  it("cắt lý do quá dài xuống đúng trần dùng chung với ô nhập", async () => {
     const { setMessageFeedback } = await import("@/app/chat/actions");
     await seedChat(USER_A, "msg-5");
     currentUserId = USER_A;
 
-    await setMessageFeedback("msg-5", "down", "x".repeat(5000));
+    await setMessageFeedback("msg-5", "down", "x".repeat(MAX_FEEDBACK_REASON_LENGTH * 5));
     const [row] = await readMessage("msg-5");
-    expect(row.feedbackReason).toHaveLength(200);
+    // Đọc hằng số chứ không gõ lại con số: ô nhập ở client giới hạn theo đúng
+    // hằng số này, nên nếu ai đó đổi nó mà quên một bên, test phải đỏ chứ không
+    // được im lặng đi theo.
+    expect(row.feedbackReason).toHaveLength(MAX_FEEDBACK_REASON_LENGTH);
   });
 });
 

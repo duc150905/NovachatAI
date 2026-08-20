@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useIsMounted } from "@/hooks/use-is-mounted";
+import { LOGO_GRADIENT } from "@/lib/brand";
+import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 
 /**
  * Hỏi lý do khi người dùng bấm không thích, theo mẫu của Gemini.
@@ -11,6 +13,10 @@ import { useIsMounted } from "@/hooks/use-is-mounted";
  * Danh sách lý do CỐ TÌNH ngắn hơn mẫu: mẫu có thêm mục về tính năng cá nhân
  * hoá, mà NovaChat không có tính năng đó — để lại thì thành một lựa chọn không
  * ai chọn đúng được.
+ *
+ * Bản đầu gửi đi ngay khi bấm một thẻ. Giờ thẻ chỉ là CHỌN, và có thêm ô cho
+ * người dùng viết bằng lời của họ: bốn nhãn cố định không đủ để nói "câu trả
+ * lời bịa ra một hàm không tồn tại" — mà đó mới là thứ đáng đọc.
  */
 
 const REASONS = [
@@ -27,6 +33,8 @@ interface FeedbackDialogProps {
 
 export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProps) {
   const mounted = useIsMounted();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [detail, setDetail] = useState("");
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -35,6 +43,27 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  const trimmedDetail = detail.trim();
+  // Gửi được khi có ít nhất một trong hai. Không ép chọn thẻ: người ta có thể
+  // chỉ muốn kể lại chuyện gì xảy ra mà không thấy nhãn nào đúng.
+  const canSubmit = selected !== null || trimmedDetail.length > 0;
+
+  // Ô nhập bị giới hạn theo phần CÒN LẠI sau khi trừ nhãn, để chuỗi ghép lại
+  // luôn vừa trần của server. Cắt âm thầm ở server là kiểu mất chữ tệ nhất:
+  // người dùng thấy mình gõ được, gửi xong mới mất.
+  const prefixLength = selected ? selected.length + 2 : 0;
+  const detailLimit = MAX_FEEDBACK_REASON_LENGTH - prefixLength;
+  const remaining = detailLimit - detail.length;
+
+  const submit = () => {
+    if (!canSubmit) return;
+    const reason =
+      selected && trimmedDetail
+        ? `${selected}: ${trimmedDetail}`
+        : selected ?? trimmedDetail;
+    onSelect(reason);
+  };
 
   if (!mounted) return null;
 
@@ -73,17 +102,75 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
         </p>
 
         <div className="flex flex-wrap gap-2 mt-4">
-          {REASONS.map((reason) => (
+          {REASONS.map((reason) => {
+            const isOn = selected === reason;
+            return (
+              <button
+                key={reason}
+                type="button"
+                // Bấm lại thẻ đang chọn để bỏ chọn — không có cách nào khác để
+                // gỡ, và chọn nhầm một nhãn rồi không rút lại được thì khó chịu.
+                onClick={() => setSelected(isOn ? null : reason)}
+                aria-pressed={isOn}
+                className="rounded-full border px-3.5 py-2 text-[13px] transition cursor-pointer"
+                style={
+                  isOn
+                    ? { backgroundImage: LOGO_GRADIENT, borderColor: "transparent", color: "#fff" }
+                    : { borderColor: "var(--nc-popup-border)" }
+                }
+                onMouseEnter={(e) => {
+                  if (!isOn) e.currentTarget.style.backgroundColor = "var(--nc-popup-hover)";
+                }}
+                onMouseLeave={(e) => {
+                  if (!isOn) e.currentTarget.style.backgroundColor = "transparent";
+                }}
+              >
+                {reason}
+              </button>
+            );
+          })}
+        </div>
+
+        <textarea
+          value={detail}
+          onChange={(e) => setDetail(e.target.value.slice(0, detailLimit))}
+          maxLength={detailLimit}
+          rows={3}
+          placeholder="Kể rõ hơn giúp NovaChat (không bắt buộc)"
+          className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[14px] outline-none focus:ring-0"
+          style={{
+            backgroundColor: "var(--nc-input-bg)",
+            borderColor: "var(--nc-input-border)",
+            color: "var(--nc-input-text)",
+          }}
+        />
+
+        <div className="mt-3 flex items-center justify-between gap-3">
+          {/* Chỉ đếm khi đã gần chạm trần. Hiện suốt thì thành một con số nhấp
+              nháy vô nghĩa bên cạnh ô nhập. */}
+          <span className="text-[12px] opacity-60">
+            {remaining <= 50 ? `Còn ${remaining} ký tự` : ""}
+          </span>
+
+          <div className="flex items-center gap-2">
             <button
-              key={reason}
               type="button"
-              onClick={() => onSelect(reason)}
+              onClick={onClose}
               className="rounded-full border px-3.5 py-2 text-[13px] transition cursor-pointer hover:bg-nc-popup-hover"
               style={{ borderColor: "var(--nc-popup-border)" }}
             >
-              {reason}
+              Huỷ
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={submit}
+              disabled={!canSubmit}
+              className="rounded-full px-4 py-2 text-[13px] font-medium text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={{ backgroundImage: LOGO_GRADIENT }}
+            >
+              Gửi
+            </button>
+          </div>
         </div>
       </div>
     </div>,
