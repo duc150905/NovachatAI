@@ -74,7 +74,8 @@
   --code-variable:  #953800; /* 6.94:1 */
 
   /* Scrollbar */
-  --nc-scrollbar: rgba(0, 0, 0, 0.18);
+  --nc-scrollbar: rgba(0, 0, 0, 0.28);
+  --nc-scrollbar-hover: rgba(0, 0, 0, 0.45);
 
   /* Tailwind compat */
   --background: #ffffff;
@@ -132,7 +133,8 @@
   --nc-code-header: #25262a;
 
   /* Scrollbar */
-  --nc-scrollbar: rgba(255, 255, 255, 0.10);
+  --nc-scrollbar: rgba(255, 255, 255, 0.22);
+  --nc-scrollbar-hover: rgba(255, 255, 255, 0.38);
 
   /* Tailwind compat */
   --background: #131314;
@@ -203,13 +205,55 @@ body {
 /* ═══════════════════════════════════════
    SCROLLBAR
 ═══════════════════════════════════════ */
-::-webkit-scrollbar { width: 4px; height: 4px; }
+/* Vùng bấm 10px, nhưng thanh NHÌN chỉ dày 6px.
+ *
+ * Mẹo ở đây là viền trong suốt 2px cộng background-clip: padding-box — màu chỉ
+ * tô phần trong viền, còn chuột thì vẫn bắt được cả 10px. Bản cũ để 4px: nhìn
+ * thanh mảnh thì đẹp, nhưng 4px là quá hẹp để trỏ chuột vào mà kéo, nhất là
+ * thanh cuộn ngang trong khối code.
+ *
+ * Màu cũng đậm lên: bản cũ để alpha 0.10 ở chế độ tối, gần như không thấy — mà
+ * một thanh cuộn không thấy thì rộng bao nhiêu cũng vô nghĩa. Và hover trước
+ * đây dùng filter: brightness(), thứ gần như không đổi gì trên một màu trắng
+ * mờ; giờ đổi hẳn sang một biến màu đậm hơn. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb {
-  background: var(--nc-scrollbar);
-  border-radius: 4px;
+  /* background-color, KHÔNG dùng shorthand `background`: shorthand ghi đè cả
+     background-clip khai ngay dưới, và bản đầu tiên đã mất sạch màu vì thế —
+     CSS biên dịch ra `background-color: ;` rỗng, tức thanh cuộn trong suốt. */
+  background-color: var(--nc-scrollbar);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
 }
-::-webkit-scrollbar-thumb:hover { filter: brightness(1.2); }
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--nc-scrollbar-hover);
+}
+/* Góc nơi thanh dọc gặp thanh ngang — để trống thì Firefox/Chrome vẽ một ô
+   xám vuông không ăn nhập với phần còn lại. */
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* Firefox không có ::-webkit-scrollbar, chỉ nhận scrollbar-width (auto/thin/
+   none) và scrollbar-color.
+ *
+ * PHẢI bọc trong @supports: `scrollbar-width` KẾ THỪA xuống mọi phần tử, và khi
+ * nó khác `auto` thì Chrome chuyển sang vẽ thanh cuộn chuẩn, bỏ qua sạch mọi
+ * luật ::-webkit-scrollbar phía trên. Khai trần ở `html` chính là tự vô hiệu
+ * hoá phần vừa viết — bản đầu tiên mắc đúng lỗi này, đo ra 15px thay vì 10px. */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--nc-scrollbar) transparent;
+  }
+}
+
+/* Ẩn hẳn thanh cuộn cho những khung cố ý không muốn có — hiện chỉ có danh sách
+   tin nhắn. Phải khai CẢ HAI: `scrollbar-width` cho Firefox, và luật webkit,
+   vì khi đã có ::-webkit-scrollbar tuỳ biến ở trên thì Chrome đi theo đường
+   webkit và có thể bỏ qua scrollbar-width. */
+.scrollbar-none { scrollbar-width: none; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
 
 /* ═══════════════════════════════════════
    ANIMATIONS
