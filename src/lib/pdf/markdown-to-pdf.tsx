@@ -1,21 +1,15 @@
 import type { ReactElement, ReactNode } from "react";
 import { Text, View } from "@react-pdf/renderer";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import remarkGfm from "remark-gfm";
-import type { Definition, Root, RootContent, PhrasingContent } from "mdast";
+import type { RootContent, PhrasingContent } from "mdast";
+import {
+  collectDefinitions,
+  emptyDefinitions,
+  parseMarkdown,
+  type Definitions,
+} from "@/lib/markdown/parse-markdown";
 import { pdfStyles } from "./styles";
 import { PDF_MONO_FONT_FAMILY } from "./fonts";
 import { stripEmoji } from "./strip-emoji";
-
-/**
- * Dùng ĐÚNG bộ parser mà react-markdown dùng trên màn hình (unified +
- * remark-parse + remark-gfm). Nếu bản PDF tự parse bằng cách khác, hai bản sẽ
- * hiểu cùng một đoạn markdown theo hai kiểu, và không có gì báo cho ta biết.
- */
-function parse(markdown: string): Root {
-  return unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root;
-}
 
 /**
  * Ngân sách ký tự/dòng cho khối code — tự bẻ dòng THEO TRỤC NGANG trước khi
@@ -100,33 +94,6 @@ function wrapCodeText(value: string): string {
  * trong TOÀN cây trước khi dựng, vì thứ tự xuất hiện trong markdown không đảm
  * bảo definition đứng trước chỗ dùng nó.
  */
-type Definitions = {
-  links: Map<string, Definition>;
-  footnotes: Map<string, RootContent[]>;
-};
-
-function collectDefinitions(nodes: RootContent[], defs: Definitions): void {
-  for (const node of nodes) {
-    switch (node.type) {
-      case "definition":
-        defs.links.set(node.identifier, node);
-        break;
-      case "footnoteDefinition":
-        defs.footnotes.set(node.identifier, node.children);
-        collectDefinitions(node.children, defs);
-        break;
-      case "blockquote":
-        collectDefinitions(node.children, defs);
-        break;
-      case "list":
-        node.children.forEach((item) => collectDefinitions(item.children, defs));
-        break;
-      default:
-        break;
-    }
-  }
-}
-
 /**
  * Dựng phần chữ nội dòng. Trả về ReactNode chứ không phải phần tử khối, vì
  * react-pdf chỉ cho lồng Text trong Text — bọc bằng View ở đây sẽ cắt đứt dòng
@@ -364,8 +331,8 @@ function blocks(nodes: RootContent[], key: string, defs: Definitions): ReactElem
 }
 
 export function renderMarkdown(markdown: string): ReactElement[] {
-  const root = parse(markdown);
-  const defs: Definitions = { links: new Map(), footnotes: new Map() };
+  const root = parseMarkdown(markdown);
+  const defs = emptyDefinitions();
   collectDefinitions(root.children, defs);
   return blocks(root.children, "md", defs);
 }
