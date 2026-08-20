@@ -13,6 +13,7 @@ import {
 import { eq, and, desc, asc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -203,11 +204,13 @@ export async function setMessageFeedback(
     throw new Error("Không tìm thấy tin nhắn hoặc không có quyền truy cập");
   }
 
-  // Cùng cách renameChatSession giới hạn `title`: cắt về tối đa 200 ký tự để một
-  // request tự ghép tay không nhét được vào DB một chuỗi vài trăm KB. Chuỗi rỗng
+  // Cùng cách renameChatSession giới hạn `title`: cắt về một trần cứng để một
+  // request tự ghép tay không nhét được vào DB một chuỗi vài trăm KB. Con số
+  // lấy từ MAX_FEEDBACK_REASON_LENGTH — CÙNG hằng số mà ô nhập ở client dùng,
+  // nên không bao giờ có chuyện client cho gõ nhiều hơn server giữ. Chuỗi rỗng
   // sau khi trim (kể cả chuỗi toàn khoảng trắng) trở thành null thay vì "" — để
   // không tồn tại một "lý do" rỗng khác với việc không có lý do.
-  const trimmedReason = reason?.trim().slice(0, 200) || null;
+  const trimmedReason = reason?.trim().slice(0, MAX_FEEDBACK_REASON_LENGTH) || null;
 
   await db
     .update(messages)

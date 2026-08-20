@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
+import { ACCENT, ACCENT_GRADIENT, LOGO_GRADIENT } from "@/lib/brand";
 import {
   LogOut,
   Sparkles,
@@ -26,18 +27,12 @@ interface ChatSidebarProps {
   initialSessions: ChatSession[];
 }
 
-const ACCENT = "#8B5CF6";
-
 const COLLAPSED_WIDTH = 68;
 const SIDEBAR_WIDTH = 300;
 // Dưới ngưỡng này thì tự thu sidebar về dạng icon: vùng chat bị giới hạn ở
 // max-w-3xl (768px), cộng 300px sidebar là ~1068px — hẹp hơn nữa thì khung chat
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
-const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
-// Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
-// để hai màn hình nhìn là cùng một thương hiệu.
-const LOGO_GRADIENT = "linear-gradient(to top right, #a855f7, #3b82f6)";
 
 // Helper: apply theme to <html>
 function applyTheme(theme: "light" | "dark") {
