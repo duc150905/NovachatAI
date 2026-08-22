@@ -78,6 +78,13 @@
       "when": 1787221580809,
       "tag": "0010_shared_chats_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1787370223872,
+      "tag": "0011_mushy_gauntlet",
+      "breakpoints": true
     }
   ]
 }

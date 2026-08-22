@@ -53,6 +53,17 @@ export const messages = pgTable(
     // Chỉ có nghĩa khi feedback = "down". Bỏ dấu hoặc đổi sang "up" thì phải xoá
     // cột này cùng lúc, xem setMessageFeedback.
     feedbackReason: text("feedback_reason"),
+    // Model THẬT SỰ đã sinh ra câu trả lời này — không phải model được yêu cầu.
+    // Hai thứ đó khác nhau khi chuỗi tụt xuống mắt xích dự phòng, và nhãn hiển
+    // thị cho người dùng phải nói đúng cái đã chạy.
+    //
+    // NULL = tin nhắn có trước tính năng chọn model, hoặc tin nhắn của người
+    // dùng. Cố ý KHÔNG backfill: những hàng đó thật sự không biết model nào đã
+    // trả lời, và điền bừa một giá trị là nói dối ngay trong giao diện.
+    //
+    // Là `text` tự do chứ không phải enum: model bị gỡ khỏi MODEL_TIERS sau này
+    // vẫn phải đọc lại được từ những tin nhắn cũ (xem getModelDisplayName).
+    model: text("model"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
