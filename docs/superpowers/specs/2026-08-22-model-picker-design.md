@@ -183,28 +183,60 @@ Request đến
 Một model hết lượt thì cả app chỉ vấp đúng một lần trong ngày, và cú vấp đó người
 dùng không thấy vì client tự thử lại.
 
-**Mã lỗi trả về**, theo đúng kiểu route này đang dùng (`"ATTACHMENTS_TOO_LARGE"` với
-status 413 ở `route.ts:158`) — thân phản hồi là chuỗi trần, không phải JSON:
+**Hai đường báo lỗi, vì hai tình huống xảy ra ở hai thời điểm khác nhau.** Chỗ này
+đọc kỹ — thiết kế đầu tiên viết sai và chỉ lộ ra khi đọc `route.ts`.
 
-| Tình huống | Status | Thân phản hồi | Client làm gì |
+Khi 429 xảy ra thì `streamText` **đã trả Response và đã gửi header đi rồi**. Không
+đặt được HTTP status nữa. Lỗi chỉ đi ra được qua chính luồng đang mở.
+
+| Tình huống | Xảy ra lúc nào | Đường báo | Client làm gì |
 |---|---|---|---|
-| Model vừa chết, chuỗi còn mắt xích khác | 503 | `MODEL_EXHAUSTED` | gửi lại **một** lần |
-| Cả chuỗi đã cạn | 429 | `ALL_MODELS_EXHAUSTED` | hiện thông báo kèm giờ reset, **không** gửi lại |
+| Cả chuỗi đang cooldown | **trước** khi gọi model | `new Response("ALL_MODELS_EXHAUSTED", { status: 429 })` | hiện thông báo kèm giờ reset, **không** gửi lại |
+| Model chết ngay lúc gọi | **sau** khi luồng đã mở | `onError` của `toUIMessageStream` trả chuỗi `"MODEL_EXHAUSTED"` | gửi lại **một** lần |
 
-Hai mã phải khác nhau. Nếu dùng chung một mã thì client không phân biệt được "thử
-lại đi, còn đường" với "hết thật rồi", và đó chính là chỗ sinh ra vòng lặp vô hạn
-nêu ở phần rủi ro.
+Đường thứ nhất là `Response` thật với status thật, đúng khuôn
+`"ATTACHMENTS_TOO_LARGE"` ở `route.ts:158`.
 
-**Độ dài cooldown suy từ thông báo lỗi**, không đoán:
+Đường thứ hai đi qua `onError?: (error: unknown) => string` của
+`toUIMessageStream` — chuỗi trả về từ callback đó chính là `error.message` mà
+client nhận được. `chat-client.tsx:362` đã so chuỗi kiểu này sẵn
+(`error.message.includes("ATTACHMENTS_TOO_LARGE")`), nên đây là khuôn có sẵn của dự
+án chứ không phải phát minh mới.
 
-| Loại lỗi | Nhận biết | Cooldown |
+Việc ghi cooldown xảy ra **trong** `onError`, trước khi trả chuỗi về. Nhờ vậy lần
+gửi lại của client đã thấy cooldown và bỏ qua model vừa chết.
+
+Hai chuỗi phải khác nhau. Dùng chung một chuỗi thì client không phân biệt được "thử
+lại đi, còn đường" với "hết thật rồi" — đó chính là chỗ sinh ra vòng lặp vô hạn nêu
+ở phần rủi ro.
+
+**Độ dài cooldown đọc từ thân lỗi, không đoán.** Google trả về một khối
+`QuotaFailure` có cấu trúc — đây là nguyên văn bắt được ngày 22/08:
+
+```json
+"details": [
+  { "@type": ".../google.rpc.QuotaFailure",
+    "violations": [
+      { "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier" },
+      { "quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" },
+      { "quotaId": "GenerateContentInputTokensPerModelPerMinute-FreeTier" }
+    ]},
+  { "@type": ".../google.rpc.RetryInfo", "retryDelay": "39s" }
+]
+```
+
+| Loại | Nhận biết | Cooldown |
 |---|---|---|
-| Hết RPD | thông báo chứa `PerDay` | tới nửa đêm giờ Thái Bình Dương |
-| Hết RPM/TPM | thông báo chứa `PerMinute` | 2 phút |
-| 404 model không còn | HTTP 404 | 24 giờ |
+| Hết RPD | có `quotaId` nào chứa `PerDay` | tới lần reset quota kế tiếp |
+| Hết RPM/TPM | 429 nhưng không có `PerDay` | lấy đúng `retryDelay`, không có thì 60 giây |
+| Model đã bị gỡ | HTTP 404 | 24 giờ |
 
-Nguyên văn thông báo 429 của Google có ghi `Quota exceeded for metric:
-generativelanguage.googleapis...` — đã thấy trong lượt test ngày 22/08.
+Thứ tự kiểm quan trọng: **`PerDay` phải xét trước**. Một model bị cấm hoàn toàn
+(hạn mức 0) vi phạm cả ba quota cùng lúc, và nếu bắt `PerMinute` trước thì nó sẽ
+được thử lại sau 39 giây, mãi mãi.
+
+Thân lỗi lấy qua `APICallError.isInstance(error)` rồi `JSON.parse(error.responseBody)`.
+`APICallError` xuất từ chính gói `ai`, có sẵn `statusCode` và `responseBody`.
 
 **404 phải được xử lý như "bỏ qua model này", không phải như lỗi hệ thống.** Đây
 đúng là cái bẫy `gemini-2.5-flash-lite` vừa rơi vào, và `gemini-3-flash-preview`
@@ -279,9 +311,27 @@ có suy nghĩ đằng sau.
 **Lưu ở `localStorage`**, key `model_tier`, đọc/ghi giống `theme` trong
 `chat-sidebar.tsx:47`. Toàn cục, không theo từng đoạn chat.
 
-**Nhãn dưới câu trả lời** trong `chat-message.tsx`: chữ nhỏ, mờ, chỉ hiện khi
-`message.model` khác `NULL`. Đây là nơi giữ sự thật lịch sử — mở lại đoạn chat cũ
-vẫn biết câu đó do model nào viết.
+**Nhãn dưới câu trả lời** trong `chat-message.tsx`: chữ nhỏ, mờ, chỉ hiện khi biết
+model. Đây là nơi giữ sự thật lịch sử — mở lại đoạn chat cũ vẫn biết câu đó do model
+nào viết.
+
+Model đi tới client qua **`messageMetadata` của `toUIMessageStream`**, không qua map
+phụ như `feedback`. Lý do khác nhau: `feedback` do client sửa nên phải sống trong
+state của client, còn `model` là sự thật của server, client chỉ đọc.
+
+Một cơ chế duy nhất phục vụ cả hai đường:
+
+- **Đang stream** — `messageMetadata` gắn `{ model }` vào sự kiện `finish`
+- **Tải lại trang** — `initialUIMessages` trong `chat-client.tsx` gắn
+  `metadata: { model: m.model }` khi dựng `UIMessage` từ hàng trong DB
+
+Hai đường cho ra cùng một hình dạng, nên `chat-messages.tsx` chỉ đọc
+`msg.metadata` và không cần biết tin nhắn đến từ đâu.
+
+**Phải gỡ `metadata` ra trong `prepareSendMessagesRequest`** trước khi gửi lên
+server. Đây chính là lý do dự án đã từ chối `metadata` cho `feedback`: metadata đi
+theo request ở mọi lượt, tức trả tiền token để gửi cho model một thứ nó buộc phải
+bỏ qua. Gỡ ở đúng một chỗ thì lý do đó không còn.
 
 **Client gửi `tier`** qua `prepareSendMessagesRequest` ở `chat-client.tsx:125`.
 Chỗ đó đã có khuôn sẵn để thêm trường vào body.
