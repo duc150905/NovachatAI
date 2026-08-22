@@ -92,10 +92,20 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   // Đếm số lần đã tự gửi lại vì model chết. Có TRẦN là bắt buộc: không có nó,
   // một chuỗi cạn sạch sẽ khiến client và server ping-pong vô hạn.
   //
-  // Trần 2 chứ không phải bằng độ dài chuỗi: mỗi tin nhắn chỉ cần tìm ra MỘT
-  // model còn sống, và cooldown thì ở lại trong database — nên lượt sau đã bỏ
-  // qua sẵn những model vừa chết. Trường hợp xấu nhất là người dùng thấy một
-  // lỗi và bấm gửi lại.
+  // Bộ đếm này TRẢI DÀI QUA NHIỀU LƯỢT GỬI, không phải ngân sách riêng cho
+  // từng tin nhắn: nó CHỈ được xoá về 0 khi một lượt THỰC SỰ THÀNH CÔNG (xem
+  // điều kiện `!isError && !isAbort` trong `onFinish` bên dưới) — gửi một
+  // tin nhắn MỚI không tự mở lại ngân sách. Đây là cố ý: một chuỗi vừa thất
+  // bại đủ 2 lần liên tiếp khó mà đột nhiên thành công ngay ở tin nhắn kế
+  // tiếp của người dùng (cooldown vẫn còn hiệu lực trong database), nên để
+  // một tin nhắn mới tự mở lại ngân sách chỉ đổi một vòng lặp vô hạn NHANH
+  // thành một vòng lặp vô hạn CHẬM hơn — vẫn tốn một lượt gọi Gemini thật mỗi
+  // lần người dùng gõ thêm một câu.
+  //
+  // Trần 2 chứ không phải bằng độ dài chuỗi: mỗi LƯỢT chỉ cần tìm ra MỘT
+  // model còn sống, và cooldown thì ở lại trong database — nên lượt kế tiếp
+  // (kể cả ở một tin nhắn khác) đã bỏ qua sẵn những model vừa chết. Trường
+  // hợp xấu nhất là người dùng thấy một lỗi và bấm gửi lại thủ công.
   const modelRetriesRef = useRef(0);
   // Có một lượt tự động gửi lại đang chờ/đang chạy hay không — CHỈ dùng để
   // chọn đúng câu chữ hiển thị (xem khối `{error && (...)}` bên dưới), không
@@ -104,6 +114,12 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   // sau khi đã chạm trần và không còn lượt tự động nào đang chờ nữa — một câu
   // nói dối thầm lặng đứng cạnh nút "Thử lại" thật.
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
+  // Id của hai setTimeout đang chờ (gửi lại tự động 250ms, làm mới tiêu đề
+  // 2500ms) — cần huỷ khi KHÔNG CÒN CẦN tới nữa (unmount thật, hoặc chuyển
+  // sang đoạn chat khác — xem effect dọn dẹp ngay sau `useChat(...)` bên dưới
+  // để biết vì sao hai trường hợp đó KHÔNG giống nhau ở component này).
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
@@ -216,7 +232,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // trợ lý CUỐI CÙNG được tạo lại — đúng cái vừa chết. Và `body` nằm
       // chung object với messageId, khác với sendMessage vốn nhận options
       // ở tham số thứ hai.
-      setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
+      //
+      // Lưu id vào ref để effect dọn dẹp bên dưới huỷ được nếu component
+      // unmount trước khi 250ms trôi qua (ví dụ người dùng bấm sang đoạn chat
+      // khác) — không huỷ thì timer vẫn bắn cho đoạn chat đã rời đi.
+      retryTimeoutRef.current = setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
     },
     onFinish: ({ isError, isAbort }) => {
       // `onFinish` chạy từ một khối `finally` trong AI SDK (ai/dist/index.mjs),
@@ -230,6 +250,19 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // Chỉ reset khi lượt này THỰC SỰ thành công (không lỗi, không bị huỷ).
       if (!isError && !isAbort) {
         modelRetriesRef.current = 0;
+      }
+      // `isAutoRetrying` xoá RỘNG hơn `modelRetriesRef` một chút, theo
+      // `!isError` chứ không phải `!isError && !isAbort`: khi lỗi thật xảy ra,
+      // `onError` ở trên đã chạy TRƯỚC (xem ai/dist/index.mjs — onError nằm
+      // trong catch, onFinish nằm trong finally chạy sau) và đã tự đặt đúng
+      // giá trị (true nếu vừa hẹn giờ gửi lại, false nếu đã chạm trần/cạn
+      // sạch/lỗi không liên quan) — không được ghi đè ở đây. Nhưng khi lỗi là
+      // ABORT (người dùng bấm Dừng), `onError` KHÔNG hề chạy (SDK trả sớm
+      // trước khi gọi onError — xem cùng file trên), nên nếu một lượt gửi lại
+      // tự động đang "chờ" (`isAutoRetrying === true`) mà chính lượt đó bị bấm
+      // Dừng, không có nơi nào khác xoá cờ này — nó sẽ treo ở true mãi mãi nếu
+      // không xử lý riêng ở đây.
+      if (!isError) {
         setIsAutoRetrying(false);
       }
       router.refresh();
@@ -241,10 +274,31 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // "Cuộc trò chuyện mới" cho tới lần điều hướng sau.
       if (!didWaitForTitle.current) {
         didWaitForTitle.current = true;
-        setTimeout(() => router.refresh(), 2500);
+        titleRefreshTimeoutRef.current = setTimeout(() => router.refresh(), 2500);
       }
     },
   });
+
+  // Huỷ hai timer trên (gửi lại tự động 250ms, làm mới tiêu đề 2500ms) khi
+  // KHÔNG còn cần tới nữa — cleanup của effect bên dưới chạy cả lúc unmount
+  // THẬT SỰ lẫn mỗi lần `chatId` đổi.
+  //
+  // Phụ thuộc `chatId` chứ không phải mảng rỗng `[]`: comment ở effect đồng
+  // bộ `feedback` phía dưới đã ghi rõ — <ChatClient> KHÔNG được gắn `key` theo
+  // chatId ở page.tsx, nên React TÁI SỬ DỤNG đúng instance này khi người dùng
+  // bấm sang đoạn chat khác từ sidebar, tức component KHÔNG unmount ở đúng
+  // cái khoảnh khắc cần huỷ timer nhất. Một cleanup chỉ chạy lúc unmount thật
+  // (mảng rỗng) sẽ bỏ sót chính kịch bản mà việc huỷ timer này sinh ra để
+  // chặn: bấm sang đoạn chat khác trong lúc timer còn treo, timer vẫn bắn một
+  // POST /api/chat thật cho đoạn chat vừa rời đi (transport đã đóng gói sẵn
+  // `chatId` CŨ từ lúc lên lịch), tốn một lượt gọi Gemini và có thể ghi thêm
+  // một dòng trợ lý vào đúng đoạn chat không còn ai nhìn.
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
+      if (titleRefreshTimeoutRef.current) clearTimeout(titleRefreshTimeoutRef.current);
+    };
+  }, [chatId]);
 
   const { showToast } = useToast();
 

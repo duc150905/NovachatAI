@@ -33,7 +33,13 @@ export interface RetryDecision {
 export interface DecideRetryInput {
   /** `error.message` mà `onError` của useChat nhận được. */
   errorMessage: string;
-  /** Số lần ĐÃ tự động gửi lại cho tin nhắn này (trước lượt đang xét). */
+  /**
+   * Số lần ĐÃ tự động gửi lại kể từ lượt THÀNH CÔNG gần nhất — KHÔNG phải
+   * ngân sách riêng cho tin nhắn đang xét. Ở nơi gọi (chat-client.tsx), bộ
+   * đếm này trải dài qua nhiều lượt gửi và chỉ được xoá về 0 khi một lượt
+   * thực sự thành công; gửi một tin nhắn MỚI không tự mở lại ngân sách. Xem
+   * chú thích cạnh `modelRetriesRef` trong chat-client.tsx để biết lý do.
+   */
   attempts: number;
   /** Trần số lần tự động gửi lại. */
   maxAttempts: number;
