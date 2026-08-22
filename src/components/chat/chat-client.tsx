@@ -12,6 +12,12 @@ import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
+import { decideRetry } from "@/lib/chat-retry";
+
+// Trần số lần TỰ ĐỘNG gửi lại vì model chết (không tính lần người dùng tự bấm
+// "Thử lại"). Xem chat-retry.ts để biết vì sao logic chọn có-nên-gửi-lại được
+// tách thành hàm thuần decideRetry thay vì nằm trực tiếp trong onError bên dưới.
+const MAX_MODEL_RETRIES = 2;
 
 interface DBMessage {
   id: string;
@@ -91,6 +97,13 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   // qua sẵn những model vừa chết. Trường hợp xấu nhất là người dùng thấy một
   // lỗi và bấm gửi lại.
   const modelRetriesRef = useRef(0);
+  // Có một lượt tự động gửi lại đang chờ/đang chạy hay không — CHỈ dùng để
+  // chọn đúng câu chữ hiển thị (xem khối `{error && (...)}` bên dưới), không
+  // tham gia quyết định có gửi lại hay không (đó là việc của modelRetriesRef
+  // + decideRetry). Không có state này thì "Đang thử model khác…" sẽ hiện cả
+  // sau khi đã chạm trần và không còn lượt tự động nào đang chờ nữa — một câu
+  // nói dối thầm lặng đứng cạnh nút "Thử lại" thật.
+  const [isAutoRetrying, setIsAutoRetrying] = useState(false);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
@@ -182,26 +195,43 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     onError: (err) => {
       console.error("Chat error:", err);
 
-      // "ALL_MODELS_EXHAUSTED" chứa nguyên chuỗi con "MODEL_EXHAUSTED", nên
-      // phải loại nó ra TRƯỚC — nếu không nhánh gửi lại bên dưới sẽ nuốt luôn
-      // cả trường hợp cạn sạch, tạo đúng vòng lặp vô hạn mà cái trần 2 lượt ở
-      // dưới tồn tại để chặn.
-      if (err.message.includes("ALL_MODELS_EXHAUSTED")) return;
+      // Quyết định gửi lại hay không nằm trong một hàm THUẦN (chat-retry.ts),
+      // không viết if/else trực tiếp ở đây — lý do là để có test thật cho thứ
+      // tự kiểm tra chuỗi lỗi (ALL_MODELS_EXHAUSTED trước MODEL_EXHAUSTED) và
+      // cho cái trần, thay vì chỉ tin vào đọc code bằng mắt.
+      const decision = decideRetry({
+        errorMessage: err.message,
+        attempts: modelRetriesRef.current,
+        maxAttempts: MAX_MODEL_RETRIES,
+      });
 
-      if (err.message.includes("MODEL_EXHAUSTED") && modelRetriesRef.current < 2) {
-        modelRetriesRef.current += 1;
-        // Chờ một nhịp trước khi gửi lại: lệnh ghi cooldown ở server không
-        // await được (onError phải trả string đồng bộ), nên cho nó thời gian
-        // đáp xuống trước khi lượt sau đọc bảng.
-        // Không truyền messageId: theo tài liệu của SDK, thiếu nó thì tin nhắn
-        // trợ lý CUỐI CÙNG được tạo lại — đúng cái vừa chết. Và `body` nằm
-        // chung object với messageId, khác với sendMessage vốn nhận options
-        // ở tham số thứ hai.
-        setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
-      }
+      setIsAutoRetrying(decision.retry);
+      if (!decision.retry) return;
+
+      modelRetriesRef.current += 1;
+      // Chờ một nhịp trước khi gửi lại: lệnh ghi cooldown ở server không
+      // await được (onError phải trả string đồng bộ), nên cho nó thời gian
+      // đáp xuống trước khi lượt sau đọc bảng.
+      // Không truyền messageId: theo tài liệu của SDK, thiếu nó thì tin nhắn
+      // trợ lý CUỐI CÙNG được tạo lại — đúng cái vừa chết. Và `body` nằm
+      // chung object với messageId, khác với sendMessage vốn nhận options
+      // ở tham số thứ hai.
+      setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
     },
-    onFinish: () => {
-      modelRetriesRef.current = 0;
+    onFinish: ({ isError, isAbort }) => {
+      // `onFinish` chạy từ một khối `finally` trong AI SDK (ai/dist/index.mjs),
+      // KHÔNG phải callback "thành công" dù tên gợi ý vậy — nó bắn ra ở MỌI
+      // lượt, kể cả lượt lỗi, và chạy TRƯỚC KHI lượt gửi lại đã hẹn giờ ở
+      // onError phía trên kịp bắn (setTimeout 250ms). Reset vô điều kiện ở
+      // đây từng là một lỗi thật: onError đặt trần lên 1 và hẹn giờ gửi lại →
+      // onFinish của CHÍNH lượt lỗi đó chạy ngay trong cùng tick → trần bị xoá
+      // về 0 → 250ms sau lượt gửi lại chạy, lại lỗi, trần vẫn "còn chỗ" — lặp
+      // vô hạn, mỗi vòng là một lượt gọi Gemini thật cộng một vòng xác thực.
+      // Chỉ reset khi lượt này THỰC SỰ thành công (không lỗi, không bị huỷ).
+      if (!isError && !isAbort) {
+        modelRetriesRef.current = 0;
+        setIsAutoRetrying(false);
+      }
       router.refresh();
 
       // Làm mới thêm một lần nữa cho lượt trao đổi ĐẦU TIÊN: tên đoạn chat được
@@ -422,10 +452,20 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
               : error.message.includes("ALL_MODELS_EXHAUSTED")
                 ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
                 : error.message.includes("MODEL_EXHAUSTED")
-                  ? "Model đang bận. Đang thử model khác…"
+                  ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
+                    // nhau qua error.message nhưng khác hẳn về thực tế: đang
+                    // thật sự có một lượt tự động gửi lại chờ/chạy, hay đã
+                    // chạm trần và không còn lượt tự động nào nữa (chỉ còn
+                    // nút "Thử lại" thủ công bên dưới).
+                    isAutoRetrying
+                    ? "Model đang bận. Đang thử model khác…"
+                    : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
                   : error.message.includes("ATTACHMENTS_TOO_LARGE")
                     ? "Tệp đính kèm quá lớn."
-                    : error.message}
+                    : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
+                      // ("Unauthorized", "Missing messages or chatId", ...) —
+                      // không phải thứ để chường ra cho người dùng đọc.
+                      "Có lỗi xảy ra khi kết nối với AI."}
           </span>
           {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
               cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.
