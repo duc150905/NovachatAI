@@ -11,8 +11,7 @@ import { setMessageFeedback } from "@/app/chat/actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
-import { DEFAULT_TIER, isModelTier, type ModelTier } from "@/lib/models";
-import { MODEL_TIER_STORAGE_KEY } from "./model-picker";
+import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
 
 interface DBMessage {
   id: string;
@@ -86,26 +85,17 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
-  // Lựa chọn model sống trong localStorage, giống `theme` và `sidebar_collapsed`
-  // (chat-sidebar.tsx). Toàn cục chứ không theo từng đoạn chat: với vài tài
-  // khoản thì gần như không ai mở lại đoạn chat cũ rồi bực vì nó đổi model,
-  // trong khi một cột `chats.model` sẽ lan ra mọi route đụng tới chat.
-  //
-  // Khởi tạo bằng DEFAULT_TIER rồi mới đọc localStorage trong useEffect: đọc
-  // thẳng trong lúc khởi tạo state sẽ khiến HTML dựng ở server khác với lần
-  // render đầu ở client, tức lỗi hydration.
-  const [tier, setTier] = useState<ModelTier>(DEFAULT_TIER);
-
-  useEffect(() => {
-    const saved = localStorage.getItem(MODEL_TIER_STORAGE_KEY);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục bậc đã lưu khi mount
-    if (isModelTier(saved)) setTier(saved);
-  }, []);
-
-  const handleTierChange = useCallback((next: ModelTier) => {
-    setTier(next);
-    localStorage.setItem(MODEL_TIER_STORAGE_KEY, next);
-  }, []);
+  // Bậc chất lượng sống trong một kho ở MODULE-LEVEL (src/hooks/use-model-tier.ts),
+  // không phải useState + useEffect đọc localStorage. Lý do không chỉ để tránh
+  // trùng code với trang chào /chat (page.tsx) mà còn để SỬA một lỗi thứ tự
+  // effect: xem chú thích đầy đủ trong use-model-tier.ts — tóm tắt là closure cũ
+  // của effect tự gửi tin nhắn đầu (phía dưới) có thể chạy TRƯỚC khi effect đọc
+  // localStorage kịp làm mới closure đó, khiến tin nhắn đầu tiên của một đoạn
+  // chat mới luôn đi kèm DEFAULT_TIER dù người dùng vừa chọn "Thông minh" ở
+  // trang chào. `tier` ở đây chỉ dùng để RENDER (vẽ đúng nhãn trên nút); mọi nơi
+  // GỬI đi phải đọc bằng getModelTier() tại thời điểm gửi, không đóng theo biến
+  // này.
+  const [tier, handleTierChange] = useModelTier();
 
   // chuyển File sang định dạng AI SDK hiểu
   const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
@@ -156,8 +146,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
               // tiền token để gửi cho model một thứ nó buộc phải bỏ qua. Đây
               // đúng là lý do dự án đã từ chối metadata cho `feedback`; gỡ ở
               // đây thì lý do đó không còn.
-              // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tách metadata ra để loại nó, không dùng tới
-              messages: messages.map(({ metadata: _metadata, ...rest }) => rest),
+              //
+              // Chọn tường minh từng trường (id, role, parts) thay vì rest-
+              // destructure `{ metadata, ...rest }`: config eslint của dự án có
+              // `ignoreRestSiblings: false`, nên phần tử bị tách ra vẫn bị coi
+              // là biến không dùng dù đặt tên có gạch dưới. Chọn tường minh vừa
+              // không cần disable, vừa tự động bỏ luôn mọi trường lạ khác mà
+              // UIMessage có thể thêm sau này, không chỉ riêng `metadata`.
+              messages: messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts })),
               ...(truncateAfterMessageId ? { truncateAfterMessageId } : {}),
             },
           };
@@ -294,15 +290,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
         // phải bỏ hẳn trường text ra.
         if (trimmedText) {
-          sendMessage({ text: trimmedText, files: parts }, { body: { tier } });
+          sendMessage({ text: trimmedText, files: parts }, { body: { tier: getModelTier() } });
         } else {
-          sendMessage({ files: parts }, { body: { tier } });
+          sendMessage({ files: parts }, { body: { tier: getModelTier() } });
         }
       } else {
-        sendMessage({ text: trimmedText }, { body: { tier } });
+        sendMessage({ text: trimmedText }, { body: { tier: getModelTier() } });
       }
     },
-    [isLoading, pendingFiles, sendMessage, tier]
+    [isLoading, pendingFiles, sendMessage]
   );
 
   // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
@@ -325,12 +321,12 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       const target = messagesRef.current.find((m) => m.id === messageId);
       const existingFileParts = target?.parts.filter(isFileUIPart) ?? [];
       if (existingFileParts.length > 0) {
-        sendMessage({ text, files: existingFileParts, messageId }, { body: { tier } });
+        sendMessage({ text, files: existingFileParts, messageId }, { body: { tier: getModelTier() } });
       } else {
-        sendMessage({ text, messageId }, { body: { tier } });
+        sendMessage({ text, messageId }, { body: { tier: getModelTier() } });
       }
     },
-    [sendMessage, tier]
+    [sendMessage]
   );
   // tạo lại câu trả lời (gắn nút RefreshCw)
   const handleRegenerate = useCallback(
@@ -340,9 +336,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // đè lẫn nhau. Nút bên chat-message.tsx cũng đã bị vô hiệu lúc này —
       // chốt ở đây là lớp thứ hai, phòng khi có chỗ khác gọi vào.
       if (isLoadingRef.current) return;
-      regenerate({ messageId, body: { tier } });
+      regenerate({ messageId, body: { tier: getModelTier() } });
     },
-    [regenerate, tier]
+    [regenerate]
   );
 
   useEffect(() => {
@@ -399,7 +395,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
               cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước. */}
           {!error.message.includes("ATTACHMENTS_TOO_LARGE") && (
             <button
-              onClick={() => regenerate()}
+              onClick={() => regenerate({ body: { tier: getModelTier() } })}
               className="underline font-medium hover:text-red-300 cursor-pointer"
             >
               Thử lại
