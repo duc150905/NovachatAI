@@ -1,7 +1,15 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
+import { APICallError } from "ai";
 import { testDb, ensureTestSchema, resetTables, closeTestDb } from "./helpers/db";
 import { chats, messages, modelCooldowns } from "@/db/schema";
+import {
+  classifyModelError,
+  nextQuotaResetAt,
+  recordCooldown,
+  pickModel,
+} from "@/lib/model-cooldown";
+import { MODEL_TIERS } from "@/lib/models";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -122,5 +130,224 @@ describe("bảng model_cooldowns", () => {
       SELECT 1 FROM pg_policies WHERE tablename = 'model_cooldowns'
     `);
     expect(policies).toHaveLength(0);
+  });
+});
+
+/**
+ * Dựng lại đúng hình dạng lỗi mà @ai-sdk/google ném ra. Thân lỗi dưới đây chép
+ * nguyên văn từ một lượt gọi thật ngày 22/08/2026 — đừng "dọn gọn" nó, chính
+ * cấu trúc lồng nhau này là thứ đang được test.
+ */
+function googleQuotaError(quotaIds: string[], retryDelay?: string) {
+  return new APICallError({
+    message: "You exceeded your current quota",
+    url: "https://generativelanguage.googleapis.com/",
+    requestBodyValues: {},
+    statusCode: 429,
+    responseBody: JSON.stringify({
+      error: {
+        code: 429,
+        status: "RESOURCE_EXHAUSTED",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+            violations: quotaIds.map((quotaId) => ({
+              quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+              quotaId,
+            })),
+          },
+          ...(retryDelay
+            ? [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }]
+            : []),
+        ],
+      },
+    }),
+  });
+}
+
+describe("classifyModelError", () => {
+  it("hết hạn mức ngày → daily", () => {
+    const result = classifyModelError(
+      googleQuotaError(["GenerateRequestsPerDayPerProjectPerModel-FreeTier"])
+    );
+    expect(result?.kind).toBe("daily");
+  });
+
+  it("hết hạn mức phút → rate, lấy đúng retryDelay", () => {
+    const result = classifyModelError(
+      googleQuotaError(["GenerateRequestsPerMinutePerProjectPerModel-FreeTier"], "39s")
+    );
+    expect(result?.kind).toBe("rate");
+    expect(result?.retryAfterMs).toBe(39_000);
+  });
+
+  it("rate mà không có retryDelay thì dùng mốc dự phòng 60 giây", () => {
+    const result = classifyModelError(
+      googleQuotaError(["GenerateContentInputTokensPerModelPerMinute-FreeTier"])
+    );
+    expect(result?.kind).toBe("rate");
+    expect(result?.retryAfterMs).toBe(60_000);
+  });
+
+  // Đây là test quan trọng nhất trong nhóm này. Một model bị cấm hoàn toàn
+  // (hạn mức 0) vi phạm CẢ BA quota cùng lúc và kèm retryDelay 39 giây. Nếu
+  // PerMinute được xét trước thì model đó sẽ được thử lại sau 39 giây, mãi mãi.
+  it("vi phạm cả ngày lẫn phút thì tính là daily", () => {
+    const result = classifyModelError(
+      googleQuotaError(
+        [
+          "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+          "GenerateRequestsPerMinutePerProjectPerModel-FreeTier",
+          "GenerateContentInputTokensPerModelPerMinute-FreeTier",
+        ],
+        "39s"
+      )
+    );
+    expect(result?.kind).toBe("daily");
+  });
+
+  it("404 → gone, vì model đã bị gỡ chứ không phải hết lượt", () => {
+    const error = new APICallError({
+      message: "This model is no longer available to new users",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 404,
+    });
+    expect(classifyModelError(error)?.kind).toBe("gone");
+  });
+
+  it("lỗi không phải hạn mức thì trả null, không cấm oan model", () => {
+    expect(classifyModelError(new Error("mạng hỏng"))).toBeNull();
+    expect(
+      classifyModelError(
+        new APICallError({
+          message: "Internal error",
+          url: "https://generativelanguage.googleapis.com/",
+          requestBodyValues: {},
+          statusCode: 500,
+        })
+      )
+    ).toBeNull();
+  });
+
+  it("thân lỗi hỏng không làm sập, chỉ coi là rate", () => {
+    const error = new APICallError({
+      message: "quota",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: "<html>502 Bad Gateway</html>",
+    });
+    expect(classifyModelError(error)?.kind).toBe("rate");
+  });
+});
+
+describe("nextQuotaResetAt", () => {
+  it("nhảy tới mốc reset trong ngày nếu chưa qua", () => {
+    const reset = nextQuotaResetAt(new Date("2026-08-22T03:00:00.000Z"));
+    expect(reset.toISOString()).toBe("2026-08-22T08:00:00.000Z");
+  });
+
+  it("nhảy sang hôm sau nếu mốc reset đã qua", () => {
+    const reset = nextQuotaResetAt(new Date("2026-08-22T09:00:00.000Z"));
+    expect(reset.toISOString()).toBe("2026-08-23T08:00:00.000Z");
+  });
+
+  it("luôn trả về một mốc ở tương lai", () => {
+    const now = new Date("2026-08-22T08:00:00.000Z");
+    expect(nextQuotaResetAt(now).getTime()).toBeGreaterThan(now.getTime());
+  });
+});
+
+describe("recordCooldown", () => {
+  it("lỗi hạn mức ngày thì ghi cooldown tới mốc reset", async () => {
+    const now = new Date("2026-08-22T03:00:00.000Z");
+    const written = await recordCooldown(
+      "gemini-3.7-flash",
+      googleQuotaError(["GenerateRequestsPerDayPerProjectPerModel-FreeTier"]),
+      now
+    );
+
+    expect(written).toBe(true);
+    const [row] = await testDb.select().from(modelCooldowns);
+    expect(row.model).toBe("gemini-3.7-flash");
+    expect(row.until.toISOString()).toBe("2026-08-22T08:00:00.000Z");
+    expect(row.reason).toMatch(/^daily/);
+  });
+
+  it("lỗi không phải hạn mức thì không ghi gì", async () => {
+    const written = await recordCooldown("gemini-3.7-flash", new Error("mạng hỏng"));
+    expect(written).toBe(false);
+    expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
+  });
+
+  it("ghi hai lần cho cùng model thì đè, không nhân bản hàng", async () => {
+    const error = googleQuotaError(["GenerateRequestsPerDayPerProjectPerModel-FreeTier"]);
+    await recordCooldown("gemini-3.7-flash", error, new Date("2026-08-22T03:00:00.000Z"));
+    await recordCooldown("gemini-3.7-flash", error, new Date("2026-08-23T03:00:00.000Z"));
+
+    const rows = await testDb.select().from(modelCooldowns);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].until.toISOString()).toBe("2026-08-23T08:00:00.000Z");
+  });
+});
+
+describe("pickModel", () => {
+  const now = new Date("2026-08-22T03:00:00.000Z");
+
+  it("bảng trống thì lấy mắt xích đầu tiên", async () => {
+    const picked = await pickModel("smart", now);
+    expect(picked?.id).toBe(MODEL_TIERS.smart.chain[0].id);
+  });
+
+  it("bỏ qua mắt xích đang bị cấm", async () => {
+    await testDb.insert(modelCooldowns).values({
+      model: MODEL_TIERS.smart.chain[0].id,
+      until: new Date("2026-08-22T08:00:00.000Z"),
+      reason: "daily: quota",
+    });
+
+    const picked = await pickModel("smart", now);
+    expect(picked?.id).toBe(MODEL_TIERS.smart.chain[1].id);
+  });
+
+  it("cooldown đã hết hạn thì dùng lại model đó", async () => {
+    await testDb.insert(modelCooldowns).values({
+      model: MODEL_TIERS.smart.chain[0].id,
+      until: new Date("2026-08-22T02:00:00.000Z"),
+      reason: "rate: quota",
+    });
+
+    const picked = await pickModel("smart", now);
+    expect(picked?.id).toBe(MODEL_TIERS.smart.chain[0].id);
+  });
+
+  it("cả chuỗi bị cấm thì trả null, không trả undefined", async () => {
+    for (const link of MODEL_TIERS.fast.chain) {
+      await testDb.insert(modelCooldowns).values({
+        model: link.id,
+        until: new Date("2026-08-22T08:00:00.000Z"),
+        reason: "daily: quota",
+      });
+    }
+
+    expect(await pickModel("fast", now)).toBeNull();
+  });
+
+  // Hai bậc dùng chung bảng cooldown nhưng không dùng chung model. Cấm sạch bậc
+  // này không được làm chết bậc kia.
+  it("cấm hết bậc Nhanh không ảnh hưởng bậc Thông minh", async () => {
+    for (const link of MODEL_TIERS.fast.chain) {
+      await testDb.insert(modelCooldowns).values({
+        model: link.id,
+        until: new Date("2026-08-22T08:00:00.000Z"),
+        reason: "daily: quota",
+      });
+    }
+
+    expect(await pickModel("fast", now)).toBeNull();
+
+    const smart = await pickModel("smart", now);
+    expect(smart?.id).toBe(MODEL_TIERS.smart.chain[0].id);
   });
 });
