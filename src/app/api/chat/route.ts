@@ -153,6 +153,10 @@ export async function POST(req: Request) {
       return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
 
+    // Giữ Promise của lệnh ghi cooldown (nếu có) để onFinish bên dưới await được
+    // — xem chú thích tại chỗ await để biết lý do.
+    let cooldownWrite: Promise<unknown> | null = null;
+
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
     // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
@@ -273,7 +277,9 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
             console.error("Lỗi khi sinh câu trả lời:", error);
             return "Đã có lỗi khi tạo câu trả lời. Vui lòng thử lại.";
           }
-          void recordCooldown(selectedModel.id, error).catch((cause) => {
+          // Gán vào biến ngoài thay vì bắn-và-quên: onFinish bên dưới sẽ await
+          // Promise này trước khi trả lời xong, xem chú thích ở đó.
+          cooldownWrite = recordCooldown(selectedModel.id, error).catch((cause) => {
             console.error("Không ghi được cooldown:", cause);
           });
           return "MODEL_EXHAUSTED";
@@ -286,6 +292,16 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
         // đích của thay đổi này. Chỉ bỏ qua khi không có gì để hiển thị: vừa không
         // có chữ vừa không có tệp đính kèm.
         onFinish: async ({ responseMessage }) => {
+          // Đợi lệnh ghi cooldown (nếu onError đã khởi động) trước khi hàm này
+          // trả về: trên runtime serverless (Vercel), tiến trình có thể bị đóng
+          // băng ngay khi luồng response đóng lại, mà luồng đóng lại rất nhanh
+          // sau khi phần "error" được phát ra — nếu không đợi ở đây, lệnh ghi có
+          // thể chưa kịp chạm tới DB thì tiến trình đã bị treo, model vừa 429
+          // không được cấm, và request kế tiếp lại chọn trúng nó, đốt thêm một
+          // lượt gọi thất bại. `handleUIMessageStreamFinish` của AI SDK await cả
+          // onFinish này ở cả nhánh flush() lẫn cancel(), nên await ở đây chỉ giữ
+          // response mở thêm vài mili-giây — ĐỪNG xoá dòng này vì tưởng nó thừa.
+          await cooldownWrite;
           try {
             const responseText = getMessageText(responseMessage);
             const responseAttachments = getMessageAttachments(responseMessage);
