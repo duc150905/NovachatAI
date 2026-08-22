@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { modelCooldowns } from "@/db/schema";
 import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "./models";
 
-type CooldownKind = "daily" | "rate" | "gone";
+type CooldownKind = "daily" | "rate" | "gone" | "overloaded";
 
 /** Dùng khi Google trả 429 mà không kèm RetryInfo. */
 const RATE_FALLBACK_MS = 60_000;
@@ -20,6 +20,16 @@ const MIN_RATE_COOLDOWN_MS = 5_000;
 
 /** Model bị gỡ hẳn thì không chờ nổi trong ngày — cấm dài cho khỏi hỏi lại. */
 const GONE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Model quá tải thì cho nghỉ bấy nhiêu rồi thử lại.
+ *
+ * NGẮN là cố ý. Google nói thẳng trong thông báo 503 rằng cao điểm chỉ là tạm
+ * thời, nên cấm cả ngày mắt xích ĐẦU của một bậc vì một đợt đông là vứt đi
+ * chính model tốt nhất của bậc đó. Hai phút đủ để chuỗi đi tiếp xuống mắt xích
+ * kế, và đủ ngắn để model tốt tự quay lại ngay khi hết cao điểm.
+ */
+const OVERLOADED_MS = 2 * 60 * 1000;
 
 /** RetryError lồng RetryError tối đa bấy nhiêu lớp trước khi bỏ cuộc. */
 const MAX_UNWRAP_DEPTH = 5;
@@ -125,8 +135,17 @@ function parseRetryDelayMs(retryDelay: unknown): number | null {
 /**
  * Đọc lỗi từ @ai-sdk/google và nói xem có nên cấm model này không, cấm bao lâu.
  *
- * Trả `null` nghĩa là "không phải lỗi hạn mức" — mạng hỏng hay lỗi 500 của
- * Google thì KHÔNG được cấm model, vì lần sau nó vẫn chạy tốt.
+ * Trả `null` nghĩa là "không đáng cấm model này" — lỗi mạng, hay bất cứ lỗi 4xx
+ * nào, thì lần sau model vẫn chạy tốt (hoặc sẽ hỏng y hệt trên mọi mắt xích).
+ *
+ * LƯU Ý VỀ 5xx — bản đầu của hàm này CỐ Ý bỏ qua lỗi 5xx, với lý do "lỗi máy chủ
+ * là tạm thời, lần sau vẫn chạy". Lý do đó sai trong thực tế và đã làm hỏng hẳn
+ * bậc Thông minh: đo ngày 22/08/2026, bốn lượt gọi `gemini-3.7-flash` liên tiếp
+ * thì BA lượt trả 503 "This model is currently experiencing high demand". Model
+ * mới nhất là model đông nhất, và nó nằm ở mắt xích đầu — nên không cấm 503 thì
+ * chuỗi không bao giờ tụt xuống mắt xích thứ hai, và người dùng chỉ thấy một
+ * thông báo lỗi chung chung. Quá tải chính là ca mà chuỗi dự phòng sinh ra để
+ * xử lý; bỏ qua nó là bỏ qua đúng lý do tính năng này tồn tại.
  */
 export function classifyModelError(
   error: unknown
@@ -138,6 +157,15 @@ export function classifyModelError(
   // trong dashboard và trong GET /v1beta/models, nhưng gọi thì không có.
   if (apiError.statusCode === 404) {
     return { kind: "gone", retryAfterMs: GONE_MS };
+  }
+
+  // 5xx = phía Google hỏng hoặc quá tải. Cấm NGẮN rồi để chuỗi đi tiếp.
+  //
+  // Ranh giới ở đây quan trọng: chỉ 5xx, KHÔNG phải mọi lỗi không-429. Một lỗi
+  // 4xx (nội dung sai định dạng chẳng hạn) sẽ hỏng y hệt trên mọi mắt xích, nên
+  // cấm theo nó là tự tay dọn sạch cả chuỗi vì đúng một tin nhắn lỗi.
+  if (apiError.statusCode !== undefined && apiError.statusCode >= 500) {
+    return { kind: "overloaded", retryAfterMs: OVERLOADED_MS };
   }
 
   if (apiError.statusCode !== 429) return null;

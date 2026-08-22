@@ -165,6 +165,29 @@ function googleQuotaError(quotaIds: string[], retryDelay?: string) {
   });
 }
 
+/**
+ * Lỗi 503 "quá tải" mà Google trả về cho các model dòng Flash nhu cầu cao.
+ * Thân lỗi chép nguyên văn từ một lượt gọi thật `gemini-3.7-flash` ngày
+ * 22/08/2026 — bốn lần gọi liên tiếp thì ba lần trả về đúng thứ này.
+ */
+function googleOverloadedError(statusCode = 503) {
+  return new APICallError({
+    message:
+      "This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.",
+    url: "https://generativelanguage.googleapis.com/",
+    requestBodyValues: {},
+    statusCode,
+    isRetryable: true,
+    responseBody: JSON.stringify({
+      error: {
+        code: statusCode,
+        status: "UNAVAILABLE",
+        message: "This model is currently experiencing high demand.",
+      },
+    }),
+  });
+}
+
 describe("classifyModelError", () => {
   it("hết hạn mức ngày → daily", () => {
     const result = classifyModelError(
@@ -216,18 +239,14 @@ describe("classifyModelError", () => {
     expect(classifyModelError(error)?.kind).toBe("gone");
   });
 
-  it("lỗi không phải hạn mức thì trả null, không cấm oan model", () => {
+  // 500 KHÔNG còn nằm trong ca này — xem describe "lỗi quá tải (5xx)" bên dưới.
+  // Bản đầu của test này khẳng định 500 trả null; đo thực tế cho thấy đó là
+  // quyết định sai và nó làm hỏng hẳn bậc Thông minh, nên nó đã được đảo lại
+  // một cách có chủ đích.
+  it("lỗi không phải lỗi HTTP thì trả null, không cấm oan model", () => {
     expect(classifyModelError(new Error("mạng hỏng"))).toBeNull();
-    expect(
-      classifyModelError(
-        new APICallError({
-          message: "Internal error",
-          url: "https://generativelanguage.googleapis.com/",
-          requestBodyValues: {},
-          statusCode: 500,
-        })
-      )
-    ).toBeNull();
+    expect(classifyModelError(undefined)).toBeNull();
+    expect(classifyModelError({ statusCode: 429 })).toBeNull();
   });
 
   it("thân lỗi hỏng không làm sập, chỉ coi là rate", () => {
@@ -255,17 +274,19 @@ describe("classifyModelError", () => {
     expect(classifyModelError(retryError)?.kind).toBe("daily");
   });
 
-  it("RetryError bọc lỗi không phải hạn mức thì vẫn trả null", () => {
-    const notQuotaError = new APICallError({
-      message: "Internal error",
+  it("RetryError bọc lỗi không đáng cấm thì vẫn trả null", () => {
+    // 400 chứ không phải 500: request hỏng sẽ hỏng y hệt trên mọi mắt xích, nên
+    // đây mới là ca "đừng cấm". 500 giờ là quá tải và ĐƯỢC cấm ngắn.
+    const badRequest = new APICallError({
+      message: "Invalid argument",
       url: "https://generativelanguage.googleapis.com/",
       requestBodyValues: {},
-      statusCode: 500,
+      statusCode: 400,
     });
     const retryError = new RetryError({
-      message: "Failed after 3 attempts. Last error: Internal error",
+      message: "Failed after 3 attempts. Last error: Invalid argument",
       reason: "maxRetriesExceeded",
-      errors: [notQuotaError, notQuotaError, notQuotaError],
+      errors: [badRequest, badRequest, badRequest],
     });
     expect(classifyModelError(retryError)).toBeNull();
   });
@@ -344,6 +365,63 @@ describe("classifyModelError", () => {
     );
     expect(result?.kind).toBe("rate");
     expect(result?.retryAfterMs).toBeGreaterThan(0);
+  });
+});
+
+describe("classifyModelError với lỗi quá tải (5xx)", () => {
+  // Đây là lỗi ĐÃ LÀM HỎNG bậc Thông minh trên máy thật: gemini-3.7-flash là
+  // model mới nhất nên nhu cầu cao nhất, và nó nằm ở mắt xích ĐẦU. Trước khi có
+  // nhánh này, 503 không khớp 404 cũng không khớp 429 nên classify trả null,
+  // không cooldown nào được ghi, và request kế tiếp lại chọn đúng model đó.
+  // Chuỗi dự phòng không bao giờ tụt xuống mắt xích thứ hai.
+  it("503 quá tải → overloaded, cấm ngắn chứ không cấm cả ngày", () => {
+    const result = classifyModelError(googleOverloadedError(503));
+    expect(result?.kind).toBe("overloaded");
+    expect(result?.retryAfterMs).toBeGreaterThan(0);
+    // Quá tải là chuyện tạm thời (Google nói rõ trong thông báo). Cấm cả ngày
+    // model tốt nhất chỉ vì một đợt cao điểm là phí cả bậc Thông minh.
+    expect(result?.retryAfterMs).toBeLessThan(10 * 60 * 1000);
+  });
+
+  it("500 cũng tính là quá tải", () => {
+    expect(classifyModelError(googleOverloadedError(500))?.kind).toBe("overloaded");
+  });
+
+  // Trong production lỗi KHÔNG bao giờ tới dưới dạng APICallError trần: 5xx là
+  // lỗi đáng thử lại nên streamText retry 2 lần rồi bọc trong RetryError.
+  it("RetryError bọc 503 vẫn ra overloaded", () => {
+    const inner = googleOverloadedError(503);
+    const wrapped = new RetryError({
+      message: "Failed after 3 attempts",
+      reason: "maxRetriesExceeded",
+      errors: [inner, inner, inner],
+    });
+    expect(classifyModelError(wrapped)?.kind).toBe("overloaded");
+  });
+
+  // Ranh giới quan trọng: 4xx KHÔNG được cấm model. Một request hỏng (nội dung
+  // sai định dạng chẳng hạn) sẽ hỏng y hệt trên MỌI mắt xích, nên cấm theo nó
+  // là tự tay dọn sạch cả chuỗi vì một tin nhắn lỗi.
+  it("400 không cấm model nào", () => {
+    const badRequest = new APICallError({
+      message: "Invalid argument",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 400,
+    });
+    expect(classifyModelError(badRequest)).toBeNull();
+  });
+
+  it("recordCooldown ghi lệnh cấm ngắn cho lỗi quá tải, không phải tới mốc reset ngày", async () => {
+    const now = new Date("2026-08-22T03:00:00.000Z");
+    const written = await recordCooldown("gemini-3.7-flash", googleOverloadedError(503), now);
+
+    expect(written).toBe(true);
+    const [row] = await testDb.select().from(modelCooldowns);
+    expect(row.reason).toMatch(/^overloaded/);
+    const minutes = (row.until.getTime() - now.getTime()) / 60_000;
+    expect(minutes).toBeGreaterThan(0);
+    expect(minutes).toBeLessThan(10);
   });
 });
 

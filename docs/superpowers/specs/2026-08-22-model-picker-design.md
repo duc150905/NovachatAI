@@ -231,6 +231,23 @@ lại đi, còn đường" với "hết thật rồi" — đó chính là chỗ 
 | Hết RPD | có `quotaId` nào chứa `PerDay` | tới lần reset quota kế tiếp |
 | Hết RPM/TPM | 429 nhưng không có `PerDay` | lấy đúng `retryDelay`, không có thì 60 giây |
 | Model đã bị gỡ | HTTP 404 | 24 giờ |
+| **Model quá tải** | **HTTP 5xx** | **2 phút** |
+
+**Dòng 5xx được thêm sau khi chạy thật, và nó đảo ngược một quyết định trước đó.**
+Bản đầu của thiết kế này cố ý bỏ qua lỗi 5xx với lý do "lỗi máy chủ là tạm thời,
+lần sau model vẫn chạy". Lý do đó nghe hợp lý và sai trong thực tế: đo ngày
+22/08/2026, bốn lượt gọi `gemini-3.7-flash` liên tiếp thì **ba lượt trả 503**
+*"This model is currently experiencing high demand"*. Model mới nhất là model đông
+nhất, mà nó lại nằm ở mắt xích ĐẦU của bậc Thông minh — nên không cấm 503 thì chuỗi
+không bao giờ tụt xuống mắt xích thứ hai, và cả bậc Thông minh coi như hỏng. Quá tải
+chính là ca mà chuỗi dự phòng sinh ra để xử lý.
+
+Cấm 2 phút chứ không cấm cả ngày: Google nói rõ trong thông báo rằng cao điểm chỉ là
+tạm thời, nên vứt bỏ model tốt nhất suốt một ngày vì một đợt đông là quá đắt.
+
+**Chỉ 5xx, không phải "mọi lỗi không-429".** Lỗi 4xx (nội dung sai định dạng chẳng
+hạn) sẽ hỏng y hệt trên mọi mắt xích, nên cấm theo nó là tự tay dọn sạch cả chuỗi vì
+đúng một tin nhắn lỗi. Ranh giới này có test riêng.
 
 Thứ tự kiểm quan trọng: **`PerDay` phải xét trước**. Một model bị cấm hoàn toàn
 (hạn mức 0) vi phạm cả ba quota cùng lúc, và nếu bắt `PerMinute` trước thì nó sẽ
