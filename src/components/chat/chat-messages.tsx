@@ -235,6 +235,7 @@ export default function ChatMessages({
                 // chạy animation hiện chữ dần (xem use-smooth-text.ts) thay vì hiện
                 // trọn nội dung ngay lập tức.
                 isStreaming: isLast && msg.role === "assistant" && status === "streaming",
+                model: (msg.metadata as { model?: string } | undefined)?.model ?? null,
                 attachments: msg.parts.filter(isFileUIPart).map((part) => ({
                   mediaType: part.mediaType,
                   filename: part.filename,

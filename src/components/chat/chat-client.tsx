@@ -22,6 +22,7 @@ interface DBMessage {
   createdAt: Date;
   feedback?: MessageFeedback | null;
   feedbackReason?: string | null;
+  model?: string | null;
 }
 
 interface ChatClientProps {
@@ -82,6 +83,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const didSendInitialPrompt = useRef(false);
   // Chỉ chờ tên đoạn chat đúng một lần — tên chỉ được sinh cho lượt đầu tiên.
   const didWaitForTitle = useRef(false);
+  // Đếm số lần đã tự gửi lại vì model chết. Có TRẦN là bắt buộc: không có nó,
+  // một chuỗi cạn sạch sẽ khiến client và server ping-pong vô hạn.
+  //
+  // Trần 2 chứ không phải bằng độ dài chuỗi: mỗi tin nhắn chỉ cần tìm ra MỘT
+  // model còn sống, và cooldown thì ở lại trong database — nên lượt sau đã bỏ
+  // qua sẵn những model vừa chết. Trường hợp xấu nhất là người dùng thấy một
+  // lỗi và bấm gửi lại.
+  const modelRetriesRef = useRef(0);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
@@ -113,6 +122,10 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         .map((m) => ({
           id: m.id,
           role: m.role,
+          // Cùng hình dạng với metadata mà server gắn lúc stream, nên
+          // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn
+          // này đến từ luồng hay từ database.
+          metadata: m.model ? { model: m.model } : undefined,
           parts: [
             { type: "text" as const, text: m.content },
             ...(m.attachments ?? []).map((att) => ({
@@ -168,8 +181,27 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     messages: initialUIMessages,
     onError: (err) => {
       console.error("Chat error:", err);
+
+      // "ALL_MODELS_EXHAUSTED" chứa nguyên chuỗi con "MODEL_EXHAUSTED", nên
+      // phải loại nó ra TRƯỚC — nếu không nhánh gửi lại bên dưới sẽ nuốt luôn
+      // cả trường hợp cạn sạch, tạo đúng vòng lặp vô hạn mà cái trần 2 lượt ở
+      // dưới tồn tại để chặn.
+      if (err.message.includes("ALL_MODELS_EXHAUSTED")) return;
+
+      if (err.message.includes("MODEL_EXHAUSTED") && modelRetriesRef.current < 2) {
+        modelRetriesRef.current += 1;
+        // Chờ một nhịp trước khi gửi lại: lệnh ghi cooldown ở server không
+        // await được (onError phải trả string đồng bộ), nên cho nó thời gian
+        // đáp xuống trước khi lượt sau đọc bảng.
+        // Không truyền messageId: theo tài liệu của SDK, thiếu nó thì tin nhắn
+        // trợ lý CUỐI CÙNG được tạo lại — đúng cái vừa chết. Và `body` nằm
+        // chung object với messageId, khác với sendMessage vốn nhận options
+        // ở tham số thứ hai.
+        setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
+      }
     },
     onFinish: () => {
+      modelRetriesRef.current = 0;
       router.refresh();
 
       // Làm mới thêm một lần nữa cho lượt trao đổi ĐẦU TIÊN: tên đoạn chat được
@@ -386,14 +418,21 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
           <span>
             {/^Failed after \d+ attempts/.test(error.message)
-              ? "Model AI đang quá tải tạm thời, vui lòng thử lại sau ít phút."
-              : error.message.includes("ATTACHMENTS_TOO_LARGE")
-              ? "Tệp đính kèm vượt quá giới hạn dung lượng. Vui lòng bớt tệp rồi gửi lại."
-              : "Có lỗi xảy ra khi kết nối với AI."}
+              ? "Không kết nối được với máy chủ. Vui lòng thử lại."
+              : error.message.includes("ALL_MODELS_EXHAUSTED")
+                ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
+                : error.message.includes("MODEL_EXHAUSTED")
+                  ? "Model đang bận. Đang thử model khác…"
+                  : error.message.includes("ATTACHMENTS_TOO_LARGE")
+                    ? "Tệp đính kèm quá lớn."
+                    : error.message}
           </span>
           {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
-              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước. */}
-          {!error.message.includes("ATTACHMENTS_TOO_LARGE") && (
+              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.
+              ALL_MODELS_EXHAUSTED cũng ẩn nút: cả chuỗi đã cạn, bấm thử lại chỉ dẫn
+              thẳng tới đúng thông báo này lần nữa. */}
+          {!error.message.includes("ATTACHMENTS_TOO_LARGE") &&
+            !error.message.includes("ALL_MODELS_EXHAUSTED") && (
             <button
               onClick={() => regenerate({ body: { tier: getModelTier() } })}
               className="underline font-medium hover:text-red-300 cursor-pointer"

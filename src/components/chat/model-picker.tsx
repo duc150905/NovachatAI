@@ -4,11 +4,6 @@ import { useState } from "react";
 import { ChevronDown, Zap, Sparkles } from "lucide-react";
 import { MODEL_TIERS, type ModelTier } from "@/lib/models";
 
-// Khoá localStorage định nghĩa CHÍNH ở src/hooks/use-model-tier.ts (nơi giữ
-// toàn bộ logic đọc/ghi/thông báo cho bậc chất lượng). Re-export lại ở đây để
-// không phá interface công khai của file này.
-export { MODEL_TIER_STORAGE_KEY } from "@/hooks/use-model-tier";
-
 const TIER_ICONS: Record<ModelTier, typeof Zap> = {
   fast: Zap,
   smart: Sparkles,
