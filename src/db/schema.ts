@@ -139,3 +139,30 @@ export const sharedChats = pgTable(
     index("shared_chats_user_id_created_at_idx").on(table.userId, table.createdAt),
   ]
 );
+
+/**
+ * Model nào đang bị cấm gọi, và tới bao giờ.
+ *
+ * Vì sao cần bảng này thay vì cứ gọi rồi bắt lỗi: `streamText` đã trả Response
+ * và đã gửi header đi trước khi lỗi 429 xuất hiện, nên không thể "thử model A,
+ * hỏng thì đổi sang B" trong cùng một request. Thay vào đó, ghi lại model nào
+ * vừa chết để LẦN SAU không chọn nó nữa.
+ *
+ * Khoá chính là chính id model: mỗi model có nhiều nhất một cooldown đang hiệu
+ * lực, nên `onConflictDoUpdate` là đủ và bảng không bao giờ vượt quá số model
+ * trong MODEL_TIERS. Không cần cron dọn dẹp — hàng hết hạn bị bỏ qua khi đọc.
+ *
+ * Đây là bảng của hệ thống, không thuộc về người dùng nào (xem migration RLS).
+ */
+export const modelCooldowns = pgTable("model_cooldowns", {
+  model: text("model").primaryKey(),
+  until: timestamp("until", { withTimezone: true }).notNull(),
+  /**
+   * Nguyên nhân, dạng `"<loại>: <thông báo gốc của Google>"`.
+   *
+   * KHÔNG tham gia vào logic — chỉ để mở bảng ra là biết model chết vì hết
+   * ngày, hết phút, hay bị gỡ. Không có nó thì mọi cooldown trông giống hệt
+   * nhau đúng lúc cần chẩn đoán.
+   */
+  reason: text("reason").notNull(),
+});

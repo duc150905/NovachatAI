@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { eq } from "drizzle-orm";
 import { testDb, ensureTestSchema, resetTables, closeTestDb } from "./helpers/db";
-import { chats, messages } from "@/db/schema";
+import { chats, messages, modelCooldowns } from "@/db/schema";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -53,5 +53,53 @@ describe("cột messages.model", () => {
 
     const [row] = await testDb.select().from(messages).where(eq(messages.id, "m2"));
     expect(row.model).toBeNull();
+  });
+});
+
+describe("bảng model_cooldowns", () => {
+  it("ghi và đọc lại được một cooldown", async () => {
+    const until = new Date("2026-08-23T08:00:00.000Z");
+    await testDb
+      .insert(modelCooldowns)
+      .values({ model: "gemini-3.7-flash", until, reason: "daily: quota" });
+
+    const [row] = await testDb.select().from(modelCooldowns);
+    expect(row.model).toBe("gemini-3.7-flash");
+    expect(row.until.toISOString()).toBe(until.toISOString());
+    expect(row.reason).toBe("daily: quota");
+  });
+
+  // Khoá chính là chính id model: mỗi model có nhiều nhất một cooldown đang
+  // hiệu lực, nên ghi đè là đủ và không bao giờ phải dọn bản ghi cũ.
+  it("mỗi model chỉ có một hàng, ghi lại thì đè lên", async () => {
+    const first = new Date("2026-08-23T08:00:00.000Z");
+    const second = new Date("2026-08-24T08:00:00.000Z");
+
+    await testDb
+      .insert(modelCooldowns)
+      .values({ model: "gemini-3.7-flash", until: first, reason: "rate: a" });
+    await testDb
+      .insert(modelCooldowns)
+      .values({ model: "gemini-3.7-flash", until: second, reason: "daily: b" })
+      .onConflictDoUpdate({
+        target: modelCooldowns.model,
+        set: { until: second, reason: "daily: b" },
+      });
+
+    const rows = await testDb.select().from(modelCooldowns);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].until.toISOString()).toBe(second.toISOString());
+  });
+
+  // resetTables() phải dọn cả bảng này, nếu không một cooldown sót lại từ test
+  // trước sẽ làm test sau đỏ theo cách rất khó lần ra.
+  it("được resetTables dọn sạch", async () => {
+    await testDb.insert(modelCooldowns).values({
+      model: "gemini-3.7-flash",
+      until: new Date("2026-08-23T08:00:00.000Z"),
+      reason: "daily: quota",
+    });
+    await resetTables();
+    expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
   });
 });

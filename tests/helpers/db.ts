@@ -72,7 +72,7 @@ export async function ensureTestSchema() {
  */
 export async function resetTables() {
   await testDb.execute(
-    sql`TRUNCATE TABLE "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
   );
 }
 
