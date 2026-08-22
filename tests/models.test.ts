@@ -82,6 +82,16 @@ describe("TITLE_MODEL", () => {
     const fastIds = MODEL_TIERS.fast.chain.map((l) => l.id);
     expect(fastIds).toContain(TITLE_MODEL);
   });
+
+  // Đặt tiêu đề tại mắt xích THỨ HAI của bậc Nhanh là cốt lõi: mắt xích đầu
+  // tiêu quota trực tiếp với câu trả lời người dùng đang xem stream, còn mắt
+  // xích thứ hai chỉ ăn quỹ dự phòng. Nếu có ai xóa mắt xích đầu hay chèn
+  // mắt xích nào trước nó, tiêu đề sẽ tranh quota với câu trả lời. Thử
+  // "tối ưu hóa" chuỗi mà quên điều này là vô tình tạo ra bug hiệu năng.
+  it("phải là mắt xích thứ hai, không phải thứ nhất", () => {
+    expect(TITLE_MODEL).toBe(MODEL_TIERS.fast.chain[1].id);
+    expect(TITLE_MODEL).not.toBe(MODEL_TIERS.fast.chain[0].id);
+  });
 });
 
 describe("getModelDisplayName", () => {
