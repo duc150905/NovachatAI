@@ -176,7 +176,8 @@ Request đến
       ├─ ổn  → stream về client, ghi model đó vào messages.model ở onFinish
       └─ 429 → ghi cooldown cho model này
                 → trả về mã lỗi MODEL_EXHAUSTED
-                → client tự gửi lại đúng MỘT lần
+                → client tự gửi lại tối đa HAI lần (một lần không đủ vượt qua
+                  mắt xích thứ hai khi chuỗi dài hơn hai model)
                 → lần này chuỗi đã bỏ qua model vừa chết
 ```
 
@@ -192,7 +193,7 @@ Khi 429 xảy ra thì `streamText` **đã trả Response và đã gửi header �
 | Tình huống | Xảy ra lúc nào | Đường báo | Client làm gì |
 |---|---|---|---|
 | Cả chuỗi đang cooldown | **trước** khi gọi model | `new Response("ALL_MODELS_EXHAUSTED", { status: 429 })` | hiện thông báo kèm giờ reset, **không** gửi lại |
-| Model chết ngay lúc gọi | **sau** khi luồng đã mở | `onError` của `toUIMessageStream` trả chuỗi `"MODEL_EXHAUSTED"` | gửi lại **một** lần |
+| Model chết ngay lúc gọi | **sau** khi luồng đã mở | `onError` của `toUIMessageStream` trả chuỗi `"MODEL_EXHAUSTED"` | gửi lại tối đa **hai** lần (một lần không đủ vượt qua mắt xích thứ hai khi chuỗi dài hơn hai model) |
 
 Đường thứ nhất là `Response` thật với status thật, đúng khuôn
 `"ATTACHMENTS_TOO_LARGE"` ở `route.ts:158`.
@@ -366,7 +367,9 @@ Vitest + Postgres trong Docker (`docker compose up -d` rồi `npm test`).
 ## Rủi ro đã biết
 
 **Client thử lại có thể lặp vô hạn** nếu mọi model trong chuỗi đều chết. Chỉ cho thử
-lại đúng một lần; hết chuỗi thì hiện thông báo thật kèm giờ reset.
+lại tối đa hai lần — một lần là không đủ, vì chuỗi có thể dài hơn hai model (bậc
+"Thông minh" có năm) nên một lần thử lại chỉ vừa đủ vượt qua mắt xích thứ hai, chưa
+chắc đã chạm tới model còn sống; hết chuỗi thì hiện thông báo thật kèm giờ reset.
 
 **Giờ reset RPD chưa chốt.** Tài liệu Google ghi nửa đêm giờ Thái Bình Dương
 (~14:00–15:00 giờ Việt Nam); Gemini nói với chủ dự án là 00:00 UTC (~07:00 giờ Việt

@@ -501,25 +501,23 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       {error && (
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
           <span>
-            {/^Failed after \d+ attempts/.test(error.message)
-              ? "Không kết nối được với máy chủ. Vui lòng thử lại."
-              : error.message.includes("ALL_MODELS_EXHAUSTED")
-                ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
-                : error.message.includes("MODEL_EXHAUSTED")
-                  ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
-                    // nhau qua error.message nhưng khác hẳn về thực tế: đang
-                    // thật sự có một lượt tự động gửi lại chờ/chạy, hay đã
-                    // chạm trần và không còn lượt tự động nào nữa (chỉ còn
-                    // nút "Thử lại" thủ công bên dưới).
-                    isAutoRetrying
-                    ? "Model đang bận. Đang thử model khác…"
-                    : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
-                  : error.message.includes("ATTACHMENTS_TOO_LARGE")
-                    ? "Tệp đính kèm quá lớn."
-                    : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
-                      // ("Unauthorized", "Missing messages or chatId", ...) —
-                      // không phải thứ để chường ra cho người dùng đọc.
-                      "Có lỗi xảy ra khi kết nối với AI."}
+            {error.message.includes("ALL_MODELS_EXHAUSTED")
+              ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
+              : error.message.includes("MODEL_EXHAUSTED")
+                ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
+                  // nhau qua error.message nhưng khác hẳn về thực tế: đang
+                  // thật sự có một lượt tự động gửi lại chờ/chạy, hay đã
+                  // chạm trần và không còn lượt tự động nào nữa (chỉ còn
+                  // nút "Thử lại" thủ công bên dưới).
+                  isAutoRetrying
+                  ? "Model đang bận. Đang thử model khác…"
+                  : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
+                : error.message.includes("ATTACHMENTS_TOO_LARGE")
+                  ? "Tệp đính kèm quá lớn."
+                  : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
+                    // ("Unauthorized", "Missing messages or chatId", ...) —
+                    // không phải thứ để chường ra cho người dùng đọc.
+                    "Có lỗi xảy ra khi kết nối với AI."}
           </span>
           {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
               cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.

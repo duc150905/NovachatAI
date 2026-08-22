@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { modelCooldowns } from "@/db/schema";
 import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "./models";
 
-export type CooldownKind = "daily" | "rate" | "gone";
+type CooldownKind = "daily" | "rate" | "gone";
 
 /** Dùng khi Google trả 429 mà không kèm RetryInfo. */
 const RATE_FALLBACK_MS = 60_000;

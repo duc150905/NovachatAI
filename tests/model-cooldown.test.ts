@@ -484,3 +484,60 @@ describe("pickModel", () => {
     expect(smart?.id).toBe(MODEL_TIERS.smart.chain[0].id);
   });
 });
+
+/**
+ * Bài test round-trip ở khối "cột messages.model" phía trên tự gõ tay một
+ * chuỗi model cụ thể (`model: "gemini-3.7-flash"`) — nó chứng minh CỘT ghi và
+ * đọc lại đúng, nhưng không thể bắt được route.ts ghi NHẦM id (ví dụ ghi cứng
+ * `MODEL_TIERS.fast.chain[0].id` thay vì biến `selectedModel.id` mà
+ * `pickModel()` thật sự trả về — xem route.ts dòng ~317).
+ *
+ * Bài dưới đây khép khoảng hở đó ở mức XA NHẤT có thể tới được mà KHÔNG đụng
+ * route.ts: gọi `pickModel()` thật (không phải chuỗi gõ tay) để lấy mắt xích
+ * kế tiếp khi mắt xích đầu bị cấm, rồi ghi xuống DB đúng HÌNH DẠNG câu lệnh mà
+ * route.ts dùng (`model: selectedModel.id` trong `onFinish`).
+ *
+ * GIỚI HẠN THẬT — đọc trước khi tin bài test này chứng minh nhiều hơn nó thật
+ * sự chứng minh: route.ts KHÔNG được gọi ở đây. Nhánh ghi `messages.model`
+ * nằm trong `onFinish` của `toUIMessageStream`, chỉ chạy được sau một lượt
+ * `streamText` thật — không test end-to-end được nếu không gọi Gemini thật
+ * (đề bài cấm làm vậy). Bài test dưới đây CHỈ chứng minh được hai điều:
+ *   (a) `pickModel("fast")` bỏ qua mắt xích đang bị cấm và trả về đúng mắt
+ *       xích kế tiếp, không phải mắt xích đầu.
+ *   (b) NẾU route ghi đúng biến đã chọn (giống hệt cách route.ts đang làm ở
+ *       dòng ~317) thì cột `messages.model` sẽ mang giá trị của mắt xích kế
+ *       tiếp đó, không phải mắt xích đầu.
+ * Nó KHÔNG chứng minh được rằng route.ts thật sự đọc biến `selectedModel.id`
+ * thay vì hardcode `MODEL_TIERS.fast.chain[0].id` — muốn chứng minh trọn vẹn
+ * điều đó phải tách một hàm thuần khỏi route hoặc gọi `streamText` thật.
+ */
+describe("messages.model phải mang model THẬT SỰ được pickModel() chọn, không phải mắt xích đầu", () => {
+  it("mắt xích đầu bị cấm thì cột messages.model phải mang id mắt xích kế, không phải mắt xích đầu", async () => {
+    const now = new Date("2026-08-22T03:00:00.000Z");
+    const chatId = await makeChat();
+
+    await testDb.insert(modelCooldowns).values({
+      model: MODEL_TIERS.fast.chain[0].id,
+      until: new Date("2026-08-22T08:00:00.000Z"),
+      reason: "daily: quota",
+    });
+
+    const picked = await pickModel("fast", now);
+    expect(picked?.id).toBe(MODEL_TIERS.fast.chain[1].id);
+    expect(picked?.id).not.toBe(MODEL_TIERS.fast.chain[0].id);
+
+    // Hình dạng câu lệnh ghi giống HỆT route.ts (`model: selectedModel.id`) —
+    // không phải chuỗi gõ tay như bài round-trip ở khối trên.
+    await testDb.insert(messages).values({
+      id: "m-seam",
+      chatId,
+      role: "assistant",
+      content: "Xin chào",
+      model: picked!.id,
+    });
+
+    const [row] = await testDb.select().from(messages).where(eq(messages.id, "m-seam"));
+    expect(row.model).toBe(MODEL_TIERS.fast.chain[1].id);
+    expect(row.model).not.toBe(MODEL_TIERS.fast.chain[0].id);
+  });
+});
