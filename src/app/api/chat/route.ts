@@ -15,12 +15,12 @@ import type { MessageAttachment } from "@/db/schema";
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
+import { toModelTier, TITLE_MODEL } from "@/lib/models";
+import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 
 export const runtime = "nodejs";
 
 export const dynamic = "force-dynamic";
-
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 
 function getMessageText(message: UIMessage | undefined) {
   return (
@@ -65,7 +65,7 @@ async function generateChatTitle(userText: string, assistantText: string): Promi
 
   try {
     const { text } = await generateText({
-      model: google(GEMINI_MODEL),
+      model: google(TITLE_MODEL),
       maxRetries: 1,
       prompt: `Đặt một tiêu đề ngắn cho cuộc trò chuyện dưới đây.
 
@@ -110,8 +110,13 @@ export async function POST(req: Request) {
       messages,
       chatId,
       truncateAfterMessageId,
-    }: { messages?: UIMessage[]; chatId?: string; truncateAfterMessageId?: string } =
-      await req.json();
+      tier,
+    }: {
+      messages?: UIMessage[];
+      chatId?: string;
+      truncateAfterMessageId?: string;
+      tier?: unknown;
+    } = await req.json();
 
     if (!messages?.length || !chatId) {
       return new Response("Missing messages or chatId", { status: 400 });
@@ -135,6 +140,17 @@ export async function POST(req: Request) {
 
     if (chatSession.length === 0) {
       return new Response("Chat session not found or unauthorized", { status: 404 });
+    }
+
+    // Chọn model SAU khi đã kiểm quyền sở hữu: chỉ tới đây mới chắc chắn request
+    // này hợp lệ và đáng tiêu một lượt gọi.
+    //
+    // Cả chuỗi cạn thì trả lỗi ngay tại đây — đây là đường báo lỗi DUY NHẤT còn
+    // đặt được HTTP status, vì mọi lỗi sau khi streamText chạy đều xảy ra khi
+    // header đã gửi đi rồi.
+    const selectedModel = await pickModel(toModelTier(tier));
+    if (!selectedModel) {
+      return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
 
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
@@ -200,7 +216,7 @@ export async function POST(req: Request) {
     const modelMessages = await convertToModelMessages(sanitizedMessages);
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
-      model: google(GEMINI_MODEL),
+      model: google(selectedModel.id),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -236,6 +252,32 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
         // trả lời được cấp id mới ở mỗi lần gọi, khiến client nhân đôi tin nhắn.
         originalMessages: sanitizedMessages,
         generateMessageId: () => crypto.randomUUID(),
+        // Model THẬT SỰ trả lời đi kèm sự kiện `finish` để client hiện nhãn
+        // ngay, không phải đợi tải lại trang.
+        messageMetadata: ({ part }) =>
+          part.type === "finish" ? { model: selectedModel.id } : undefined,
+
+        // Lỗi hạn mức xuất hiện Ở ĐÂY, sau khi Response đã trả và header đã gửi
+        // — không đặt được status nữa. Chuỗi trả về từ callback này chính là
+        // `error.message` mà client nhận được, cùng cơ chế mà
+        // "ATTACHMENTS_TOO_LARGE" đang dùng.
+        //
+        // KHÔNG await được (callback phải trả string đồng bộ). Đua giữa lệnh ghi
+        // và lượt gửi lại của client là chấp nhận được: trước khi tới được
+        // pickModel, lượt gửi lại phải đi qua mạng, qua supabase.auth.getUser()
+        // và qua truy vấn quyền sở hữu — thừa thời gian cho một lệnh upsert đã
+        // khởi động từ trước. Và nếu có thua đi nữa thì client còn một lần thử
+        // nữa (xem chat-client.tsx).
+        onError: (error) => {
+          if (!classifyModelError(error)) {
+            console.error("Lỗi khi sinh câu trả lời:", error);
+            return "Đã có lỗi khi tạo câu trả lời. Vui lòng thử lại.";
+          }
+          void recordCooldown(selectedModel.id, error).catch((cause) => {
+            console.error("Không ghi được cooldown:", cause);
+          });
+          return "MODEL_EXHAUSTED";
+        },
         // Đây là "onFinish" của toUIMessageStream (khác với onFinish của streamText
         // đã xoá ở trên) — chạy cho cả lượt kết thúc bình thường lẫn lượt bị huỷ, và
         // đưa sẵn responseMessage kèm id để ghi thẳng xuống DB, không cần dựng lại
@@ -256,6 +298,7 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
                   role: "assistant",
                   content: responseText,
                   attachments: responseAttachments,
+                  model: selectedModel.id,
                 })
                 .onConflictDoNothing();
             }
