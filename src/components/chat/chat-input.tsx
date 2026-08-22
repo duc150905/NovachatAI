@@ -9,6 +9,8 @@ import {
   Paperclip,
 } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
+import ModelPicker from "./model-picker";
+import type { ModelTier } from "@/lib/models";
 import {
   FILE_ACCEPT_ATTR,
   MAX_FILES,
@@ -53,6 +55,8 @@ interface ChatInputProps {
   onFilesSelect: (files: File[]) => void;
   onRemoveFile: (index: number) => void;
   disableAttachments?: boolean;
+  tier: ModelTier;
+  onTierChange: (tier: ModelTier) => void;
 }
 
 export default function ChatInput({
@@ -67,6 +71,8 @@ export default function ChatInput({
   onFilesSelect,
   onRemoveFile,
   disableAttachments = false,
+  tier,
+  onTierChange,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -224,6 +230,10 @@ export default function ChatInput({
       />
 
       <AttachmentPreview files={pendingFiles} onRemove={onRemoveFile} />
+
+      <div className="mb-1.5 flex items-center px-1">
+        <ModelPicker value={tier} onChange={onTierChange} disabled={isLoading} />
+      </div>
 
       {/* Single-row input container */}
       <form

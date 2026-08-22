@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchParam } from "@/hooks/use-search-param";
 import { createChatSession } from "./actions";
@@ -8,12 +8,30 @@ import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { setPendingAttachments } from "@/lib/pending-attachments";
+import { DEFAULT_TIER, isModelTier, type ModelTier } from "@/lib/models";
+import { MODEL_TIER_STORAGE_KEY } from "@/components/chat/model-picker";
 
 export default function ChatLandingPage() {
   const router = useRouter();
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isPending, startTransition] = useTransition();
+
+  // Cùng khoá localStorage với chat-client.tsx, để bậc chọn ở màn hình chào
+  // này (trước khi có chatId) vẫn còn nguyên khi đoạn chat mới được tạo và
+  // ChatClient tự đọc lại đúng khoá đó.
+  const [tier, setTier] = useState<ModelTier>(DEFAULT_TIER);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(MODEL_TIER_STORAGE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục bậc đã lưu khi mount
+    if (isModelTier(saved)) setTier(saved);
+  }, []);
+
+  const handleTierChange = useCallback((next: ModelTier) => {
+    setTier(next);
+    localStorage.setItem(MODEL_TIER_STORAGE_KEY, next);
+  }, []);
 
   // Màn hình chờ SUY RA từ URL, không phải một state được set trong effect —
   // setState đồng bộ trong effect bắt React render lần hai ngay sau lần đầu, nên
@@ -120,6 +138,8 @@ export default function ChatLandingPage() {
         pendingFiles={pendingFiles}
         onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
         onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+        tier={tier}
+        onTierChange={handleTierChange}
       />
     </ChatWelcome>
   );

@@ -11,6 +11,8 @@ import { setMessageFeedback } from "@/app/chat/actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
+import { DEFAULT_TIER, isModelTier, type ModelTier } from "@/lib/models";
+import { MODEL_TIER_STORAGE_KEY } from "./model-picker";
 
 interface DBMessage {
   id: string;
@@ -83,6 +85,28 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const didWaitForTitle = useRef(false);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+
+  // Lựa chọn model sống trong localStorage, giống `theme` và `sidebar_collapsed`
+  // (chat-sidebar.tsx). Toàn cục chứ không theo từng đoạn chat: với vài tài
+  // khoản thì gần như không ai mở lại đoạn chat cũ rồi bực vì nó đổi model,
+  // trong khi một cột `chats.model` sẽ lan ra mọi route đụng tới chat.
+  //
+  // Khởi tạo bằng DEFAULT_TIER rồi mới đọc localStorage trong useEffect: đọc
+  // thẳng trong lúc khởi tạo state sẽ khiến HTML dựng ở server khác với lần
+  // render đầu ở client, tức lỗi hydration.
+  const [tier, setTier] = useState<ModelTier>(DEFAULT_TIER);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(MODEL_TIER_STORAGE_KEY);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục bậc đã lưu khi mount
+    if (isModelTier(saved)) setTier(saved);
+  }, []);
+
+  const handleTierChange = useCallback((next: ModelTier) => {
+    setTier(next);
+    localStorage.setItem(MODEL_TIER_STORAGE_KEY, next);
+  }, []);
+
   // chuyển File sang định dạng AI SDK hiểu
   const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
     new Promise((resolve, reject) => {
@@ -127,7 +151,13 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           return {
             body: {
               ...body,
-              messages,
+              // GỠ `metadata` trước khi gửi lên: nó chỉ chứa id model để hiện
+              // nhãn, mà metadata đi theo request ở MỌI lượt — giữ lại là trả
+              // tiền token để gửi cho model một thứ nó buộc phải bỏ qua. Đây
+              // đúng là lý do dự án đã từ chối metadata cho `feedback`; gỡ ở
+              // đây thì lý do đó không còn.
+              // eslint-disable-next-line @typescript-eslint/no-unused-vars -- tách metadata ra để loại nó, không dùng tới
+              messages: messages.map(({ metadata: _metadata, ...rest }) => rest),
               ...(truncateAfterMessageId ? { truncateAfterMessageId } : {}),
             },
           };
@@ -264,15 +294,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
         // phải bỏ hẳn trường text ra.
         if (trimmedText) {
-          sendMessage({ text: trimmedText, files: parts });
+          sendMessage({ text: trimmedText, files: parts }, { body: { tier } });
         } else {
-          sendMessage({ files: parts });
+          sendMessage({ files: parts }, { body: { tier } });
         }
       } else {
-        sendMessage({ text: trimmedText });
+        sendMessage({ text: trimmedText }, { body: { tier } });
       }
     },
-    [isLoading, pendingFiles, sendMessage]
+    [isLoading, pendingFiles, sendMessage, tier]
   );
 
   // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
@@ -295,12 +325,12 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       const target = messagesRef.current.find((m) => m.id === messageId);
       const existingFileParts = target?.parts.filter(isFileUIPart) ?? [];
       if (existingFileParts.length > 0) {
-        sendMessage({ text, files: existingFileParts, messageId });
+        sendMessage({ text, files: existingFileParts, messageId }, { body: { tier } });
       } else {
-        sendMessage({ text, messageId });
+        sendMessage({ text, messageId }, { body: { tier } });
       }
     },
-    [sendMessage]
+    [sendMessage, tier]
   );
   // tạo lại câu trả lời (gắn nút RefreshCw)
   const handleRegenerate = useCallback(
@@ -310,9 +340,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // đè lẫn nhau. Nút bên chat-message.tsx cũng đã bị vô hiệu lúc này —
       // chốt ở đây là lớp thứ hai, phòng khi có chỗ khác gọi vào.
       if (isLoadingRef.current) return;
-      regenerate({ messageId });
+      regenerate({ messageId, body: { tier } });
     },
-    [regenerate]
+    [regenerate, tier]
   );
 
   useEffect(() => {
@@ -348,6 +378,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       pendingFiles={pendingFiles}
       onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+      tier={tier}
+      onTierChange={handleTierChange}
     />
   );
 
