@@ -1,0 +1,97 @@
+import { describe, it, expect } from "vitest";
+import {
+  MODEL_TIERS,
+  DEFAULT_TIER,
+  TITLE_MODEL,
+  isModelTier,
+  toModelTier,
+  getModelDisplayName,
+} from "@/lib/models";
+
+describe("isModelTier", () => {
+  it("nhận đúng hai giá trị hợp lệ", () => {
+    expect(isModelTier("fast")).toBe(true);
+    expect(isModelTier("smart")).toBe(true);
+  });
+
+  // Đây là kiểm tra bảo mật, không phải tiện ích: `tier` đến từ body của
+  // client nên bất cứ thứ gì cũng có thể xuất hiện ở đây.
+  it("từ chối mọi thứ khác, kể cả thứ trông giống", () => {
+    expect(isModelTier("FAST")).toBe(false);
+    expect(isModelTier("pro")).toBe(false);
+    expect(isModelTier("")).toBe(false);
+    expect(isModelTier(null)).toBe(false);
+    expect(isModelTier(undefined)).toBe(false);
+    expect(isModelTier(0)).toBe(false);
+    expect(isModelTier({ tier: "fast" })).toBe(false);
+    expect(isModelTier(["fast"])).toBe(false);
+  });
+});
+
+describe("toModelTier", () => {
+  it("giữ nguyên tier hợp lệ", () => {
+    expect(toModelTier("smart")).toBe("smart");
+  });
+
+  it("mọi giá trị rác đều rơi về mặc định, không ném lỗi", () => {
+    expect(toModelTier("gemini-3.7-flash")).toBe(DEFAULT_TIER);
+    expect(toModelTier(undefined)).toBe(DEFAULT_TIER);
+    expect(toModelTier(null)).toBe(DEFAULT_TIER);
+  });
+
+  it("mặc định là bậc rẻ, không phải bậc đắt", () => {
+    expect(DEFAULT_TIER).toBe("fast");
+  });
+});
+
+describe("MODEL_TIERS", () => {
+  it("mỗi bậc có ít nhất một mắt xích", () => {
+    expect(MODEL_TIERS.fast.chain.length).toBeGreaterThan(0);
+    expect(MODEL_TIERS.smart.chain.length).toBeGreaterThan(0);
+  });
+
+  it("không có id nào trùng nhau trong toàn bộ hai chuỗi", () => {
+    const ids = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].map((l) => l.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  // gemini-2.5-flash-lite trả 404 "no longer available to new users" dù nó có
+  // trong dashboard VÀ trong GET /v1beta/models. Không được để nó quay lại.
+  it("không chứa model đã bị Google gỡ", () => {
+    const ids = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].map((l) => l.id);
+    expect(ids).not.toContain("gemini-2.5-flash-lite");
+  });
+
+  it("không dùng alias -latest", () => {
+    const ids = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].map((l) => l.id);
+    for (const id of ids) expect(id).not.toContain("-latest");
+  });
+
+  it("mắt xích nào cũng có tên hiển thị khác id", () => {
+    for (const tier of Object.values(MODEL_TIERS)) {
+      for (const link of tier.chain) {
+        expect(link.name.length).toBeGreaterThan(0);
+        expect(link.name).not.toBe(link.id);
+      }
+    }
+  });
+});
+
+describe("TITLE_MODEL", () => {
+  it("nằm trong bậc rẻ, không bao giờ tiêu quota bậc đắt", () => {
+    const fastIds = MODEL_TIERS.fast.chain.map((l) => l.id);
+    expect(fastIds).toContain(TITLE_MODEL);
+  });
+});
+
+describe("getModelDisplayName", () => {
+  it("dịch id sang tên người đọc được", () => {
+    expect(getModelDisplayName("gemini-3.7-flash")).toBe("Gemini 3.7 Flash");
+  });
+
+  // Tin nhắn cũ có thể mang id của model đã bị gỡ khỏi chuỗi. Nhãn vẫn phải
+  // hiện được gì đó, không được là chuỗi rỗng.
+  it("id lạ thì trả về chính nó", () => {
+    expect(getModelDisplayName("gemini-1.0-nonexistent")).toBe("gemini-1.0-nonexistent");
+  });
+});
