@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { testDb, ensureTestSchema, resetTables, closeTestDb } from "./helpers/db";
 import { chats, messages, modelCooldowns } from "@/db/schema";
 
@@ -101,5 +101,26 @@ describe("bảng model_cooldowns", () => {
     });
     await resetTables();
     expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
+  });
+
+  // Migration 0013 bật RLS cho bảng này bằng tay, và entry journal cho nó
+  // cũng được thêm bằng tay — `drizzle-kit generate` không biết tới file đó.
+  // Nếu entry journal bị thiếu hoặc sai, migrate() bỏ qua file 0013 trong im
+  // lặng: không có lỗi nào, RLS không bật, ai cũng ghi/đọc được qua PostgREST.
+  // 4 test phía trên vẫn xanh trong tình huống đó vì chúng đi thẳng qua
+  // Drizzle (role postgres, BYPASSRLS) chứ không qua RLS. Test này tồn tại để
+  // biến entry journal viết tay đó thành thứ có tác dụng thật: nếu ai đó lỡ
+  // xoá entry idx 13, test này phải đỏ ngay thay vì để lọt một bảng không có
+  // bảo vệ nào ra production.
+  it("migration 0013 đã bật RLS và không cấp policy nào", async () => {
+    const [{ relrowsecurity }] = (await testDb.execute(sql`
+      SELECT relrowsecurity FROM pg_class WHERE relname = 'model_cooldowns'
+    `)) as unknown as { relrowsecurity: boolean }[];
+    expect(relrowsecurity).toBe(true);
+
+    const policies = await testDb.execute(sql`
+      SELECT 1 FROM pg_policies WHERE tablename = 'model_cooldowns'
+    `);
+    expect(policies).toHaveLength(0);
   });
 });
