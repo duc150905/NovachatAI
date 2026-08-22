@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { testDb, ensureTestSchema, resetTables, closeTestDb } from "./helpers/db";
 import { chats, messages, modelCooldowns } from "@/db/schema";
 import {
@@ -240,6 +240,111 @@ describe("classifyModelError", () => {
     });
     expect(classifyModelError(error)?.kind).toBe("rate");
   });
+
+  // streamText mặc định retry 2 lần (route.ts, không đổi). Hết lượt retry thì
+  // AI SDK ném RetryError bọc ngoài, không còn là APICallError trực tiếp —
+  // đây là lỗi 429 thật sự sẽ gặp trong production, không phải trường hợp
+  // biên.
+  it("RetryError bọc APICallError 429 hết ngày vẫn tính là daily", () => {
+    const quotaError = googleQuotaError(["GenerateRequestsPerDayPerProjectPerModel-FreeTier"]);
+    const retryError = new RetryError({
+      message: "Failed after 3 attempts. Last error: You exceeded your current quota",
+      reason: "maxRetriesExceeded",
+      errors: [quotaError, quotaError, quotaError],
+    });
+    expect(classifyModelError(retryError)?.kind).toBe("daily");
+  });
+
+  it("RetryError bọc lỗi không phải hạn mức thì vẫn trả null", () => {
+    const notQuotaError = new APICallError({
+      message: "Internal error",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 500,
+    });
+    const retryError = new RetryError({
+      message: "Failed after 3 attempts. Last error: Internal error",
+      reason: "maxRetriesExceeded",
+      errors: [notQuotaError, notQuotaError, notQuotaError],
+    });
+    expect(classifyModelError(retryError)).toBeNull();
+  });
+
+  // parseDetails chỉ lọc trong try/catch của chính nó; những chỗ gọi
+  // detail.violations / violation.quotaId nằm ngoài try đó nên một phần tử
+  // hỏng hình có thể ném TypeError giữa đường xử lý lỗi hạn mức.
+  it("phần tử details là null thì bỏ qua, không sập, coi là rate", () => {
+    const error = new APICallError({
+      message: "quota",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({ error: { details: [null] } }),
+    });
+    expect(classifyModelError(error)?.kind).toBe("rate");
+  });
+
+  it("details có mặt nhưng không phải mảng thì coi là rate, không sập", () => {
+    const error = new APICallError({
+      message: "quota",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({ error: { details: "not-an-array" } }),
+    });
+    expect(classifyModelError(error)?.kind).toBe("rate");
+  });
+
+  it("violations có mặt nhưng không phải mảng thì coi là rate, không sập", () => {
+    const error = new APICallError({
+      message: "quota",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({
+        error: {
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              violations: "not-an-array",
+            },
+          ],
+        },
+      }),
+    });
+    expect(classifyModelError(error)?.kind).toBe("rate");
+  });
+
+  it("quotaId không phải chuỗi thì không được tính là daily", () => {
+    const error = new APICallError({
+      message: "quota",
+      url: "https://generativelanguage.googleapis.com/",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({
+        error: {
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              violations: [{ quotaId: 12345 }],
+            },
+          ],
+        },
+      }),
+    });
+    expect(classifyModelError(error)?.kind).toBe("rate");
+  });
+
+  // Google có lúc trả retryDelay "0s". `?? RATE_FALLBACK_MS` không bắt được
+  // giá trị 0 vì 0 không phải nullish — nếu không áp sàn riêng thì cooldown
+  // dài đúng 0 mili giây.
+  it("retryDelay 0s vẫn tạo cooldown có độ dài, không phải 0", () => {
+    const result = classifyModelError(
+      googleQuotaError(["GenerateRequestsPerMinutePerProjectPerModel-FreeTier"], "0s")
+    );
+    expect(result?.kind).toBe("rate");
+    expect(result?.retryAfterMs).toBeGreaterThan(0);
+  });
 });
 
 describe("nextQuotaResetAt", () => {
@@ -289,6 +394,34 @@ describe("recordCooldown", () => {
     const rows = await testDb.select().from(modelCooldowns);
     expect(rows).toHaveLength(1);
     expect(rows[0].until.toISOString()).toBe("2026-08-23T08:00:00.000Z");
+  });
+
+  // Ba test recordCooldown ở trên đều dùng lỗi hạn mức NGÀY — một bản cài đặt
+  // luôn gọi nextQuotaResetAt() bất kể `kind` vẫn xanh cả ba. Test này buộc
+  // nhánh rate phải thật sự cộng retryAfterMs vào `now`.
+  it("lỗi hạn mức phút thì ghi until = now + retryAfterMs, không phải mốc reset ngày", async () => {
+    const now = new Date("2026-08-22T03:00:00.000Z");
+    await recordCooldown(
+      "gemini-3.7-flash",
+      googleQuotaError(["GenerateRequestsPerMinutePerProjectPerModel-FreeTier"], "39s"),
+      now
+    );
+
+    const [row] = await testDb.select().from(modelCooldowns);
+    expect(row.until.toISOString()).toBe("2026-08-22T03:00:39.000Z");
+    expect(row.reason).toMatch(/^rate/);
+  });
+
+  it("retryDelay 0s thì until vẫn lớn hơn now, không đứng yên tại chỗ", async () => {
+    const now = new Date("2026-08-22T03:00:00.000Z");
+    await recordCooldown(
+      "gemini-3.7-flash",
+      googleQuotaError(["GenerateRequestsPerMinutePerProjectPerModel-FreeTier"], "0s"),
+      now
+    );
+
+    const [row] = await testDb.select().from(modelCooldowns);
+    expect(row.until.getTime()).toBeGreaterThan(now.getTime());
   });
 });
 

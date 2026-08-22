@@ -1,4 +1,4 @@
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { and, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { modelCooldowns } from "@/db/schema";
@@ -9,8 +9,53 @@ export type CooldownKind = "daily" | "rate" | "gone";
 /** Dùng khi Google trả 429 mà không kèm RetryInfo. */
 const RATE_FALLBACK_MS = 60_000;
 
+/**
+ * Sàn dưới cho mọi cooldown theo phút. Google có lúc trả retryDelay "0s" (thấy
+ * thật ngày 22/08/2026) — không áp sàn thì `until` bằng đúng `now`, pickModel
+ * coi cooldown đã hết ngay lập tức, và request kế tiếp lại đập thẳng vào đúng
+ * model vừa 429 xong. Sàn này chỉ cần đủ để phá vòng lặp sát nút, không cần
+ * chính xác.
+ */
+const MIN_RATE_COOLDOWN_MS = 5_000;
+
 /** Model bị gỡ hẳn thì không chờ nổi trong ngày — cấm dài cho khỏi hỏi lại. */
 const GONE_MS = 24 * 60 * 60 * 1000;
+
+/** RetryError lồng RetryError tối đa bấy nhiêu lớp trước khi bỏ cuộc. */
+const MAX_UNWRAP_DEPTH = 5;
+
+/**
+ * Bóc các lớp RetryError để tìm APICallError gốc bên trong.
+ *
+ * `streamText` mặc định retry tối đa 2 lần (xem route.ts, quyết định đó vẫn
+ * giữ nguyên). Hết lượt retry thì AI SDK ném ra RetryError bọc ngoài, KHÔNG
+ * còn là APICallError trực tiếp nữa. Không bóc lớp này thì mọi lỗi hạn mức
+ * thật sự đều bị coi là "không phải lỗi hạn mức" — recordCooldown không ghi
+ * gì, và pickModel cứ đưa lại đúng model vừa 429, mãi mãi.
+ *
+ * RetryError.lastError luôn là phần tử cuối của RetryError.errors (theo cách
+ * lớp này được dựng trong gói `ai`), nên thử lastError trước; nếu nó không
+ * phải APICallError hữu ích thì quét ngược errors tìm cái đầu tiên là
+ * APICallError. lastError có thể lại là một RetryError khác (retry lồng
+ * retry) nên vòng lặp có giới hạn độ sâu — không dùng while vô hạn ở đây.
+ */
+function resolveApiCallError(error: unknown): APICallError | null {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_UNWRAP_DEPTH; depth++) {
+    if (APICallError.isInstance(current)) return current;
+    if (!RetryError.isInstance(current)) return null;
+
+    if (APICallError.isInstance(current.lastError)) return current.lastError;
+
+    const fromErrors = [...current.errors]
+      .reverse()
+      .find((candidate): candidate is APICallError => APICallError.isInstance(candidate));
+    if (fromErrors) return fromErrors;
+
+    current = current.lastError;
+  }
+  return null;
+}
 
 /**
  * Giờ (UTC) mà hạn mức theo ngày của Google được cấp lại.
@@ -54,7 +99,13 @@ function parseDetails(responseBody: string | undefined): ErrorDetail[] {
   try {
     const parsed = JSON.parse(responseBody) as { error?: { details?: unknown } };
     const details = parsed.error?.details;
-    return Array.isArray(details) ? (details as ErrorDetail[]) : [];
+    if (!Array.isArray(details)) return [];
+    // Từng thấy `details: [null]` từ thực tế — phần tử không phải object thì
+    // detail.violations sẽ ném TypeError nếu không lọc trước ở đây. Lọc rồi
+    // thì phần dưới luôn được cầm một mảng object thật, không cần đoán nữa.
+    return details.filter(
+      (detail): detail is ErrorDetail => typeof detail === "object" && detail !== null
+    );
   } catch {
     // Thân lỗi không phải JSON (ví dụ trang 502 của proxy). Không có gì để đọc,
     // nhưng status 429 vẫn là thật — người gọi sẽ coi đây là lỗi theo phút.
@@ -80,17 +131,18 @@ function parseRetryDelayMs(retryDelay: unknown): number | null {
 export function classifyModelError(
   error: unknown
 ): { kind: CooldownKind; retryAfterMs: number } | null {
-  if (!APICallError.isInstance(error)) return null;
+  const apiError = resolveApiCallError(error);
+  if (!apiError) return null;
 
   // 404 = model đã bị gỡ. Đây là cái bẫy gemini-2.5-flash-lite: nó vẫn nằm
   // trong dashboard và trong GET /v1beta/models, nhưng gọi thì không có.
-  if (error.statusCode === 404) {
+  if (apiError.statusCode === 404) {
     return { kind: "gone", retryAfterMs: GONE_MS };
   }
 
-  if (error.statusCode !== 429) return null;
+  if (apiError.statusCode !== 429) return null;
 
-  const details = parseDetails(error.responseBody);
+  const details = parseDetails(apiError.responseBody);
 
   // PerDay PHẢI xét trước PerMinute. Một model bị cấm hoàn toàn (hạn mức 0) vi
   // phạm cả ba quota cùng lúc VÀ kèm retryDelay ngắn — xét PerMinute trước thì
@@ -107,7 +159,12 @@ export function classifyModelError(
     .map((detail) => parseRetryDelayMs(detail.retryDelay))
     .find((value): value is number => value !== null);
 
-  return { kind: "rate", retryAfterMs: retryDelay ?? RATE_FALLBACK_MS };
+  // Math.max chặn cả trường hợp retryDelay đọc được nhưng là "0s" lẫn trường
+  // hợp không đọc được gì (RATE_FALLBACK_MS vốn đã lớn hơn sàn, nên vô hại).
+  return {
+    kind: "rate",
+    retryAfterMs: Math.max(retryDelay ?? RATE_FALLBACK_MS, MIN_RATE_COOLDOWN_MS),
+  };
 }
 
 /**
@@ -129,7 +186,9 @@ export async function recordCooldown(
       ? nextQuotaResetAt(now)
       : new Date(now.getTime() + classified.retryAfterMs);
 
-  const rawMessage = APICallError.isInstance(error) ? error.message : String(error);
+  // Dùng lỗi đã bóc RetryError để lấy thông báo gốc của Google, không phải
+  // thông báo chung chung "Failed after N attempts" của RetryError.
+  const rawMessage = resolveApiCallError(error)?.message ?? String(error);
   const reason = `${classified.kind}: ${rawMessage}`.slice(0, 300);
 
   await db
