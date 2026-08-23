@@ -24,12 +24,16 @@ const GONE_MS = 24 * 60 * 60 * 1000;
 /**
  * Model quá tải thì cho nghỉ bấy nhiêu rồi thử lại.
  *
- * NGẮN là cố ý. Google nói thẳng trong thông báo 503 rằng cao điểm chỉ là tạm
- * thời, nên cấm cả ngày mắt xích ĐẦU của một bậc vì một đợt đông là vứt đi
- * chính model tốt nhất của bậc đó. Hai phút đủ để chuỗi đi tiếp xuống mắt xích
- * kế, và đủ ngắn để model tốt tự quay lại ngay khi hết cao điểm.
+ * Không cấm cả ngày: Google nói thẳng trong thông báo 503 rằng cao điểm chỉ là
+ * tạm thời, nên vứt bỏ một model tốt tới nửa đêm vì một đợt đông là quá đắt.
+ *
+ * Nhưng cũng KHÔNG ngắn: bản đầu đặt 2 phút và đó là sai. Model bận thì cứ hết
+ * 2 phút lại được thử lại, lại 503, lại cấm — trong một phiên chat 20 phút là
+ * tới 10 lần vấp. Mà mỗi lần vấp không rẻ: streamText còn tự thử lại model đó
+ * hai lần nữa với backoff trước khi chịu bỏ cuộc, nên người dùng ngồi chờ thật.
+ * 15 phút đưa con số đó về 4 lần/giờ mà vẫn để model tự quay lại trong ngày.
  */
-const OVERLOADED_MS = 2 * 60 * 1000;
+const OVERLOADED_MS = 15 * 60 * 1000;
 
 /** RetryError lồng RetryError tối đa bấy nhiêu lớp trước khi bỏ cuộc. */
 const MAX_UNWRAP_DEPTH = 5;

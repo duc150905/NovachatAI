@@ -99,6 +99,13 @@ describe("getModelDisplayName", () => {
     expect(getModelDisplayName("gemini-3.7-flash")).toBe("Gemini 3.7 Flash");
   });
 
+  // Model bị rút khỏi chuỗi vẫn phải giữ được tên đẹp: những câu trả lời nó đã
+  // viết ra vẫn nằm trong database, và nhãn phải nói đúng ai đã viết.
+  it("model đã rút khỏi chuỗi vẫn có tên đẹp, không tụt xuống id thô", () => {
+    expect(MODEL_TIERS.smart.chain.map((l) => l.id)).not.toContain("gemini-3.7-flash");
+    expect(getModelDisplayName("gemini-3.7-flash")).toBe("Gemini 3.7 Flash");
+  });
+
   // Tin nhắn cũ có thể mang id của model đã bị gỡ khỏi chuỗi. Nhãn vẫn phải
   // hiện được gì đó, không được là chuỗi rỗng.
   it("id lạ thì trả về chính nó", () => {

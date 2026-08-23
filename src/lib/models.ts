@@ -43,7 +43,19 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
       { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
     ],
   },
-  // 5 x 20 = 100 lượt/ngày. Dòng này tiêu token gấp ~4,4 lần dòng Lite vì nó
+  // 4 x 20 = 80 lượt/ngày.
+  //
+  // `gemini-3.7-flash` ĐÃ BỊ RÚT khỏi chuỗi ngày 22/08/2026, dù nó là model
+  // mạnh nhất và vẫn gọi được. Lý do: mới nhất nghĩa là đông nhất — ba trên bốn
+  // lượt gọi liên tiếp trả 503 "experiencing high demand", và chủ dự án dùng
+  // thật thì thấy rõ là ì. Nó nằm ở mắt xích đầu nên MỌI người chọn bậc Thông
+  // minh đều đâm vào nó trước, và mỗi lần nó bận thì streamText còn thử lại hai
+  // lần với backoff trước khi chịu tụt xuống.
+  //
+  // Cái giá đã biết và đã chấp nhận: bậc này mất 20 lượt/ngày (100 → 80). Đổi
+  // lại là mọi câu trả lời đều bắt đầu từ một model chịu tải được.
+  //
+  // Muốn đưa nó về thì thêm lại vào CUỐI mảng, đừng thêm vào đầu. Dòng này tiêu token gấp ~4,4 lần dòng Lite vì nó
   // suy nghĩ thầm trước khi trả lời, và phần đó vẫn tính vào TPM.
   //
   // `gemini-3-flash-preview` là bản preview, Google rút lúc nào cũng được. Nó
@@ -52,7 +64,6 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   smart: {
     label: "Thông minh",
     chain: [
-      { id: "gemini-3.7-flash", name: "Gemini 3.7 Flash" },
       { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
       { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
       { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
@@ -93,13 +104,27 @@ export function toModelTier(value: unknown): ModelTier {
 }
 
 /**
- * Id lạ trả về chính nó chứ không trả chuỗi rỗng: tin nhắn cũ có thể mang id
- * của model đã bị gỡ khỏi chuỗi, và nhãn vẫn phải hiện được gì đó.
+ * Tên của những model ĐÃ TỪNG nằm trong chuỗi và nay đã bị rút.
+ *
+ * Rút một model khỏi MODEL_TIERS không xoá được lịch sử: những tin nhắn cũ vẫn
+ * mang id của nó trong `messages.model`, và nhãn dưới câu trả lời vẫn phải nói
+ * đúng model nào đã viết ra câu đó. Không có bảng này thì nhãn tụt xuống id thô
+ * — người đọc thấy "gemini-3.7-flash" thay vì "Gemini 3.7 Flash".
+ *
+ * Thêm vào đây mỗi khi rút một model khỏi chuỗi, đừng xoá dòng nào.
+ */
+const RETIRED_MODEL_NAMES: Record<string, string> = {
+  "gemini-3.7-flash": "Gemini 3.7 Flash",
+};
+
+/**
+ * Id hoàn toàn lạ thì trả về chính nó chứ không trả chuỗi rỗng — nhãn vẫn phải
+ * hiện được gì đó.
  */
 export function getModelDisplayName(modelId: string): string {
   for (const tier of Object.values(MODEL_TIERS)) {
     const link = tier.chain.find((candidate) => candidate.id === modelId);
     if (link) return link.name;
   }
-  return modelId;
+  return RETIRED_MODEL_NAMES[modelId] ?? modelId;
 }

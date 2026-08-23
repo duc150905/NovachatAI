@@ -379,8 +379,12 @@ describe("classifyModelError với lỗi quá tải (5xx)", () => {
     expect(result?.kind).toBe("overloaded");
     expect(result?.retryAfterMs).toBeGreaterThan(0);
     // Quá tải là chuyện tạm thời (Google nói rõ trong thông báo). Cấm cả ngày
-    // model tốt nhất chỉ vì một đợt cao điểm là phí cả bậc Thông minh.
-    expect(result?.retryAfterMs).toBeLessThan(10 * 60 * 1000);
+    // model tốt nhất chỉ vì một đợt cao điểm là phí cả bậc Thông minh. Nhưng
+    // cũng phải đủ dài để model bận không quay lại vấp liên tục — xem
+    // OVERLOADED_MS. Cận trên rộng ở đây là cố ý: test này ghim "ngắn hơn một
+    // ngày rất nhiều", không ghim con số cụ thể.
+    expect(result?.retryAfterMs).toBeGreaterThanOrEqual(5 * 60 * 1000);
+    expect(result?.retryAfterMs).toBeLessThan(60 * 60 * 1000);
   });
 
   it("500 cũng tính là quá tải", () => {
@@ -420,8 +424,8 @@ describe("classifyModelError với lỗi quá tải (5xx)", () => {
     const [row] = await testDb.select().from(modelCooldowns);
     expect(row.reason).toMatch(/^overloaded/);
     const minutes = (row.until.getTime() - now.getTime()) / 60_000;
-    expect(minutes).toBeGreaterThan(0);
-    expect(minutes).toBeLessThan(10);
+    expect(minutes).toBeGreaterThanOrEqual(5);
+    expect(minutes).toBeLessThan(60);
   });
 });
 

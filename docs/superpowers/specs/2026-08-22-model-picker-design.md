@@ -91,9 +91,29 @@ hạn output nên không dính lỗi này — **nhưng đừng thêm `maxOutputT
 này định tuyến theo hạn mức của từng model, mà alias hôm nay trỏ vào model A, tháng
 sau trỏ vào model B — hệ thống sẽ không biết nó vừa tiêu quota của ai.
 
+### `gemini-3.7-flash` đã bị rút, dù nó gọi được và mạnh nhất
+
+Rút ngày 22/08/2026 sau khi chạy thật. Nó **không hỏng** — nó chỉ quá đông. Model
+mới nhất là model nhiều người dùng nhất: ba trên bốn lượt gọi liên tiếp trả 503
+*"experiencing high demand"*, và chủ dự án dùng thật thì thấy rõ là ì.
+
+Vì sao chuỗi dự phòng không cứu nổi: nó nằm ở **mắt xích đầu**, nên mọi người chọn
+bậc Thông minh đều đâm vào nó trước. Và mỗi lần nó bận thì `streamText` còn tự thử
+lại hai lần với backoff trước khi chịu tụt xuống mắt xích kế — người dùng ngồi chờ
+thật, không phải chờ trên lý thuyết. Một model chịu tải kém đứng đầu chuỗi thì làm
+hỏng cảm giác của cả bậc, kể cả khi cơ chế dự phòng hoạt động đúng.
+
+**Cái giá đã biết và đã chấp nhận:** bậc Thông minh mất 20 lượt/ngày (100 → 80).
+
+Tên của nó vẫn được giữ trong `RETIRED_MODEL_NAMES`: những câu trả lời nó đã viết
+vẫn nằm trong `messages.model`, và nhãn phải nói đúng model nào đã viết chứ không
+tụt xuống id thô. **Rút một model khỏi chuỗi không xoá được lịch sử của nó.**
+
+Muốn đưa nó về sau này thì thêm vào **cuối** mảng, đừng thêm vào đầu.
+
 ### Ngân sách thật mỗi ngày
 
-1.000 lượt cho bậc Nhanh, 100 lượt cho bậc Thông minh. Trước tính năng này, cả app
+1.000 lượt cho bậc Nhanh, 80 lượt cho bậc Thông minh. Trước tính năng này, cả app
 chỉ có 500.
 
 ## Thiết kế
@@ -114,7 +134,6 @@ MODEL_TIERS = {
   smart: {
     label: "Thông minh",
     chain: [
-      { id: "gemini-3.7-flash",       name: "Gemini 3.7 Flash" },
       { id: "gemini-3.6-flash",       name: "Gemini 3.6 Flash" },
       { id: "gemini-3.5-flash",       name: "Gemini 3.5 Flash" },
       { id: "gemini-2.5-flash",       name: "Gemini 2.5 Flash" },
