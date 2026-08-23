@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { shouldShowTypingDots, type IndicatorMessage } from "@/lib/typing-indicator";
+import {
+  isPendingAssistantMessage,
+  shouldShowTypingDots,
+  type IndicatorMessage,
+} from "@/lib/typing-indicator";
 
 const user = (text: string): IndicatorMessage => ({
   role: "user",
@@ -60,5 +64,31 @@ describe("shouldShowTypingDots", () => {
   it("một tin nhắn assistant rỗng ở giữa lịch sử không ảnh hưởng gì", () => {
     const history = [user("câu 1"), assistant(""), user("câu 2"), assistant("đang trả lời")];
     expect(shouldShowTypingDots(history, false)).toBe(false);
+  });
+});
+
+describe("isPendingAssistantMessage", () => {
+  // Ca đã hỏng trên máy thật: tin nhắn rỗng này VẪN được vẽ ra, nên màn hình có
+  // một avatar trống ở trên và ba dấu chấm ở hàng dưới — hai khối cho cùng một
+  // câu trả lời chưa tồn tại.
+  it("tin nhắn assistant rỗng là chỗ trống, không được vẽ", () => {
+    expect(isPendingAssistantMessage(assistant(""))).toBe(true);
+  });
+
+  it("có chữ rồi thì không còn là chỗ trống", () => {
+    expect(isPendingAssistantMessage(assistant("X"))).toBe(false);
+  });
+
+  // Tin nhắn người dùng KHÔNG bao giờ bị bỏ qua, kể cả khi rỗng. Bỏ nhầm nó là
+  // câu vừa gõ biến mất khỏi màn hình ngay lúc bấm gửi.
+  it("tin nhắn người dùng không bao giờ là chỗ trống", () => {
+    expect(isPendingAssistantMessage(user(""))).toBe(false);
+    expect(isPendingAssistantMessage(user("chào"))).toBe(false);
+  });
+
+  it("tin nhắn assistant chỉ có tệp đính kèm cũng đã là nội dung", () => {
+    expect(
+      isPendingAssistantMessage({ role: "assistant", parts: [{ type: "file" }] })
+    ).toBe(false);
   });
 });

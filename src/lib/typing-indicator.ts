@@ -37,6 +37,19 @@ function hasVisibleContent(message: IndicatorMessage): boolean {
   );
 }
 
+/**
+ * Tin nhắn assistant đã tồn tại nhưng chưa có gì để hiển thị.
+ *
+ * Những tin nhắn này KHÔNG được vẽ ra: chúng chỉ là chỗ trống mà AI SDK dựng
+ * sẵn khi luồng mở. Vẽ ra thì màn hình có một hàng avatar trống, rồi ba dấu
+ * chấm nằm ở hàng thứ hai bên dưới — hai khối cho cùng một câu trả lời chưa
+ * tồn tại. Khối dấu chấm đứng thay chỗ cho nó, và khi chữ về thì tin nhắn thật
+ * thế chỗ tại đúng vị trí đó.
+ */
+export function isPendingAssistantMessage(message: IndicatorMessage): boolean {
+  return message.role === "assistant" && !hasVisibleContent(message);
+}
+
 export function shouldShowTypingDots(
   messages: ReadonlyArray<IndicatorMessage>,
   isLoading: boolean
