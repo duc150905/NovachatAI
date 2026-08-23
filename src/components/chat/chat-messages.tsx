@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import type { MessageFeedback } from "@/db/schema";
+import { shouldShowTypingDots } from "@/lib/typing-indicator";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 
@@ -184,9 +185,9 @@ export default function ChatMessages({
     }
   };
 
-  const lastMsg = messages[messages.length - 1];
-  const showTypingDots =
-    isLoading && (status === "submitted" || (lastMsg && lastMsg.role === "user"));
+  // Dựa vào "đã có gì để đọc chưa", KHÔNG dựa vào trạng thái kết nối — xem
+  // src/lib/typing-indicator.ts để biết vì sao cách cũ để lộ một khoảng chết.
+  const showTypingDots = shouldShowTypingDots(messages, isLoading);
 
   // Chưa có tin nhắn nào -> màn hình chào dùng chung với trang /chat.
   if (messages.length === 0) {

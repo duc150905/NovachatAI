@@ -1,0 +1,54 @@
+/**
+ * Khi nào hiện ba dấu chấm "đang gõ".
+ *
+ * Tách ra khỏi component để test được: Vitest ở dự án này chạy môi trường
+ * `node`, không có DOM, nên không render `chat-messages.tsx` được. Logic nào
+ * nằm trong component là logic chỉ kiểm được bằng cách đọc.
+ *
+ * ĐIỀU KIỆN CŨ DỰA VÀO SAI THỨ. Nó là:
+ *
+ *     isLoading && (status === "submitted" || lastMsg.role === "user")
+ *
+ * Vấn đề: AI SDK tạo tin nhắn assistant RỖNG ngay khi luồng HTTP mở ra, tức
+ * trước khi model kịp sinh chữ nào. Lúc đó `status` chuyển sang "streaming" và
+ * `lastMsg.role` thành "assistant", nên dấu chấm TẮT — trong khi màn hình vẫn
+ * chưa có chữ nào để đọc. Người dùng nhìn thấy một khoảng chết.
+ *
+ * Khoảng chết đó luôn tồn tại, chỉ là trước đây ngắn nên không ai để ý. Đo ngày
+ * 22/08/2026: bậc Nhanh mất 727ms tới chữ đầu tiên, còn bậc Thông minh mất
+ * 4.852ms vì dòng Flash nghĩ thầm ~591 token trước khi viết. Năm giây màn hình
+ * đứng im trông y hệt app hỏng.
+ *
+ * Nên điều kiện đúng không hỏi "kết nối đang ở trạng thái nào" mà hỏi "đã có gì
+ * để đọc chưa": giữ dấu chấm cho tới đúng lúc nội dung đầu tiên xuất hiện, rồi
+ * mới nhường chỗ cho chữ. Không còn khoảng nào ở giữa.
+ */
+
+/** Đúng phần hình dạng của UIMessage mà hàm này cần — không hơn. */
+export type IndicatorMessage = {
+  role: string;
+  parts: ReadonlyArray<{ type: string; text?: string }>;
+};
+
+/** Tin nhắn đã có gì đó để hiển thị chưa. */
+function hasVisibleContent(message: IndicatorMessage): boolean {
+  return message.parts.some((part) =>
+    part.type === "text" ? (part.text ?? "").length > 0 : true
+  );
+}
+
+export function shouldShowTypingDots(
+  messages: ReadonlyArray<IndicatorMessage>,
+  isLoading: boolean
+): boolean {
+  if (!isLoading) return false;
+
+  const last = messages[messages.length - 1];
+
+  // Chưa có tin nhắn assistant nào (vừa bấm gửi, hoặc tin cuối là của người
+  // dùng) — chắc chắn chưa có gì để đọc.
+  if (!last || last.role !== "assistant") return true;
+
+  // Có tin nhắn assistant rồi, nhưng nó rỗng thì model vẫn đang nghĩ.
+  return !hasVisibleContent(last);
+}
