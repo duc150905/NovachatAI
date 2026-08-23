@@ -9,6 +9,8 @@ import {
   Paperclip,
 } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
+import ModelPicker from "./model-picker";
+import type { ModelTier } from "@/lib/models";
 import {
   FILE_ACCEPT_ATTR,
   MAX_FILES,
@@ -53,6 +55,8 @@ interface ChatInputProps {
   onFilesSelect: (files: File[]) => void;
   onRemoveFile: (index: number) => void;
   disableAttachments?: boolean;
+  tier: ModelTier;
+  onTierChange: (tier: ModelTier) => void;
 }
 
 export default function ChatInput({
@@ -67,6 +71,8 @@ export default function ChatInput({
   onFilesSelect,
   onRemoveFile,
   disableAttachments = false,
+  tier,
+  onTierChange,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -225,6 +231,10 @@ export default function ChatInput({
 
       <AttachmentPreview files={pendingFiles} onRemove={onRemoveFile} />
 
+      <div className="mb-1.5 flex items-center px-1">
+        <ModelPicker value={tier} onChange={onTierChange} disabled={isLoading} />
+      </div>
+
       {/* Single-row input container */}
       <form
         ref={formRef}
@@ -344,6 +354,24 @@ export default function ChatInput({
           )}
         </div>
       </form>
+
+      {/* Dòng miễn trừ. Bố cục đo trực tiếp trên gemini.google.com (24/08/2026):
+          căn giữa, weight 400, cách ô nhập 16px, màu rgb(196,199,197) — đúng
+          bằng --nc-msg-subtext ở chế độ tối, nên dùng biến có sẵn thay vì gán
+          màu cứng, và chế độ sáng tự đúng theo.
+
+          Cỡ chữ 14px chứ không phải 13px như Gemini: chủ ý của chủ dự án, muốn
+          dòng này dễ thấy hơn. Line-height 18px giữ đúng tỉ lệ ~1.3 của bản gốc.
+
+          Đặt ở ĐÂY chứ không ở chat-messages.tsx: ChatWelcome bọc chính component
+          này, nên một chỗ khai là dòng chữ có mặt ở cả màn hình chào lẫn trong
+          đoạn chat, không phải khai hai lần rồi lệch nhau. */}
+      <p
+        className="mt-4 px-4 text-center text-[14px] leading-[18px] font-normal"
+        style={{ color: "var(--nc-msg-subtext)" }}
+      >
+        NovaChat là AI và có thể mắc sai lầm.
+      </p>
     </div>
   );
 }

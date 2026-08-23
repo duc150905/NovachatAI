@@ -12,6 +12,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { MessageFeedback } from "@/db/schema";
+import { getModelDisplayName } from "@/lib/models";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
 import { useToast } from "@/components/ui/toast";
@@ -25,6 +26,7 @@ interface Message {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   isStreaming?: boolean;
+  model?: string | null;
   attachments?: { mediaType: string; filename?: string; url: string }[];
 }
 
@@ -417,6 +419,15 @@ function ChatMessage({
                   <Copy className="h-4 w-4" />
                 )}
               </button>
+              {!isUser && message.model && (
+                <span
+                  className="ml-1 text-[11px] select-none"
+                  style={{ color: "var(--nc-sidebar-muted)" }}
+                  title="Model đã tạo câu trả lời này"
+                >
+                  {getModelDisplayName(message.model)}
+                </span>
+              )}
             </div>
           )}
 
@@ -462,6 +473,7 @@ export default memo(ChatMessage, (prev, next) => {
     a.role === b.role &&
     a.content === b.content &&
     a.isStreaming === b.isStreaming &&
+    a.model === b.model &&
     prev.isLast === next.isLast &&
     prev.isLoading === next.isLoading &&
     prev.trailingCount === next.trailingCount &&

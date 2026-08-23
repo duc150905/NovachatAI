@@ -11,6 +11,13 @@ import { setMessageFeedback } from "@/app/chat/actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
+import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
+import { decideRetry } from "@/lib/chat-retry";
+
+// Trần số lần TỰ ĐỘNG gửi lại vì model chết (không tính lần người dùng tự bấm
+// "Thử lại"). Xem chat-retry.ts để biết vì sao logic chọn có-nên-gửi-lại được
+// tách thành hàm thuần decideRetry thay vì nằm trực tiếp trong onError bên dưới.
+const MAX_MODEL_RETRIES = 2;
 
 interface DBMessage {
   id: string;
@@ -21,6 +28,7 @@ interface DBMessage {
   createdAt: Date;
   feedback?: MessageFeedback | null;
   feedbackReason?: string | null;
+  model?: string | null;
 }
 
 interface ChatClientProps {
@@ -81,8 +89,52 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const didSendInitialPrompt = useRef(false);
   // Chỉ chờ tên đoạn chat đúng một lần — tên chỉ được sinh cho lượt đầu tiên.
   const didWaitForTitle = useRef(false);
+  // Đếm số lần đã tự gửi lại vì model chết. Có TRẦN là bắt buộc: không có nó,
+  // một chuỗi cạn sạch sẽ khiến client và server ping-pong vô hạn.
+  //
+  // Bộ đếm này TRẢI DÀI QUA NHIỀU LƯỢT GỬI, không phải ngân sách riêng cho
+  // từng tin nhắn: nó CHỈ được xoá về 0 khi một lượt THỰC SỰ THÀNH CÔNG (xem
+  // điều kiện `!isError && !isAbort` trong `onFinish` bên dưới) — gửi một
+  // tin nhắn MỚI không tự mở lại ngân sách. Đây là cố ý: một chuỗi vừa thất
+  // bại đủ 2 lần liên tiếp khó mà đột nhiên thành công ngay ở tin nhắn kế
+  // tiếp của người dùng (cooldown vẫn còn hiệu lực trong database), nên để
+  // một tin nhắn mới tự mở lại ngân sách chỉ đổi một vòng lặp vô hạn NHANH
+  // thành một vòng lặp vô hạn CHẬM hơn — vẫn tốn một lượt gọi Gemini thật mỗi
+  // lần người dùng gõ thêm một câu.
+  //
+  // Trần 2 chứ không phải bằng độ dài chuỗi: mỗi LƯỢT chỉ cần tìm ra MỘT
+  // model còn sống, và cooldown thì ở lại trong database — nên lượt kế tiếp
+  // (kể cả ở một tin nhắn khác) đã bỏ qua sẵn những model vừa chết. Trường
+  // hợp xấu nhất là người dùng thấy một lỗi và bấm gửi lại thủ công.
+  const modelRetriesRef = useRef(0);
+  // Có một lượt tự động gửi lại đang chờ/đang chạy hay không — CHỈ dùng để
+  // chọn đúng câu chữ hiển thị (xem khối `{error && (...)}` bên dưới), không
+  // tham gia quyết định có gửi lại hay không (đó là việc của modelRetriesRef
+  // + decideRetry). Không có state này thì "Đang thử model khác…" sẽ hiện cả
+  // sau khi đã chạm trần và không còn lượt tự động nào đang chờ nữa — một câu
+  // nói dối thầm lặng đứng cạnh nút "Thử lại" thật.
+  const [isAutoRetrying, setIsAutoRetrying] = useState(false);
+  // Id của hai setTimeout đang chờ (gửi lại tự động 250ms, làm mới tiêu đề
+  // 2500ms) — cần huỷ khi KHÔNG CÒN CẦN tới nữa (unmount thật, hoặc chuyển
+  // sang đoạn chat khác — xem effect dọn dẹp ngay sau `useChat(...)` bên dưới
+  // để biết vì sao hai trường hợp đó KHÔNG giống nhau ở component này).
+  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+
+  // Bậc chất lượng sống trong một kho ở MODULE-LEVEL (src/hooks/use-model-tier.ts),
+  // không phải useState + useEffect đọc localStorage. Lý do không chỉ để tránh
+  // trùng code với trang chào /chat (page.tsx) mà còn để SỬA một lỗi thứ tự
+  // effect: xem chú thích đầy đủ trong use-model-tier.ts — tóm tắt là closure cũ
+  // của effect tự gửi tin nhắn đầu (phía dưới) có thể chạy TRƯỚC khi effect đọc
+  // localStorage kịp làm mới closure đó, khiến tin nhắn đầu tiên của một đoạn
+  // chat mới luôn đi kèm DEFAULT_TIER dù người dùng vừa chọn "Thông minh" ở
+  // trang chào. `tier` ở đây chỉ dùng để RENDER (vẽ đúng nhãn trên nút); mọi nơi
+  // GỬI đi phải đọc bằng getModelTier() tại thời điểm gửi, không đóng theo biến
+  // này.
+  const [tier, handleTierChange] = useModelTier();
+
   // chuyển File sang định dạng AI SDK hiểu
   const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
     new Promise((resolve, reject) => {
@@ -99,6 +151,10 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         .map((m) => ({
           id: m.id,
           role: m.role,
+          // Cùng hình dạng với metadata mà server gắn lúc stream, nên
+          // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn
+          // này đến từ luồng hay từ database.
+          metadata: m.model ? { model: m.model } : undefined,
           parts: [
             { type: "text" as const, text: m.content },
             ...(m.attachments ?? []).map((att) => ({
@@ -127,7 +183,19 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           return {
             body: {
               ...body,
-              messages,
+              // GỠ `metadata` trước khi gửi lên: nó chỉ chứa id model để hiện
+              // nhãn, mà metadata đi theo request ở MỌI lượt — giữ lại là trả
+              // tiền token để gửi cho model một thứ nó buộc phải bỏ qua. Đây
+              // đúng là lý do dự án đã từ chối metadata cho `feedback`; gỡ ở
+              // đây thì lý do đó không còn.
+              //
+              // Chọn tường minh từng trường (id, role, parts) thay vì rest-
+              // destructure `{ metadata, ...rest }`: config eslint của dự án có
+              // `ignoreRestSiblings: false`, nên phần tử bị tách ra vẫn bị coi
+              // là biến không dùng dù đặt tên có gạch dưới. Chọn tường minh vừa
+              // không cần disable, vừa tự động bỏ luôn mọi trường lạ khác mà
+              // UIMessage có thể thêm sau này, không chỉ riêng `metadata`.
+              messages: messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts })),
               ...(truncateAfterMessageId ? { truncateAfterMessageId } : {}),
             },
           };
@@ -142,8 +210,61 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     messages: initialUIMessages,
     onError: (err) => {
       console.error("Chat error:", err);
+
+      // Quyết định gửi lại hay không nằm trong một hàm THUẦN (chat-retry.ts),
+      // không viết if/else trực tiếp ở đây — lý do là để có test thật cho thứ
+      // tự kiểm tra chuỗi lỗi (ALL_MODELS_EXHAUSTED trước MODEL_EXHAUSTED) và
+      // cho cái trần, thay vì chỉ tin vào đọc code bằng mắt.
+      const decision = decideRetry({
+        errorMessage: err.message,
+        attempts: modelRetriesRef.current,
+        maxAttempts: MAX_MODEL_RETRIES,
+      });
+
+      setIsAutoRetrying(decision.retry);
+      if (!decision.retry) return;
+
+      modelRetriesRef.current += 1;
+      // Chờ một nhịp trước khi gửi lại: lệnh ghi cooldown ở server không
+      // await được (onError phải trả string đồng bộ), nên cho nó thời gian
+      // đáp xuống trước khi lượt sau đọc bảng.
+      // Không truyền messageId: theo tài liệu của SDK, thiếu nó thì tin nhắn
+      // trợ lý CUỐI CÙNG được tạo lại — đúng cái vừa chết. Và `body` nằm
+      // chung object với messageId, khác với sendMessage vốn nhận options
+      // ở tham số thứ hai.
+      //
+      // Lưu id vào ref để effect dọn dẹp bên dưới huỷ được nếu component
+      // unmount trước khi 250ms trôi qua (ví dụ người dùng bấm sang đoạn chat
+      // khác) — không huỷ thì timer vẫn bắn cho đoạn chat đã rời đi.
+      retryTimeoutRef.current = setTimeout(() => regenerate({ body: { tier: getModelTier() } }), 250);
     },
-    onFinish: () => {
+    onFinish: ({ isError, isAbort }) => {
+      // `onFinish` chạy từ một khối `finally` trong AI SDK (ai/dist/index.mjs),
+      // KHÔNG phải callback "thành công" dù tên gợi ý vậy — nó bắn ra ở MỌI
+      // lượt, kể cả lượt lỗi, và chạy TRƯỚC KHI lượt gửi lại đã hẹn giờ ở
+      // onError phía trên kịp bắn (setTimeout 250ms). Reset vô điều kiện ở
+      // đây từng là một lỗi thật: onError đặt trần lên 1 và hẹn giờ gửi lại →
+      // onFinish của CHÍNH lượt lỗi đó chạy ngay trong cùng tick → trần bị xoá
+      // về 0 → 250ms sau lượt gửi lại chạy, lại lỗi, trần vẫn "còn chỗ" — lặp
+      // vô hạn, mỗi vòng là một lượt gọi Gemini thật cộng một vòng xác thực.
+      // Chỉ reset khi lượt này THỰC SỰ thành công (không lỗi, không bị huỷ).
+      if (!isError && !isAbort) {
+        modelRetriesRef.current = 0;
+      }
+      // `isAutoRetrying` xoá RỘNG hơn `modelRetriesRef` một chút, theo
+      // `!isError` chứ không phải `!isError && !isAbort`: khi lỗi thật xảy ra,
+      // `onError` ở trên đã chạy TRƯỚC (xem ai/dist/index.mjs — onError nằm
+      // trong catch, onFinish nằm trong finally chạy sau) và đã tự đặt đúng
+      // giá trị (true nếu vừa hẹn giờ gửi lại, false nếu đã chạm trần/cạn
+      // sạch/lỗi không liên quan) — không được ghi đè ở đây. Nhưng khi lỗi là
+      // ABORT (người dùng bấm Dừng), `onError` KHÔNG hề chạy (SDK trả sớm
+      // trước khi gọi onError — xem cùng file trên), nên nếu một lượt gửi lại
+      // tự động đang "chờ" (`isAutoRetrying === true`) mà chính lượt đó bị bấm
+      // Dừng, không có nơi nào khác xoá cờ này — nó sẽ treo ở true mãi mãi nếu
+      // không xử lý riêng ở đây.
+      if (!isError) {
+        setIsAutoRetrying(false);
+      }
       router.refresh();
 
       // Làm mới thêm một lần nữa cho lượt trao đổi ĐẦU TIÊN: tên đoạn chat được
@@ -153,10 +274,31 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // "Cuộc trò chuyện mới" cho tới lần điều hướng sau.
       if (!didWaitForTitle.current) {
         didWaitForTitle.current = true;
-        setTimeout(() => router.refresh(), 2500);
+        titleRefreshTimeoutRef.current = setTimeout(() => router.refresh(), 2500);
       }
     },
   });
+
+  // Huỷ hai timer trên (gửi lại tự động 250ms, làm mới tiêu đề 2500ms) khi
+  // KHÔNG còn cần tới nữa — cleanup của effect bên dưới chạy cả lúc unmount
+  // THẬT SỰ lẫn mỗi lần `chatId` đổi.
+  //
+  // Phụ thuộc `chatId` chứ không phải mảng rỗng `[]`: comment ở effect đồng
+  // bộ `feedback` phía dưới đã ghi rõ — <ChatClient> KHÔNG được gắn `key` theo
+  // chatId ở page.tsx, nên React TÁI SỬ DỤNG đúng instance này khi người dùng
+  // bấm sang đoạn chat khác từ sidebar, tức component KHÔNG unmount ở đúng
+  // cái khoảnh khắc cần huỷ timer nhất. Một cleanup chỉ chạy lúc unmount thật
+  // (mảng rỗng) sẽ bỏ sót chính kịch bản mà việc huỷ timer này sinh ra để
+  // chặn: bấm sang đoạn chat khác trong lúc timer còn treo, timer vẫn bắn một
+  // POST /api/chat thật cho đoạn chat vừa rời đi (transport đã đóng gói sẵn
+  // `chatId` CŨ từ lúc lên lịch), tốn một lượt gọi Gemini và có thể ghi thêm
+  // một dòng trợ lý vào đúng đoạn chat không còn ai nhìn.
+  useEffect(() => {
+    return () => {
+      if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
+      if (titleRefreshTimeoutRef.current) clearTimeout(titleRefreshTimeoutRef.current);
+    };
+  }, [chatId]);
 
   const { showToast } = useToast();
 
@@ -264,12 +406,12 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
         // phải bỏ hẳn trường text ra.
         if (trimmedText) {
-          sendMessage({ text: trimmedText, files: parts });
+          sendMessage({ text: trimmedText, files: parts }, { body: { tier: getModelTier() } });
         } else {
-          sendMessage({ files: parts });
+          sendMessage({ files: parts }, { body: { tier: getModelTier() } });
         }
       } else {
-        sendMessage({ text: trimmedText });
+        sendMessage({ text: trimmedText }, { body: { tier: getModelTier() } });
       }
     },
     [isLoading, pendingFiles, sendMessage]
@@ -295,9 +437,9 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       const target = messagesRef.current.find((m) => m.id === messageId);
       const existingFileParts = target?.parts.filter(isFileUIPart) ?? [];
       if (existingFileParts.length > 0) {
-        sendMessage({ text, files: existingFileParts, messageId });
+        sendMessage({ text, files: existingFileParts, messageId }, { body: { tier: getModelTier() } });
       } else {
-        sendMessage({ text, messageId });
+        sendMessage({ text, messageId }, { body: { tier: getModelTier() } });
       }
     },
     [sendMessage]
@@ -310,7 +452,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // đè lẫn nhau. Nút bên chat-message.tsx cũng đã bị vô hiệu lúc này —
       // chốt ở đây là lớp thứ hai, phòng khi có chỗ khác gọi vào.
       if (isLoadingRef.current) return;
-      regenerate({ messageId });
+      regenerate({ messageId, body: { tier: getModelTier() } });
     },
     [regenerate]
   );
@@ -348,6 +490,8 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       pendingFiles={pendingFiles}
       onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+      tier={tier}
+      onTierChange={handleTierChange}
     />
   );
 
@@ -357,17 +501,32 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       {error && (
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
           <span>
-            {/^Failed after \d+ attempts/.test(error.message)
-              ? "Model AI đang quá tải tạm thời, vui lòng thử lại sau ít phút."
-              : error.message.includes("ATTACHMENTS_TOO_LARGE")
-              ? "Tệp đính kèm vượt quá giới hạn dung lượng. Vui lòng bớt tệp rồi gửi lại."
-              : "Có lỗi xảy ra khi kết nối với AI."}
+            {error.message.includes("ALL_MODELS_EXHAUSTED")
+              ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
+              : error.message.includes("MODEL_EXHAUSTED")
+                ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
+                  // nhau qua error.message nhưng khác hẳn về thực tế: đang
+                  // thật sự có một lượt tự động gửi lại chờ/chạy, hay đã
+                  // chạm trần và không còn lượt tự động nào nữa (chỉ còn
+                  // nút "Thử lại" thủ công bên dưới).
+                  isAutoRetrying
+                  ? "Model đang bận. Đang thử model khác…"
+                  : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
+                : error.message.includes("ATTACHMENTS_TOO_LARGE")
+                  ? "Tệp đính kèm quá lớn."
+                  : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
+                    // ("Unauthorized", "Missing messages or chatId", ...) —
+                    // không phải thứ để chường ra cho người dùng đọc.
+                    "Có lỗi xảy ra khi kết nối với AI."}
           </span>
           {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
-              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước. */}
-          {!error.message.includes("ATTACHMENTS_TOO_LARGE") && (
+              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.
+              ALL_MODELS_EXHAUSTED cũng ẩn nút: cả chuỗi đã cạn, bấm thử lại chỉ dẫn
+              thẳng tới đúng thông báo này lần nữa. */}
+          {!error.message.includes("ATTACHMENTS_TOO_LARGE") &&
+            !error.message.includes("ALL_MODELS_EXHAUSTED") && (
             <button
-              onClick={() => regenerate()}
+              onClick={() => regenerate({ body: { tier: getModelTier() } })}
               className="underline font-medium hover:text-red-300 cursor-pointer"
             >
               Thử lại

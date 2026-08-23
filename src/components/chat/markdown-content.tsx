@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
+import { tokenizeCode, type TokenKind } from "@/lib/markdown/highlight-code";
 
 // Định nghĩa ở phạm vi module, không phải object literal trong JSX: react-markdown
 // dùng các hàm này làm KIỂU element (element type). Nếu khai inline thì mỗi lần
@@ -33,8 +34,62 @@ const MARKDOWN_COMPONENTS: Components = {
     );
   },
   p: ({ children }) => <p className="mb-3 last:mb-0">{children}</p>,
+  // Tiêu đề, trích dẫn và đường kẻ PHẢI khai ở đây, không được để mặc định.
+  //
+  // Preflight của Tailwind v4 đặt `font-size: inherit; font-weight: inherit` cho
+  // h1–h6 (node_modules/tailwindcss/preflight.css), nên một thẻ <h2> không khai
+  // gì sẽ hiện y hệt một đoạn văn thường. Mà system prompt lại dặn model dùng
+  // Markdown có cấu trúc — nên model viết tiêu đề đều đặn, và người dùng thấy
+  // một khối chữ phẳng lì không phân cấp gì cả.
+  //
+  // Cỡ chữ giữ vừa phải: đây là tiêu đề bên trong một tin nhắn chat, không phải
+  // tiêu đề trang. To quá thì mỗi câu trả lời trông như một trang tài liệu.
+  //
+  // `first:mt-0` để tiêu đề mở đầu câu trả lời không bị đẩy xuống một khoảng
+  // thừa ngay dưới avatar.
+  h1: ({ children }) => (
+    <h1 className="text-xl font-semibold mt-5 mb-2 first:mt-0">{children}</h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="text-lg font-semibold mt-5 mb-2 first:mt-0">{children}</h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="text-base font-semibold mt-4 mb-2 first:mt-0">{children}</h3>
+  ),
+  h4: ({ children }) => (
+    <h4 className="text-[15px] font-semibold mt-4 mb-1.5 first:mt-0">{children}</h4>
+  ),
+  h5: ({ children }) => (
+    <h5 className="text-sm font-semibold mt-3 mb-1.5 first:mt-0">{children}</h5>
+  ),
+  h6: ({ children }) => (
+    <h6
+      className="text-sm font-semibold mt-3 mb-1.5 first:mt-0"
+      style={{ color: "var(--nc-msg-subtext)" }}
+    >
+      {children}
+    </h6>
+  ),
+  blockquote: ({ children }) => (
+    <blockquote
+      className="my-3 pl-4 py-1 border-l-2"
+      style={{
+        borderColor: "var(--nc-divider)",
+        color: "var(--nc-msg-subtext)",
+      }}
+    >
+      {children}
+    </blockquote>
+  ),
+  hr: () => (
+    <hr className="my-5 border-0 border-t" style={{ borderColor: "var(--nc-divider)" }} />
+  ),
   ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1">{children}</ul>,
-  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1">{children}</ol>,
+  // pl-8 chứ không phải pl-5: marker của list-decimal được vẽ TRONG vùng padding
+  // trái, và khung nội dung của tin nhắn có `overflow-hidden` (chat-message.tsx).
+  // 20px vừa đủ cho "9." nhưng không đủ cho "10." — chữ số đầu tràn ra ngoài và
+  // bị cắt, người dùng thấy "l0." "l1." "l2.". 32px chứa thoải mái tới "99.".
+  ol: ({ children }) => <ol className="list-decimal pl-8 mb-3 space-y-1">{children}</ol>,
   a: ({ href, children }) => (
     <a
       href={href}
@@ -78,98 +133,30 @@ const MARKDOWN_COMPONENTS: Components = {
 };
 
 /* ── Code block component ── */
-// Keywords list for JS/TS/Python/Go/C++ etc.
-const KEYWORDS = new Set([
-  "async", "await", "break", "case", "catch", "class", "const", "continue",
-  "default", "do", "else", "export", "extends", "finally", "for", "from",
-  "function", "if", "import", "in", "instanceof", "interface", "let", "new",
-  "private", "protected", "public", "return", "static", "switch", "this",
-  "throw", "try", "type", "var", "void", "while", "int", "long", "float",
-  "double", "char", "bool", "boolean"
-]);
 
-const BUILTINS = new Set([
-  "string", "number", "true", "false", "null", "undefined"
-]);
-
-// Token pattern for syntax highlighting including comments, strings, keywords, numbers, function calls, and operators/punctuation
-const CODE_TOKEN_PATTERN =
-  /(\/\/.*|\/\*[\s\S]*?\*\/|#.*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b[a-zA-Z_]\w*\b|\b\d+(?:\.\d+)?\b|[+\-*/%&|^!=<>:~;.,[\]{}()])/g;
-
-// Map token type to CSS variable color via inline style
-function getTokenStyle(token: string, isFunctionCall: boolean): React.CSSProperties {
-  // Comments
-  if (token.startsWith("//") || token.startsWith("/*") || token.startsWith("#")) {
-    return { color: "var(--code-comment)", fontStyle: "italic" };
-  }
-  // Strings
-  if (token.startsWith('"') || token.startsWith("'") || token.startsWith("`")) {
-    return { color: "var(--code-string)" };
-  }
-  // Numbers
-  if (/^\d/.test(token)) {
-    return { color: "var(--code-number)" };
-  }
-  // Keywords
-  if (KEYWORDS.has(token)) {
-    return { color: "var(--code-keyword)", fontWeight: "bold" };
-  }
-  // Builtins
-  if (BUILTINS.has(token)) {
-    return { color: "var(--code-builtin)" };
-  }
-  // Operators & Punctuation
-  if (/^[+\-*/%&|^!=<>:~;.,[\]{}()]$/.test(token)) {
-    return { color: "var(--code-operator)" };
-  }
-  // Function calls
-  if (isFunctionCall) {
-    return { color: "var(--code-function)" };
-  }
-  // Variables/Identifiers (any other word token)
-  if (/^[A-Za-z_]\w*$/.test(token)) {
-    return { color: "var(--code-variable)" };
-  }
-  // Default text
-  return { color: "var(--nc-msg-text)" };
-}
+/**
+ * Mỗi loại mảnh ứng với một biến màu. `plain` KHÔNG phải "bỏ trống": nó vẫn
+ * được bọc span và vẫn có màu chữ rõ ràng — đó chính là chỗ bản cũ để lọt, khiến
+ * chữ tiếng Việt có dấu hiện trắng. Xem src/lib/markdown/highlight-code.ts.
+ */
+const TOKEN_STYLES: Record<TokenKind, React.CSSProperties> = {
+  comment: { color: "var(--code-comment)", fontStyle: "italic" },
+  string: { color: "var(--code-string)" },
+  number: { color: "var(--code-number)" },
+  keyword: { color: "var(--code-keyword)", fontWeight: "bold" },
+  builtin: { color: "var(--code-builtin)" },
+  operator: { color: "var(--code-operator)" },
+  function: { color: "var(--code-function)" },
+  variable: { color: "var(--code-variable)" },
+  plain: { color: "var(--nc-msg-text)" },
+};
 
 function highlightCode(value: string) {
-  const nodes: ReactNode[] = [];
-  let lastIndex = 0;
-  CODE_TOKEN_PATTERN.lastIndex = 0;
-  
-  // We need to check if the identifier is followed by an open parenthesis to classify it as a function call
-  for (const match of value.matchAll(CODE_TOKEN_PATTERN)) {
-    const token = match[0];
-    const index = match.index ?? 0;
-    
-    // Determine if it is a function call: it must be a valid identifier and followed by '(' optionally with spaces
-    let isFunctionCall = false;
-    if (/^[A-Za-z_]\w*$/.test(token) && !KEYWORDS.has(token) && !BUILTINS.has(token)) {
-      const remainingText = value.slice(index + token.length);
-      const matchParenthesis = /^\s*\(/.test(remainingText);
-      if (matchParenthesis) {
-        isFunctionCall = true;
-      }
-    }
-
-    if (index > lastIndex) {
-      nodes.push(value.slice(lastIndex, index));
-    }
-    
-    nodes.push(
-      <span key={`${index}-${token}`} style={getTokenStyle(token, isFunctionCall)}>
-        {token}
-      </span>
-    );
-    lastIndex = index + token.length;
-  }
-  
-  if (lastIndex < value.length) {
-    nodes.push(value.slice(lastIndex));
-  }
-  return nodes;
+  return tokenizeCode(value).map((token, index) => (
+    <span key={index} style={TOKEN_STYLES[token.kind]}>
+      {token.text}
+    </span>
+  ));
 }
 
 function CodeBlock({ language, value }: { language: string; value: string }) {
