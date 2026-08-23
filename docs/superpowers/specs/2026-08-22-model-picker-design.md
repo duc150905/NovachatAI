@@ -148,9 +148,9 @@ DEFAULT_TIER = "fast"
 
 Mỗi mắt xích mang theo **cả id lẫn tên hiển thị**, vì nhãn dưới câu trả lời cần
 dịch ngược từ id đã lưu trong `messages.model` sang tên người đọc được.
-`getModelDisplayName()` tra bảng này; id lạ (model đã bị gỡ khỏi chuỗi sau này) thì
-trả về chính id đó chứ không trả về chuỗi rỗng — tin nhắn cũ vẫn phải hiện được gì
-đó.
+`getModelDisplayName()` tra bảng này trước, rồi tới `RETIRED_MODEL_NAMES` (model đã
+rút khỏi chuỗi nhưng vẫn còn trong lịch sử tin nhắn), cuối cùng mới trả về chính id
+đó — tin nhắn cũ vẫn phải hiện được gì đó, không bao giờ là chuỗi rỗng.
 
 Xuất `ModelTier`, `MODEL_TIERS`, `isModelTier()`, `getModelDisplayName()` từ chính
 file này. Dự án không có `src/types/` — kiểu dùng ở nhiều nơi thì xuất từ nơi định
