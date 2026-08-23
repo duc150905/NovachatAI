@@ -58,6 +58,22 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  // Tooltip của nút đóng/mở thanh bên. Dùng lại đúng khuôn của sidebar-chat-item:
+  // position fixed + toạ độ đo lúc hover, và tự tắt khi cuộn. Native `title` không
+  // dùng được ở đây vì nó hiện chậm và không tạo được viên thuốc bo tròn.
+  const [togglePos, setTogglePos] = useState<{ top: number; left: number } | null>(null);
+  // Lúc THU GỌN, chỗ này hiện logo; rê chuột vào mới đổi thành icon đóng/mở.
+  const [isHoveringToggle, setIsHoveringToggle] = useState(false);
+
+  // Tắt tooltip khi cuộn, y như sidebar-chat-item: toạ độ chỉ đo một lần lúc
+  // hover, còn tooltip thì position fixed nên nó sẽ đứng yên trong khi thứ bên
+  // dưới trôi đi. Nghe listener ở pha capture vì sự kiện scroll không nổi bọt.
+  useEffect(() => {
+    if (!togglePos) return;
+    const handleScroll = () => setTogglePos(null);
+    window.addEventListener("scroll", handleScroll, { capture: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [togglePos]);
   const [isNarrow, setIsNarrow] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [user, setUser] = useState<User | null>(null);
@@ -250,19 +266,68 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           </Link>
         )}
 
+        {/* Lúc thu gọn, ô này hiện LOGO chứ không để trống — rê chuột vào thì logo
+            đổi thành icon đóng/mở. Trước đây thu gọn xong là logo biến mất hẳn,
+            thanh bên chỉ còn một nút trơ trọi không nói lên đang ở app nào.
+
+            Ô luôn rộng đúng 32px ở cả hai trạng thái, nên lúc logo đổi sang icon
+            không có gì nhảy vị trí. */}
         <button
           onClick={toggleCollapse}
-          className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
+          className="h-8 w-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer flex-shrink-0"
           // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
           // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
           style={{ color: "var(--nc-msg-text)" }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-          title={isCollapsed ? "Mở rộng" : "Thu gọn"}
+          onMouseEnter={(e) => {
+            setIsHoveringToggle(true);
+            const rect = e.currentTarget.getBoundingClientRect();
+            setTogglePos({ top: rect.top + rect.height / 2, left: rect.right + 8 });
+            // Nền hover chỉ hợp khi đang hiện ICON. Lúc hiện logo thì logo đã có
+            // nền gradient riêng, phủ thêm nền xám ra sau là thừa — nhưng vì hover
+            // luôn kéo theo việc đổi sang icon nên hai thứ này luôn đi cùng nhau.
+            e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)";
+          }}
+          onMouseLeave={(e) => {
+            setIsHoveringToggle(false);
+            setTogglePos(null);
+            e.currentTarget.style.backgroundColor = "transparent";
+          }}
+          aria-label={isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
         >
-          <PanelLeft className="h-[18px] w-[18px]" />
+          {isCollapsed && !isHoveringToggle ? (
+            <span
+              className="h-8 w-8 rounded-lg flex items-center justify-center"
+              style={{
+                backgroundImage: LOGO_GRADIENT,
+                boxShadow: "0 8px 16px -6px rgba(168,85,247,.45)",
+              }}
+            >
+              <Sparkles className="h-4 w-4 text-white" />
+            </span>
+          ) : (
+            <PanelLeft className="h-[18px] w-[18px]" />
+          )}
         </button>
       </div>
+
+      {/* Tooltip của nút đóng/mở. position fixed + toạ độ đo lúc hover, giống
+          sidebar-chat-item — thanh bên chỉ rộng 68px lúc thu gọn nên tooltip đặt
+          absolute sẽ bị kẹt trong đó, không tràn ra vùng chat được. */}
+      {togglePos && (
+        <div
+          className="fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[13px] pointer-events-none shadow-xl"
+          aria-hidden="true"
+          style={{
+            top: togglePos.top,
+            left: togglePos.left,
+            backgroundColor: "var(--nc-popup-bg)",
+            borderColor: "var(--nc-popup-border)",
+            color: "var(--nc-popup-text)",
+          }}
+        >
+          {isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
+        </div>
+      )}
 
       {/* ── HÀNG: TRÒ CHUYỆN MỚI + TÌM KIẾM ── */}
       {/* Lúc thu gọn, thanh bên chỉ còn đúng nút đóng/mở ở trên và khối tài
