@@ -549,7 +549,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
       {messages.length > 0 && (
-        <div className="w-full max-w-3xl mx-auto px-4 pb-4 flex-shrink-0">
+        // KHÔNG có pb ở đây: ChatInput tự lo khoảng dưới của nó (pb-4, cân với
+        // mt-4 của dòng miễn trừ bên trong). Thêm pb ở lớp này nữa thì dưới thành
+        // 32px trong khi trên vẫn 16px — và lỗi đó chỉ hiện ra khi đã có tin nhắn,
+        // vì màn hình chào bọc ChatInput bằng một div không padding.
+        <div className="w-full max-w-3xl mx-auto px-4 flex-shrink-0">
           {renderChatInput}
         </div>
       )}

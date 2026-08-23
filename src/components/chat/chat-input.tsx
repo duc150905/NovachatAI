@@ -219,7 +219,11 @@ export default function ChatInput({
   const hasAttachments = pendingFiles.length > 0;
 
   return (
-    <div className={`px-4 pb-5 pt-3 relative z-20 ${className}`} style={style}>
+    // pb-4 (16px) chứ không phải pb-5: khoảng này giờ nằm DƯỚI dòng miễn trừ, và
+    // dòng đó có mt-4 ở trên. Để pb-5 thì trên 16px dưới 20px — lệch 4px, đủ để
+    // nhìn ra là không cân. Hai con số này phải đi cùng nhau; đổi một cái thì đổi
+    // cả cái kia.
+    <div className={`px-4 pb-4 pt-3 relative z-20 ${className}`} style={style}>
       <input
         type="file"
         ref={fileInputRef}
