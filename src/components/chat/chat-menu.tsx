@@ -128,7 +128,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
    * Tải một tệp xuất ra từ route.
    *
    * fetch + blob thay vì điều hướng thẳng (window.location.href): khi route trả
-   * lỗi (401 hết phiên, 500 lỗi server — middleware.ts CỐ Ý loại trừ api/ khỏi
+   * lỗi (401 hết phiên, 500 lỗi server — proxy.ts CỐ Ý loại trừ api/ khỏi
    * matcher nên phiên hết hạn là chuyện thực tế xảy ra), điều hướng thẳng thay
    * nguyên khung chat bằng trang chữ "Unauthorized" hoặc một cục JSON lỗi. Kiểm
    * response.ok trước khi động vào DOM, báo lỗi bằng toast sẵn có và giữ nguyên

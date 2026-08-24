@@ -20,7 +20,7 @@ export async function createClient() {
             );
           } catch {
             // Có thể bỏ qua lỗi này nếu được gọi từ Server Component 
-            // vì middleware đã chịu trách nhiệm làm mới session.
+            // vì proxy.ts đã chịu trách nhiệm làm mới session.
           }
         },
       },
