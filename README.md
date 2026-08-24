@@ -2,14 +2,28 @@
 
 Trợ lý AI trò chuyện, viết bằng Next.js 16 và Gemini. Chat theo thời gian thực, đính kèm ảnh, chia sẻ hội thoại bằng link công khai, xuất ra PDF hoặc Word.
 
-<!-- ẢNH CHỤP: thay ba dòng dưới bằng ảnh thật.
-     Gợi ý ba tấm: màn hình chào · một câu trả lời có khối code · menu chọn model.
-     Ảnh quan trọng hơn mọi đoạn văn ở đây: gói free chỉ có ~1.100 lượt/ngày, nên
-     link demo có thể hết quota, còn ảnh thì luôn nói thay được. -->
-
-> _(chỗ này để ảnh chụp màn hình)_
+![Câu trả lời có khối code C++, tô màu cú pháp, chú thích tiếng Việt có dấu](docs/screenshots/code-answer.png)
 
 **Demo:** https://novachat-ai.vercel.app
+
+<table>
+<tr>
+<td width="50%">
+
+![Menu chọn mức chất lượng, bày cả chuỗi model dự phòng của từng bậc](docs/screenshots/model-picker.png)
+
+**Chọn mức chất lượng.** Mỗi bậc bày rõ chuỗi model đứng sau nó — hết lượt thì tự tụt xuống mắt xích kế.
+
+</td>
+<td width="50%">
+
+![Màn hình chào, thanh bên với danh sách hội thoại](docs/screenshots/welcome.png)
+
+**Màn hình chào** và thanh bên lịch sử hội thoại, có tìm kiếm, ghim và đổi tên.
+
+</td>
+</tr>
+</table>
 
 ---
 
