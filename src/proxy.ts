@@ -1,5 +1,5 @@
 import { type NextRequest } from "next/server";
-import { updateSession } from "@/lib/supabase/middleware";
+import { updateSession } from "@/lib/supabase/session";
 
 /**
  * Chạy trước mọi request khớp `config.matcher` bên dưới, để kiểm và làm mới
@@ -14,9 +14,14 @@ import { updateSession } from "@/lib/supabase/middleware";
  * TRƯỚC ứng dụng, mặc định trên Edge Runtime, có thể nằm gần người dùng và
  * tách khỏi vùng máy chủ. "Proxy" mô tả đúng chỗ đứng đó.
  *
- * `updateSession` vẫn nằm ở `@/lib/supabase/middleware` và CỐ Ý không đổi tên
- * theo: đó là tên file trong tài liệu chính thức của `@supabase/ssr`, nên đổi
- * đi sẽ khiến người đối chiếu với tài liệu Supabase không tìm thấy.
+ * Hàm làm việc thật nằm ở `@/lib/supabase/session`. File đó KHÔNG phải quy ước
+ * của Next — nó chỉ là một helper của dự án, Next không biết nó tồn tại. Tên cũ
+ * của nó là `middleware.ts` (theo bố cục trong tài liệu `@supabase/ssr`), nhưng
+ * để lại thì dự án còn đúng một file tên "middleware" mà lại không phải
+ * middleware — chính chỗ đó gây nhầm. Đặt tên theo việc nó làm: làm mới phiên.
+ *
+ * Cũng KHÔNG đặt tên nó là `proxy.ts`: nó không phải proxy, và gọi vậy sẽ khiến
+ * người sau tưởng dự án có hai proxy.
  */
 export async function proxy(request: NextRequest) {
   return await updateSession(request);
