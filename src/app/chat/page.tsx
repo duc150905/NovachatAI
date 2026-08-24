@@ -128,6 +128,9 @@ export default function ChatLandingPage() {
         onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
         tier={tier}
         onTierChange={handleTierChange}
+        // Trang này LUÔN là màn hình chào (nó dựng thẳng trong ChatWelcome), nên
+        // tắt cứng chứ không tính theo điều kiện nào.
+        showDisclaimer={false}
       />
     </ChatWelcome>
   );

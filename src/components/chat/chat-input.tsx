@@ -57,6 +57,14 @@ interface ChatInputProps {
   disableAttachments?: boolean;
   tier: ModelTier;
   onTierChange: (tier: ModelTier) => void;
+  /**
+   * Hiện dòng "NovaChat là AI và có thể mắc sai lầm." dưới ô nhập.
+   *
+   * Tắt ở màn hình chào. Ở đó chưa có câu trả lời nào để mà cảnh báo, nên dòng
+   * chữ chỉ là chữ thừa dưới một ô nhập trống — và màn hình chào vốn đã đủ
+   * thoáng để không cần thêm gì.
+   */
+  showDisclaimer?: boolean;
 }
 
 export default function ChatInput({
@@ -73,6 +81,7 @@ export default function ChatInput({
   disableAttachments = false,
   tier,
   onTierChange,
+  showDisclaimer = true,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -370,12 +379,14 @@ export default function ChatInput({
           Đặt ở ĐÂY chứ không ở chat-messages.tsx: ChatWelcome bọc chính component
           này, nên một chỗ khai là dòng chữ có mặt ở cả màn hình chào lẫn trong
           đoạn chat, không phải khai hai lần rồi lệch nhau. */}
-      <p
-        className="mt-4 px-4 text-center text-[14px] leading-[18px] font-normal"
-        style={{ color: "var(--nc-msg-subtext)" }}
-      >
-        NovaChat là AI và có thể mắc sai lầm.
-      </p>
+      {showDisclaimer && (
+        <p
+          className="mt-4 px-4 text-center text-[14px] leading-[18px] font-normal"
+          style={{ color: "var(--nc-msg-subtext)" }}
+        >
+          NovaChat là AI và có thể mắc sai lầm.
+        </p>
+      )}
     </div>
   );
 }

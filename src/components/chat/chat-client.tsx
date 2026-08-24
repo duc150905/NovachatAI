@@ -492,6 +492,10 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
       tier={tier}
       onTierChange={handleTierChange}
+      // Cùng một element này được dùng ở HAI chỗ loại trừ nhau: ChatMessages đưa
+      // nó cho màn hình chào khi chưa có tin nhắn, còn khối dưới đáy chỉ dựng khi
+      // đã có. Nên một biểu thức duy nhất phân biệt đúng hai trường hợp.
+      showDisclaimer={messages.length > 0}
     />
   );
 
@@ -549,11 +553,32 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
       {messages.length > 0 && (
-        // KHÔNG có pb ở đây: ChatInput tự lo khoảng dưới của nó (pb-4, cân với
-        // mt-4 của dòng miễn trừ bên trong). Thêm pb ở lớp này nữa thì dưới thành
-        // 32px trong khi trên vẫn 16px — và lỗi đó chỉ hiện ra khi đã có tin nhắn,
-        // vì màn hình chào bọc ChatInput bằng một div không padding.
-        <div className="w-full max-w-3xl mx-auto px-4 flex-shrink-0">
+        // Lớp này KHÔNG có padding, cả dọc lẫn ngang. ChatInput tự lo phần đệm
+        // của chính nó (px-4 pt-3 pb-4), nên thêm ở đây nữa là đệm hai lần:
+        //
+        //   px-4 + px-4 = 32px → viền ô nhập bắt đầu ở +32 tính từ mép max-w-3xl,
+        //                        trong khi hàng tin nhắn (chat-message.tsx) chỉ có
+        //                        px-4 nên avatar bắt đầu ở +16. Lệch 16px.
+        //   pb-4 + pb-4 = 32px → dòng miễn trừ có 16px phía trên, 32px phía dưới.
+        //
+        // `pl-11` (44px) là chiều rộng cột avatar của hàng tin nhắn: logo 28px +
+        // gap-4 16px. Cộng với px-4 của ChatInput thành 60px — đúng chỗ CHỮ trong
+        // câu trả lời bắt đầu (chat-message.tsx: px-4 + avatar + gap).
+        //
+        // Đã thử canh theo mép trái AVATAR trước (bỏ hết padding ở lớp này). Mép
+        // phải khớp, nhưng mắt người so ô nhập với KHỐI CHỮ chứ không so với hàng
+        // tin nhắn tính cả avatar — nên nhìn vẫn lệch 44px. Đo trên ảnh chụp thật
+        // mới thấy ra.
+        //
+        // Cái giá: ô nhập lệch khỏi tâm màn hình 22px về bên phải. Đã cân nhắc và
+        // chấp nhận — thẳng hàng với thứ nằm ngay trên nó đáng giá hơn là đối xứng
+        // với hai mép cửa sổ, vốn ở xa và không có gì để so.
+        //
+        // Cả hai lỗi chỉ hiện ra khi ĐÃ CÓ tin nhắn, vì màn hình chào bọc ChatInput
+        // bằng một div không padding — cùng một component, hai kết quả khác nhau
+        // tuỳ chỗ nó đứng. Đó là lý do phải kiểm cả hai đường dựng giao diện khi
+        // sửa bất cứ thứ gì liên quan tới đệm ở đây.
+        <div className="w-full max-w-3xl mx-auto pl-11 flex-shrink-0">
           {renderChatInput}
         </div>
       )}
