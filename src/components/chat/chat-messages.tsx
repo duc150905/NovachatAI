@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Sparkles } from "lucide-react";
+import NovaLogo from "@/components/nova-logo";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import type { MessageFeedback } from "@/db/schema";
@@ -273,9 +273,7 @@ export default function ChatMessages({
                 {/* PHẢI giống hệt avatar trong chat-message.tsx — cùng icon,
                     cùng class. Khối này và tin nhắn thật thay chỗ cho nhau, nên
                     lệch một chi tiết là lúc chữ về avatar sẽ nhảy. */}
-                <div className="h-7 w-7 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-full flex items-center justify-center shadow-lg shadow-purple-500/10">
-                  <Sparkles className="h-4 w-4" />
-                </div>
+                <NovaLogo size={28} className="rounded-[25%] shadow-lg shadow-purple-500/10" />
               </div>
 
               <div className="flex items-center gap-1.5 py-2">

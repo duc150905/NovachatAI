@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import NovaLogo from "@/components/nova-logo";
 import {
-  Sparkles,
   Copy,
   Check,
   ThumbsUp,
@@ -349,9 +349,10 @@ function ChatMessage({
       <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
         {/* Avatar */}
         <div className="flex-shrink-0 pt-0.5">
-          <div className="h-7 w-7 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-full flex items-center justify-center shadow-lg shadow-purple-500/10">
-            <Sparkles className="h-4 w-4" />
-          </div>
+          {/* PHẢI giống hệt avatar của khối ba dấu chấm trong chat-messages.tsx —
+              cùng component, cùng cỡ, cùng class. Hai khối thay chỗ cho nhau đúng
+              lúc chữ đầu tiên về, nên lệch một chi tiết là avatar nhảy. */}
+          <NovaLogo size={28} className="rounded-[25%] shadow-lg shadow-purple-500/10" />
         </div>
 
         {/* Content */}
