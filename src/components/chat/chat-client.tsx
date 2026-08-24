@@ -492,6 +492,10 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
       tier={tier}
       onTierChange={handleTierChange}
+      // Cùng một element này được dùng ở HAI chỗ loại trừ nhau: ChatMessages đưa
+      // nó cho màn hình chào khi chưa có tin nhắn, còn khối dưới đáy chỉ dựng khi
+      // đã có. Nên một biểu thức duy nhất phân biệt đúng hai trường hợp.
+      showDisclaimer={messages.length > 0}
     />
   );
 
