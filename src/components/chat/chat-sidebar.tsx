@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback, useEffect } from "react";
+import NovaLogo from "@/components/nova-logo";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
@@ -9,10 +10,9 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
-import { ACCENT, ACCENT_GRADIENT, LOGO_GRADIENT } from "@/lib/brand";
+import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import {
   LogOut,
-  Sparkles,
   Loader2,
   Settings,
   Search,
@@ -248,15 +248,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       >
         {!isCollapsed && (
           <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
-            <div
-              className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
-              style={{
-                backgroundImage: LOGO_GRADIENT,
-                boxShadow: "0 8px 16px -6px rgba(168,85,247,.45)",
-              }}
-            >
-              <Sparkles className="h-4 w-4 text-white" />
-            </div>
+            <NovaLogo size={32} className="rounded-[25%] flex-shrink-0" />
             {/* Chữ ngắn nên gradient trắng -> xám của landing page chỉ đọc được
                 như "chữ mờ dần", không như hiệu ứng chuyển sắc — bỏ gradient,
                 dùng màu đặc để rõ và sáng nhất trên nền tối. */}
@@ -295,15 +287,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           aria-label={isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
         >
           {isCollapsed && !isHoveringToggle ? (
-            <span
-              className="h-8 w-8 rounded-lg flex items-center justify-center"
-              style={{
-                backgroundImage: LOGO_GRADIENT,
-                boxShadow: "0 8px 16px -6px rgba(168,85,247,.45)",
-              }}
-            >
-              <Sparkles className="h-4 w-4 text-white" />
-            </span>
+            <NovaLogo size={32} className="rounded-[25%]" />
           ) : (
             <PanelLeft className="h-[18px] w-[18px]" />
           )}
