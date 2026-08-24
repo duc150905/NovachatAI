@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useSearchParam } from "@/hooks/use-search-param";
 import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
 import AuthStatusCard from "@/components/auth/auth-status-card";
-import { Sparkles, ArrowRight, Loader2, CheckCircle2, X, ArrowLeft, MailCheck } from "lucide-react";
+import { ArrowRight, Loader2, CheckCircle2, X, ArrowLeft, MailCheck } from "lucide-react";
+import NovaLogo from "@/components/nova-logo";
 
 export default function LoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -252,9 +253,7 @@ export default function LoginPage() {
             <div className="space-y-6">
               {/* Header */}
               <div className="flex flex-col items-center text-center">
-                <div className="h-12 w-12 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 mb-4 animate-pulse">
-                  <Sparkles className="h-6 w-6 text-white" />
-                </div>
+                <NovaLogo size={48} className="rounded-[25%] shadow-lg shadow-purple-500/20 mb-4 animate-pulse" />
                 <h1 className="text-3xl font-extrabold tracking-tight text-white">
                   <span className="bg-gradient-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">NovaChat AI</span>
                 </h1>

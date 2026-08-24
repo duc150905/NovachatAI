@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Sparkles } from "lucide-react";
+import NovaLogo from "@/components/nova-logo";
 import { createClient } from "@/lib/supabase/client";
 
 /**
@@ -15,7 +15,6 @@ import { createClient } from "@/lib/supabase/client";
  * tối). Gộp lại một chỗ để không thể lệch lần nữa.
  */
 
-const LOGO_GRADIENT = "linear-gradient(to top right, #a855f7, #3b82f6)";
 
 export default function ChatWelcome({ children }: { children: React.ReactNode }) {
   const [userName, setUserName] = useState<string>("bạn");
@@ -46,15 +45,10 @@ export default function ChatWelcome({ children }: { children: React.ReactNode })
 
       <div className="w-full max-w-3xl mx-auto px-4 space-y-8 z-10 flex flex-col items-center">
         <div className="flex items-center gap-3.5">
-          <div
-            className="h-10 w-10 rounded-[10px] flex items-center justify-center flex-shrink-0"
-            style={{
-              backgroundImage: LOGO_GRADIENT,
-              boxShadow: "0 8px 20px -6px rgba(168,85,247,.5)",
-            }}
-          >
-            <Sparkles className="h-5 w-5 text-white" />
-          </div>
+          <NovaLogo
+            size={40}
+            className="rounded-[25%] flex-shrink-0"
+          />
           <h1
             className="text-2xl md:text-3xl tracking-tight"
             style={{ color: "var(--nc-msg-text)" }}
