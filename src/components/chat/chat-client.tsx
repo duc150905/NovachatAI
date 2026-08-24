@@ -561,14 +561,24 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         //                        px-4 nên avatar bắt đầu ở +16. Lệch 16px.
         //   pb-4 + pb-4 = 32px → dòng miễn trừ có 16px phía trên, 32px phía dưới.
         //
-        // Bỏ hết padding ở lớp này thì viền ô nhập trùng đúng mép trái avatar và
-        // mép phải của hàng tin nhắn — ô nhập rộng bằng đúng một hàng tin nhắn.
+        // `pl-11` (44px) là chiều rộng cột avatar của hàng tin nhắn: logo 28px +
+        // gap-4 16px. Cộng với px-4 của ChatInput thành 60px — đúng chỗ CHỮ trong
+        // câu trả lời bắt đầu (chat-message.tsx: px-4 + avatar + gap).
+        //
+        // Đã thử canh theo mép trái AVATAR trước (bỏ hết padding ở lớp này). Mép
+        // phải khớp, nhưng mắt người so ô nhập với KHỐI CHỮ chứ không so với hàng
+        // tin nhắn tính cả avatar — nên nhìn vẫn lệch 44px. Đo trên ảnh chụp thật
+        // mới thấy ra.
+        //
+        // Cái giá: ô nhập lệch khỏi tâm màn hình 22px về bên phải. Đã cân nhắc và
+        // chấp nhận — thẳng hàng với thứ nằm ngay trên nó đáng giá hơn là đối xứng
+        // với hai mép cửa sổ, vốn ở xa và không có gì để so.
         //
         // Cả hai lỗi chỉ hiện ra khi ĐÃ CÓ tin nhắn, vì màn hình chào bọc ChatInput
         // bằng một div không padding — cùng một component, hai kết quả khác nhau
         // tuỳ chỗ nó đứng. Đó là lý do phải kiểm cả hai đường dựng giao diện khi
         // sửa bất cứ thứ gì liên quan tới đệm ở đây.
-        <div className="w-full max-w-3xl mx-auto flex-shrink-0">
+        <div className="w-full max-w-3xl mx-auto pl-11 flex-shrink-0">
           {renderChatInput}
         </div>
       )}
