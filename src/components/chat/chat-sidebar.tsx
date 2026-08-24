@@ -253,7 +253,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                 như "chữ mờ dần", không như hiệu ứng chuyển sắc — bỏ gradient,
                 dùng màu đặc để rõ và sáng nhất trên nền tối. */}
             <span className="font-bold text-[15px] truncate" style={{ color: "var(--nc-sb-text)" }}>
-              Novachat AI
+              NovaChat AI
             </span>
           </Link>
         )}
