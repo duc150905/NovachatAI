@@ -553,11 +553,22 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
       {messages.length > 0 && (
-        // KHÔNG có pb ở đây: ChatInput tự lo khoảng dưới của nó (pb-4, cân với
-        // mt-4 của dòng miễn trừ bên trong). Thêm pb ở lớp này nữa thì dưới thành
-        // 32px trong khi trên vẫn 16px — và lỗi đó chỉ hiện ra khi đã có tin nhắn,
-        // vì màn hình chào bọc ChatInput bằng một div không padding.
-        <div className="w-full max-w-3xl mx-auto px-4 flex-shrink-0">
+        // Lớp này KHÔNG có padding, cả dọc lẫn ngang. ChatInput tự lo phần đệm
+        // của chính nó (px-4 pt-3 pb-4), nên thêm ở đây nữa là đệm hai lần:
+        //
+        //   px-4 + px-4 = 32px → viền ô nhập bắt đầu ở +32 tính từ mép max-w-3xl,
+        //                        trong khi hàng tin nhắn (chat-message.tsx) chỉ có
+        //                        px-4 nên avatar bắt đầu ở +16. Lệch 16px.
+        //   pb-4 + pb-4 = 32px → dòng miễn trừ có 16px phía trên, 32px phía dưới.
+        //
+        // Bỏ hết padding ở lớp này thì viền ô nhập trùng đúng mép trái avatar và
+        // mép phải của hàng tin nhắn — ô nhập rộng bằng đúng một hàng tin nhắn.
+        //
+        // Cả hai lỗi chỉ hiện ra khi ĐÃ CÓ tin nhắn, vì màn hình chào bọc ChatInput
+        // bằng một div không padding — cùng một component, hai kết quả khác nhau
+        // tuỳ chỗ nó đứng. Đó là lý do phải kiểm cả hai đường dựng giao diện khi
+        // sửa bất cứ thứ gì liên quan tới đệm ở đây.
+        <div className="w-full max-w-3xl mx-auto flex-shrink-0">
           {renderChatInput}
         </div>
       )}
