@@ -269,7 +269,10 @@ export default function ChatMessages({
         {showTypingDots && (
           <div className="flex w-full justify-start py-5">
             <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
-              <div className="flex-shrink-0 pt-0.5">
+              {/* max-sm:hidden phải khớp với avatar trong chat-message.tsx —
+                  hai khối thay chỗ cho nhau đúng lúc chữ đầu tiên về, nên chỉ
+                  một bên ẩn là avatar sẽ nhấp nháy ra rồi biến mất. */}
+              <div className="flex-shrink-0 pt-0.5 max-sm:hidden">
                 {/* PHẢI giống hệt avatar trong chat-message.tsx — cùng icon,
                     cùng class. Khối này và tin nhắn thật thay chỗ cho nhau, nên
                     lệch một chi tiết là lúc chữ về avatar sẽ nhảy. */}

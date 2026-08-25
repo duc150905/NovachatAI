@@ -349,8 +349,20 @@ function ChatMessage({
   return (
     <div className="flex w-full justify-start py-5 bg-transparent">
       <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
-        {/* Avatar */}
-        <div className="flex-shrink-0 pt-0.5">
+        {/* Avatar — ẩn ở tầng điện thoại.
+
+            Cột này ngốn 44px (28px avatar + gap-4) trên màn hình 375px, đẩy
+            toàn bộ câu trả lời sang phải mà không có gì cân lại ở mép kia: bảng
+            và khối code bị ép hẹp rồi tràn ngang. Bỏ nó đi thì chữ chạy từ 16px
+            (px-4) như ô nhập, hai thứ thẳng hàng và cân giữa.
+
+            Không mất thông tin gì: tin của người dùng là bong bóng canh phải,
+            câu trả lời là chữ trần canh trái — vẫn phân biệt được mà không cần
+            avatar. Gemini và ChatGPT trên điện thoại cũng bỏ avatar.
+
+            PHẢI đổi kèm khối ba dấu chấm trong chat-messages.tsx, nếu không thì
+            đúng lúc chữ đầu tiên về, avatar sẽ nhảy ra rồi biến mất. */}
+        <div className="flex-shrink-0 pt-0.5 max-sm:hidden">
           {/* PHẢI giống hệt avatar của khối ba dấu chấm trong chat-messages.tsx —
               cùng component, cùng cỡ, cùng class. Hai khối thay chỗ cho nhau đúng
               lúc chữ đầu tiên về, nên lệch một chi tiết là avatar nhảy. */}
