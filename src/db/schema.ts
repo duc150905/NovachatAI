@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check, integer } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
@@ -165,4 +165,38 @@ export const modelCooldowns = pgTable("model_cooldowns", {
    * nhau đúng lúc cần chẩn đoán.
    */
   reason: text("reason").notNull(),
+});
+
+/**
+ * Bộ đếm lượt gọi model, dùng cho rate limiting.
+ *
+ * Mỗi hàng là một CỬA SỔ đếm, khoá chính là chuỗi mô tả chính cửa sổ đó:
+ *
+ *   u:<userId>:<tier>:<ngày>   — một người, một bậc, một ngày
+ *   a:<tier>:<ngày>            — cả app, một bậc, một ngày
+ *   a:<tier>:h:<giờ>           — cả app, một bậc, một giờ
+ *
+ * Vì sao đếm theo khoá chuỗi thay vì mỗi lượt gọi một hàng: bảng sự kiện đầy đủ
+ * sẽ chính xác hơn và tra cứu được, nhưng nó ghi một hàng mỗi tin nhắn và phải
+ * COUNT(*) trên cửa sổ thời gian ở mỗi request. Ở đây chỉ cần một con số, nên
+ * một hàng cộng dồn bằng `ON CONFLICT DO UPDATE` là đủ — cùng khuôn với
+ * `model_cooldowns`.
+ *
+ * Cửa sổ là CỐ ĐỊNH (fixed window), không phải trượt: khoá đã chứa sẵn ngày/giờ
+ * nên hàng cũ tự hết hiệu lực mà không cần xoá. Cửa sổ trượt sẽ mượt hơn ở ranh
+ * giới, nhưng thứ cần bảo vệ ở đây là hạn mức NGÀY của Google — vốn cũng là một
+ * cửa sổ cố định.
+ *
+ * Bảng của hệ thống, không thuộc về người dùng nào (xem migration RLS).
+ */
+export const usageCounters = pgTable("usage_counters", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  /**
+   * Chỉ để dọn dẹp và chẩn đoán, KHÔNG tham gia vào logic — cửa sổ nào còn hiệu
+   * lực đã nằm trong `key` rồi. Hàng cũ không tự xoá; số lượng tăng chậm (10
+   * người x 2 bậc x 365 ngày là vài nghìn hàng một năm) nên chưa cần cron, mà
+   * nếu sau này cần thì đây là cột để lọc.
+   */
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

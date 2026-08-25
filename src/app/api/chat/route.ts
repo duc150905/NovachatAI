@@ -16,6 +16,9 @@ import type { MessageAttachment } from "@/db/schema";
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
 import { toModelTier, TITLE_MODEL } from "@/lib/models";
+import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
+import { checkAndConsume } from "@/lib/rate-limit";
+import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 
 export const runtime = "nodejs";
@@ -142,13 +145,32 @@ export async function POST(req: Request) {
       return new Response("Chat session not found or unauthorized", { status: 404 });
     }
 
+    // Đoạn chat còn mang tên mặc định nghĩa là lượt này sẽ kèm một lượt gọi đặt
+    // tiêu đề — tức là tốn HAI lượt chứ không phải một. Tính ở đây rồi dùng lại
+    // ở onFinish bên dưới, để trần lượt và việc đặt tên không thể lệch nhau.
+    const willGenerateTitle = chatSession[0].title === DEFAULT_CHAT_TITLE;
+    const modelTier = toModelTier(tier);
+
+    // Trần lượt gọi model. Đặt SAU khi kiểm quyền sở hữu vì chỉ tới đây mới biết
+    // request này tốn mấy lượt, và TRƯỚC pickModel vì không có lý do gì đi chọn
+    // model cho một request sắp bị từ chối.
+    const rateLimit = await checkAndConsume(user.id, modelTier, willGenerateTitle);
+    if (!rateLimit.allowed) {
+      return new Response(
+        formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
+        {
+          status: 429,
+        }
+      );
+    }
+
     // Chọn model SAU khi đã kiểm quyền sở hữu: chỉ tới đây mới chắc chắn request
     // này hợp lệ và đáng tiêu một lượt gọi.
     //
     // Cả chuỗi cạn thì trả lỗi ngay tại đây — đây là đường báo lỗi DUY NHẤT còn
     // đặt được HTTP status, vì mọi lỗi sau khi streamText chạy đều xảy ra khi
     // header đã gửi đi rồi.
-    const selectedModel = await pickModel(toModelTier(tier));
+    const selectedModel = await pickModel(modelTier);
     if (!selectedModel) {
       return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
@@ -336,9 +358,18 @@ Hãy viết ký hiệu bằng chữ thường, đặt trong dấu backtick:
             // Đặt tên tiêu đề cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa
             // là chạy đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi
             // đè tên người dùng đã tự đổi.
-            const currentChat = chatSession[0];
-            if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
-              const newTitle = await generateChatTitle(lastUserMessageText, responseText);
+            if (willGenerateTitle && lastUserMessageText) {
+              // Hết chỗ trong quỹ Nhanh thì đặt tên bằng đoạn cắt câu hỏi đầu,
+              // không gọi model. Đây chính là đường lui mà generateChatTitle vẫn
+              // dùng khi lượt gọi hỏng — ở đây đi thẳng vào nó, khỏi tốn lượt.
+              //
+              // Không có nhánh này thì cạn quỹ Nhanh nghĩa là KHÔNG mở được đoạn
+              // chat mới nào trong ngày, kể cả ở bậc Thông minh, vì tin nhắn đầu
+              // tiên luôn cần một lượt Nhanh để đặt tên. Mất cái tên nhẹ hơn hẳn
+              // mất cả cuộc trò chuyện.
+              const newTitle = rateLimit.titleGranted
+                ? await generateChatTitle(lastUserMessageText, responseText)
+                : truncateAtWord(lastUserMessageText);
               await db
                 .update(chats)
                 .set({ title: newTitle })

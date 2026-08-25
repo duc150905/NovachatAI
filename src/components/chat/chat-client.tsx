@@ -13,6 +13,7 @@ import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
 import { decideRetry } from "@/lib/chat-retry";
+import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 
 // Trần số lần TỰ ĐỘNG gửi lại vì model chết (không tính lần người dùng tự bấm
 // "Thử lại"). Xem chat-retry.ts để biết vì sao logic chọn có-nên-gửi-lại được
@@ -499,13 +500,19 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     />
   );
 
+  // Lượt bị chặn vì trần lượt gọi model. Phân tích một lần ở đây thay vì hai
+  // lần trong JSX bên dưới (một cho câu chữ, một cho việc ẩn nút "Thử lại").
+  const rateLimited = error ? parseRateLimited(error.message) : null;
+
   return (
     /* ĐỒNG BỘ: Ép layout cha của Client cũng phải tràn viền w-full h-full, không có padding bóp nghẹt input */
     <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative">
       {error && (
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
           <span>
-            {error.message.includes("ALL_MODELS_EXHAUSTED")
+            {rateLimited
+              ? rateLimitNotice(rateLimited.reason, rateLimited.tier, rateLimited.alternative)
+              : error.message.includes("ALL_MODELS_EXHAUSTED")
               ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
               : error.message.includes("MODEL_EXHAUSTED")
                 ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
@@ -526,8 +533,12 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
               cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.
               ALL_MODELS_EXHAUSTED cũng ẩn nút: cả chuỗi đã cạn, bấm thử lại chỉ dẫn
-              thẳng tới đúng thông báo này lần nữa. */}
-          {!error.message.includes("ATTACHMENTS_TOO_LARGE") &&
+              thẳng tới đúng thông báo này lần nữa.
+              Chạm trần lượt cũng vậy — và ở đây nút còn tai hại hơn: mỗi lần bấm
+              là một request nữa đâm vào đúng cái trần đó. Việc cần làm là đổi bậc
+              hoặc quay lại sau, không phải bấm lại. */}
+          {!rateLimited &&
+            !error.message.includes("ATTACHMENTS_TOO_LARGE") &&
             !error.message.includes("ALL_MODELS_EXHAUSTED") && (
             <button
               onClick={() => regenerate({ body: { tier: getModelTier() } })}
