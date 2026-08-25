@@ -110,7 +110,21 @@ export function callCost(tier: ModelTier, willGenerateTitle: boolean): Cost {
 
 export type RateLimitDecision =
   | { allowed: true }
-  | { allowed: false; reason: RateLimitReason; tier: ModelTier };
+  | {
+      allowed: false;
+      reason: RateLimitReason;
+      tier: ModelTier;
+      /**
+       * Bậc còn lại có nhận được ĐÚNG request này không — null nghĩa là không,
+       * đừng mời người dùng đổi sang.
+       *
+       * Có trường này vì hai quỹ hoàn toàn tách rời: cạn bậc Nhanh không nói gì
+       * về bậc Thông minh và ngược lại. Đoán một trong hai chiều đều dẫn tới nói
+       * dối — hoặc bảo người ta "hẹn ngày mai" trong khi họ còn chat được, hoặc
+       * chỉ họ sang một cái tường khác.
+       */
+      alternative: ModelTier | null;
+    };
 
 function isOwner(userId: string): boolean {
   const owner = process.env.RATE_LIMIT_OWNER_USER_ID?.trim();
@@ -135,13 +149,9 @@ export async function checkAndConsume(
   willGenerateTitle: boolean,
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
-  const cost = callCost(tier, willGenerateTitle);
   const day = quotaDay(now);
   const hour = quotaHour(now);
   const owner = isOwner(userId);
-
-  // Chỉ đụng tới quỹ nào request này thật sự tiêu.
-  const tiers = (["fast", "smart"] as const).filter((t) => cost[t] > 0);
 
   const keyFor = {
     user: (t: ModelTier) => `u:${userId}:${t}:${day}`,
@@ -149,46 +159,75 @@ export async function checkAndConsume(
     appHour: (t: ModelTier) => `a:${t}:h:${hour}`,
   };
 
-  // Giữ luôn số phải cộng cạnh mỗi khoá, thay vì suy ngược ra bậc từ chuỗi khoá
-  // lúc ghi. Suy ngược chạy được nhưng phụ thuộc vào việc userId không bao giờ
-  // chứa chữ "fast" — đúng với uuid, nhưng là loại giả định không nên gieo.
-  const touched: { key: string; amount: number }[] = [];
-  for (const t of tiers) {
-    touched.push({ key: keyFor.user(t), amount: cost[t] });
-    // Chủ app không cộng vào bộ đếm chung và cũng không bị nó chặn — cả hai
-    // chiều. Đây là lý do tồn tại của phần miễn trừ: một buổi demo không bao
-    // giờ được khoá chủ app ra khỏi app của chính họ.
-    if (!owner) {
-      touched.push({ key: keyFor.appDay(t), amount: cost[t] });
-      touched.push({ key: keyFor.appHour(t), amount: cost[t] });
+  /**
+   * Những khoá một request tốn `cost` sẽ phải cộng vào.
+   *
+   * Giữ luôn số phải cộng cạnh mỗi khoá, thay vì suy ngược ra bậc từ chuỗi khoá
+   * lúc ghi. Suy ngược chạy được nhưng phụ thuộc vào việc userId không bao giờ
+   * chứa chữ "fast" — đúng với uuid, nhưng là loại giả định không nên gieo.
+   */
+  function keysFor(cost: Cost): { key: string; amount: number }[] {
+    const touched: { key: string; amount: number }[] = [];
+    for (const t of ["fast", "smart"] as const) {
+      if (cost[t] === 0) continue;
+      touched.push({ key: keyFor.user(t), amount: cost[t] });
+      // Chủ app không cộng vào bộ đếm chung và cũng không bị nó chặn — cả hai
+      // chiều. Đây là lý do tồn tại của phần miễn trừ: một buổi demo không bao
+      // giờ được khoá chủ app ra khỏi app của chính họ.
+      if (!owner) {
+        touched.push({ key: keyFor.appDay(t), amount: cost[t] });
+        touched.push({ key: keyFor.appHour(t), amount: cost[t] });
+      }
     }
+    return touched;
   }
+
+  const cost = callCost(tier, willGenerateTitle);
+  const otherTier: ModelTier = tier === "fast" ? "smart" : "fast";
+  const otherCost = callCost(otherTier, willGenerateTitle);
+
+  // Đọc bộ đếm của CẢ HAI bậc trong một lượt, dù request chỉ tiêu một bậc: khi
+  // bậc này chạm trần, câu thông báo cần biết bậc kia có thật sự còn chỗ hay
+  // không trước khi mời người dùng đổi sang. Sáu khoá thay vì ba trong cùng một
+  // câu SELECT rẻ hơn nhiều so với một vòng gọi database thứ hai — và rẻ hơn
+  // hẳn so với việc chỉ người dùng sang một cái tường khác.
+  const touched = keysFor(cost);
+  const allKeys = [...new Set([...touched, ...keysFor(otherCost)].map((row) => row.key))];
 
   const rows = await db
     .select({ key: usageCounters.key, count: usageCounters.count })
     .from(usageCounters)
-    .where(inArray(usageCounters.key, touched.map((row) => row.key)));
+    .where(inArray(usageCounters.key, allKeys));
 
   const current = new Map(rows.map((row) => [row.key, row.count]));
   const used = (key: string) => current.get(key) ?? 0;
 
-  for (const t of tiers) {
-    const limit = limits(t);
-    const need = cost[t];
+  /** Request tốn `cost` có lọt không, và nếu không thì vì trần nào. */
+  function verdict(cost: Cost): RateLimitReason | null {
+    for (const t of ["fast", "smart"] as const) {
+      const need = cost[t];
+      if (need === 0) continue;
+      const limit = limits(t);
 
-    const userLimit = owner ? limit.owner : limit.user;
-    if (used(keyFor.user(t)) + need > userLimit) {
-      return { allowed: false, reason: "user-daily", tier: t };
-    }
+      const userLimit = owner ? limit.owner : limit.user;
+      if (used(keyFor.user(t)) + need > userLimit) return "user-daily";
 
-    if (!owner) {
-      if (used(keyFor.appDay(t)) + need > limit.appDay) {
-        return { allowed: false, reason: "app-daily", tier: t };
-      }
-      if (used(keyFor.appHour(t)) + need > limit.appHour) {
-        return { allowed: false, reason: "app-hourly", tier: t };
+      if (!owner) {
+        if (used(keyFor.appDay(t)) + need > limit.appDay) return "app-daily";
+        if (used(keyFor.appHour(t)) + need > limit.appHour) return "app-hourly";
       }
     }
+    return null;
+  }
+
+  const reason = verdict(cost);
+  if (reason !== null) {
+    // Chỉ mời đổi bậc khi bậc kia THẬT SỰ nhận được request này. Lưu ý phép thử
+    // dùng `otherCost`, không phải "bậc kia còn lượt không": đoạn chat mới vẫn
+    // cần một lượt đặt tiêu đề ở quỹ NHANH, nên khi quỹ Nhanh cạn thì đổi sang
+    // Thông minh cũng không cứu được tin nhắn đầu tiên của một đoạn chat mới.
+    const alternative = verdict(otherCost) === null ? otherTier : null;
+    return { allowed: false, reason, tier, alternative };
   }
 
   // Một câu lệnh cho tất cả các khoá: mỗi lượt chat đã phải chờ vài vòng gọi DB

@@ -156,9 +156,12 @@ export async function POST(req: Request) {
     // model cho một request sắp bị từ chối.
     const rateLimit = await checkAndConsume(user.id, modelTier, willGenerateTitle);
     if (!rateLimit.allowed) {
-      return new Response(formatRateLimited(rateLimit.reason, rateLimit.tier), {
-        status: 429,
-      });
+      return new Response(
+        formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
+        {
+          status: 429,
+        }
+      );
     }
 
     // Chọn model SAU khi đã kiểm quyền sở hữu: chỉ tới đây mới chắc chắn request

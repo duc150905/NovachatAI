@@ -89,8 +89,17 @@ describe("callCost — một request tốn mấy lượt, trừ vào quỹ nào"
 
 describe("thông báo cho người dùng", () => {
   it("gửi đi rồi đọc lại ra đúng thứ ban đầu", () => {
-    const wire = formatRateLimited("app-hourly", "smart");
-    expect(parseRateLimited(wire)).toEqual({ reason: "app-hourly", tier: "smart" });
+    const wire = formatRateLimited("app-hourly", "smart", "fast");
+    expect(parseRateLimited(wire)).toEqual({
+      reason: "app-hourly",
+      tier: "smart",
+      alternative: "fast",
+    });
+  });
+
+  it("đọc lại được cả trường hợp không có bậc nào để đổi sang", () => {
+    const wire = formatRateLimited("user-daily", "fast", null);
+    expect(parseRateLimited(wire)?.alternative).toBeNull();
   });
 
   it("bỏ qua chuỗi lỗi không phải của trần lượt", () => {
@@ -98,13 +107,22 @@ describe("thông báo cho người dùng", () => {
     expect(parseRateLimited("Unauthorized")).toBeNull();
   });
 
-  it("hết lượt bậc Thông minh thì mời đổi bậc, vì bậc Nhanh vẫn còn", () => {
-    expect(rateLimitNotice("app-daily", "smart")).toContain("mức Nhanh");
-    expect(rateLimitNotice("user-daily", "smart")).toContain("mức Nhanh");
+  it("mời đổi bậc theo ĐÚNG bậc server nói là còn chỗ, cả hai chiều", () => {
+    // Hai quỹ tách rời, nên cả hai chiều đều xảy ra thật.
+    expect(rateLimitNotice("user-daily", "smart", "fast")).toContain("mức Nhanh");
+    expect(rateLimitNotice("user-daily", "fast", "smart")).toContain("mức Thông minh");
   });
 
-  it("hết lượt bậc Nhanh thì KHÔNG mời đổi bậc — không còn chỗ nào để đổi sang", () => {
-    expect(rateLimitNotice("app-daily", "fast")).not.toContain("mức Nhanh");
+  it("không có bậc nào còn chỗ thì hẹn ngày mai, không chỉ sang một cái tường khác", () => {
+    const notice = rateLimitNotice("user-daily", "fast", null);
+    expect(notice).not.toContain("Đổi sang");
+    expect(notice).toContain("ngày mai");
+  });
+
+  it("chạm trần theo GIỜ thì không hẹn ngày mai — nó tự mở lại trong vòng một tiếng", () => {
+    const notice = rateLimitNotice("app-hourly", "fast", null);
+    expect(notice).not.toContain("ngày mai");
+    expect(notice).toContain("ít phút");
   });
 
   it("chạm trần KHÔNG kích hoạt tự động gửi lại", () => {
@@ -112,7 +130,7 @@ describe("thông báo cho người dùng", () => {
     // liên tục, mỗi lần một request thật. Khoá hành vi đó lại ở đây phòng khi
     // ai đó đổi tên chuỗi lỗi sau này.
     const decision = decideRetry({
-      errorMessage: formatRateLimited("user-daily", "fast"),
+      errorMessage: formatRateLimited("user-daily", "fast", null),
       attempts: 0,
       maxAttempts: 3,
     });
@@ -129,7 +147,7 @@ describe("checkAndConsume", () => {
     }
 
     const blocked = await checkAndConsume(USER, "fast", false, NOW);
-    expect(blocked).toEqual({ allowed: false, reason: "user-daily", tier: "fast" });
+    expect(blocked).toMatchObject({ allowed: false, reason: "user-daily", tier: "fast" });
     expect(await counter(`u:${USER}:fast:${day(NOW)}`)).toBe(3);
   });
 
@@ -139,7 +157,7 @@ describe("checkAndConsume", () => {
 
     // Đoạn chat mới tốn 2 lượt — không được cho qua rồi vượt trần 1 lượt.
     const blocked = await checkAndConsume(USER, "fast", true, NOW);
-    expect(blocked).toEqual({ allowed: false, reason: "user-daily", tier: "fast" });
+    expect(blocked).toMatchObject({ allowed: false, reason: "user-daily", tier: "fast" });
 
     // Nhưng một tin nhắn thường (1 lượt) thì vẫn vừa.
     expect((await checkAndConsume(USER, "fast", false, NOW)).allowed).toBe(true);
@@ -184,7 +202,7 @@ describe("checkAndConsume", () => {
     await checkAndConsume(USER, "fast", false, NOW);
 
     const blocked = await checkAndConsume(OTHER, "fast", false, NOW);
-    expect(blocked).toEqual({ allowed: false, reason: "app-daily", tier: "fast" });
+    expect(blocked).toMatchObject({ allowed: false, reason: "app-daily", tier: "fast" });
   });
 
   it("trần theo giờ chặn một cú dồn dù trần ngày còn nguyên", async () => {
@@ -194,7 +212,7 @@ describe("checkAndConsume", () => {
 
     await checkAndConsume(USER, "fast", false, NOW);
     const blocked = await checkAndConsume(USER, "fast", false, NOW);
-    expect(blocked).toEqual({ allowed: false, reason: "app-hourly", tier: "fast" });
+    expect(blocked).toMatchObject({ allowed: false, reason: "app-hourly", tier: "fast" });
 
     // Sang giờ sau là đi tiếp được.
     const nextHour = new Date(NOW.getTime() + 60 * 60 * 1000);
@@ -229,7 +247,7 @@ describe("checkAndConsume", () => {
       await checkAndConsume(OWNER, "fast", false, NOW);
 
       const blocked = await checkAndConsume(OWNER, "fast", false, NOW);
-      expect(blocked).toEqual({ allowed: false, reason: "user-daily", tier: "fast" });
+      expect(blocked).toMatchObject({ allowed: false, reason: "user-daily", tier: "fast" });
     });
 
     it("không đặt biến môi trường thì không ai được miễn trừ", async () => {
@@ -261,5 +279,58 @@ describe("checkAndConsume", () => {
     process.env.RATE_LIMIT_RESET_TIMEZONE = "UTC";
     await checkAndConsume(USER, "fast", false, beforePacificMidnight);
     expect(await counter(`u:${USER}:fast:2026-08-25`)).toBe(1);
+  });
+
+  describe("bậc còn lại có thật sự nhận được request không", () => {
+    it("cạn bậc Nhanh, đoạn chat đã có tên → mời sang bậc Thông minh", async () => {
+      process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+      await checkAndConsume(USER, "fast", false, NOW);
+
+      const blocked = await checkAndConsume(USER, "fast", false, NOW);
+      expect(blocked).toMatchObject({ allowed: false, alternative: "smart" });
+    });
+
+    it("cạn bậc Nhanh, đoạn chat MỚI → KHÔNG mời đổi bậc", async () => {
+      // Chỗ tinh tế nhất: đổi sang bậc Thông minh không cứu được tin nhắn đầu
+      // tiên của một đoạn chat mới, vì lượt đặt tiêu đề vẫn phải lấy từ quỹ
+      // NHANH — mà quỹ đó vừa cạn. Mời đổi bậc ở đây là chỉ người dùng sang
+      // đúng cái tường họ vừa đâm vào.
+      process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+      await checkAndConsume(USER, "fast", false, NOW);
+
+      const blocked = await checkAndConsume(USER, "fast", true, NOW);
+      expect(blocked).toMatchObject({ allowed: false, alternative: null });
+    });
+
+    it("cạn bậc Thông minh, bậc Nhanh còn → mời sang bậc Nhanh", async () => {
+      process.env.RATE_LIMIT_SMART_USER_DAILY = "1";
+      await checkAndConsume(USER, "smart", false, NOW);
+
+      const blocked = await checkAndConsume(USER, "smart", false, NOW);
+      expect(blocked).toMatchObject({ allowed: false, alternative: "fast" });
+    });
+
+    it("cả hai bậc cùng cạn → không mời đi đâu cả", async () => {
+      process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+      process.env.RATE_LIMIT_SMART_USER_DAILY = "1";
+      await checkAndConsume(USER, "fast", false, NOW);
+      await checkAndConsume(USER, "smart", false, NOW);
+
+      const blocked = await checkAndConsume(USER, "fast", false, NOW);
+      expect(blocked).toMatchObject({ allowed: false, alternative: null });
+    });
+
+    it("trần TOÀN APP của bậc kia cũng được tính, không chỉ trần cá nhân", async () => {
+      process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+      process.env.RATE_LIMIT_SMART_APP_DAILY = "1";
+
+      // Người khác vét sạch quỹ Thông minh chung.
+      await checkAndConsume(OTHER, "smart", false, NOW);
+
+      await checkAndConsume(USER, "fast", false, NOW);
+      const blocked = await checkAndConsume(USER, "fast", false, NOW);
+      // USER còn nguyên trần Thông minh cá nhân, nhưng quỹ chung đã hết.
+      expect(blocked).toMatchObject({ allowed: false, alternative: null });
+    });
   });
 });

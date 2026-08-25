@@ -511,7 +511,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
           <span>
             {rateLimited
-              ? rateLimitNotice(rateLimited.reason, rateLimited.tier)
+              ? rateLimitNotice(rateLimited.reason, rateLimited.tier, rateLimited.alternative)
               : error.message.includes("ALL_MODELS_EXHAUSTED")
               ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
               : error.message.includes("MODEL_EXHAUSTED")
