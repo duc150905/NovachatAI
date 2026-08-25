@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/db";
+import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import {
   chats,
   messages,
@@ -48,7 +49,7 @@ async function getRequiredUser() {
 // CẨN THẬN khi truyền `title`: api/chat/route.ts chỉ sinh tiêu đề bằng AI khi tên
 // vẫn còn là mặc định. Truyền sẵn một cái tên ở đây đồng nghĩa với việc TẮT phần
 // đặt tên tự động cho đoạn chat đó — đúng lỗi mà trang /chat từng mắc phải.
-export async function createChatSession(title: string = "Cuộc trò chuyện mới") {
+export async function createChatSession(title: string = DEFAULT_CHAT_TITLE) {
   const user = await getRequiredUser();
 
   const [newChat] = await db
