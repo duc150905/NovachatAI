@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Loader2, X } from "lucide-react";
 import { useIsMounted } from "@/hooks/use-is-mounted";
+import { copyText } from "@/lib/copy-text";
 
 /**
  * Hiện link công khai vừa tạo, cho chép lại.
@@ -37,13 +38,9 @@ export default function ShareChatDialog({
 
   const handleCopy = async () => {
     if (!url) return;
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-    } catch {
-      // Không có quyền vào bộ nhớ tạm thì link vẫn nằm nguyên trên màn hình để
-      // bôi đen chép tay — không cần báo lỗi gì thêm.
-    }
+    // Chép không được thì link vẫn nằm nguyên trên màn hình để bôi đen chép
+    // tay — không cần báo lỗi gì thêm, chỉ đừng hiện "đã chép".
+    if (await copyText(url)) setCopied(true);
   };
 
   if (!isMounted) return null;

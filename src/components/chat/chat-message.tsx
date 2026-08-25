@@ -16,6 +16,7 @@ import { getModelDisplayName } from "@/lib/models";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
 import { useToast } from "@/components/ui/toast";
+import { copyText } from "@/lib/copy-text";
 import ImageLightbox from "./image-lightbox";
 import FeedbackDialog from "./feedback-dialog";
 import ConfirmDialog from "./confirm-dialog";
@@ -140,12 +141,12 @@ function ChatMessage({
   };
 
   const handleCopyMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(message.content);
+    // copyText có đường lui cho context không an toàn — xem @/lib/copy-text.
+    // Chỉ báo "đã chép" khi thật sự chép được, đừng nói dối rồi để người dùng
+    // dán ra một chỗ trống.
+    if (await copyText(message.content)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Copy error:", err);
     }
   };
 

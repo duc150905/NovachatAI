@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { tokenizeCode, type TokenKind } from "@/lib/markdown/highlight-code";
+import { copyText } from "@/lib/copy-text";
 
 // Định nghĩa ở phạm vi module, không phải object literal trong JSX: react-markdown
 // dùng các hàm này làm KIỂU element (element type). Nếu khai inline thì mỗi lần
@@ -167,11 +168,12 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
   const nodes = useMemo(() => highlightCode(value), [value]);
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
+    // Xem @/lib/copy-text: navigator.clipboard không tồn tại khi mở app bằng
+    // địa chỉ LAN, và nút chép trong khối code là thứ đầu tiên người ta thử.
+    if (await copyText(value)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch { }
+    }
   };
 
   return (
