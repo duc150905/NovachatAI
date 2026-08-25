@@ -43,6 +43,12 @@ export const pdfStyles = StyleSheet.create({
     // không có ký tự tiếng Việt, mà comment trong code hầu hết là tiếng Việt —
     // đã thử và ra rác thấy rõ bằng mắt. Xem fonts.ts.
     fontFamily: PDF_MONO_FONT_FAMILY,
+    // Cùng lý do với code nội dòng (markdown-to-pdf.tsx): họ font này không có
+    // bản nghiêng, và react-pdf ném lỗi làm hỏng cả bản xuất thay vì rơi về bản
+    // thường. Khối code không nằm trong cụm nghiêng được như code nội dòng, nên
+    // đây là rào chắn phòng xa — nhưng nó rẻ, còn cái giá của việc thiếu nó là
+    // không xuất được PDF.
+    fontStyle: "normal",
   },
   blockquote: {
     borderLeftWidth: 3,
