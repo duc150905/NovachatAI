@@ -130,8 +130,29 @@ function inline(nodes: PhrasingContent[], key: string, defs: Definitions): React
         // Dùng font đơn cách cùng lý do với pdfStyles.codeBlock (styles.ts):
         // không đặt thì code nội dòng kế thừa font chữ thường, khác hẳn
         // font-mono trên màn hình.
+        //
+        // fontStyle "normal" là BẮT BUỘC, không phải cho đẹp: `code` nằm trong
+        // một cụm *in nghiêng* sẽ kế thừa fontStyle italic từ thẻ Text bọc
+        // ngoài (case "emphasis" ở trên), rồi xin họ font NotoSansMono bản
+        // nghiêng — thứ không tồn tại. Noto Sans Mono không có bản nghiêng để
+        // mà đăng ký, và react-pdf không rơi về bản thường: nó ném
+        // "Could not resolve font for NotoSansMono, fontWeight 400, fontStyle
+        // italic" và KHÔNG sinh ra file nào, tức cả bản xuất PDF hỏng vì đúng
+        // một dấu sao trong một tin nhắn.
+        //
+        // Ghim thẳng ở đây thay vì tránh trong lúc dựng cây: nghiêng hay không
+        // là chuyện của người viết markdown, còn code nội dòng thì chưa bao giờ
+        // nên nghiêng — trên màn hình nó cũng đang không nghiêng.
         return (
-          <Text key={k} style={{ backgroundColor: "#f4f4f5", fontSize: 9.5, fontFamily: PDF_MONO_FONT_FAMILY }}>
+          <Text
+            key={k}
+            style={{
+              backgroundColor: "#f4f4f5",
+              fontSize: 9.5,
+              fontFamily: PDF_MONO_FONT_FAMILY,
+              fontStyle: "normal",
+            }}
+          >
             {node.value}
           </Text>
         );
