@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useRef, useEffect, useState } from "react";
+import React, { useCallback, useRef, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   SendHorizontal,
   Square,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
 import { useToast } from "@/components/ui/toast";
+import { ACCENT } from "@/lib/brand";
 import ModelPicker from "./model-picker";
 import type { ModelTier } from "@/lib/models";
 import {
@@ -39,6 +41,15 @@ interface SpeechRecognitionLike {
 }
 
 type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+/**
+ * Số toast báo lỗi tối đa cho một lần chọn/thả tệp.
+ *
+ * Mỗi tệp hỏng một toast là đúng cho vài tệp, nhưng ai đó thả nguyên một thư
+ * mục ảnh GIF vào thì màn hình sẽ không còn chỗ nào khác. Phần vượt trần được
+ * gộp thành một dòng đếm — xem addFiles.
+ */
+const MAX_REJECT_TOASTS = 5;
 
 interface ChatInputProps {
   input: string;
@@ -92,6 +103,8 @@ export default function ChatInput({
 
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [isDropping, setIsDropping] = useState(false);
+  const dragDepth = useRef(0);
 
   const trimmedInput = input.trim();
 
@@ -144,21 +157,25 @@ export default function ChatInput({
     setShowPlusMenu(false);
   };
 
-  // Dùng chung cho cả chọn tệp lẫn dán từ clipboard, để hai đường vào không bao
-  // giờ áp luật khác nhau.
-  const addFiles = (picked: File[]) => {
+  // Dùng chung cho cả chọn tệp, dán từ clipboard lẫn kéo-thả, để ba đường vào
+  // không bao giờ áp luật khác nhau.
+  //
+  // Bọc useCallback vì effect kéo-thả bên dưới cần nó trong deps: một hàm dựng
+  // lại sau mỗi lần render sẽ khiến listener của window bị gỡ ra gắn vào liên
+  // tục, ngay giữa lúc người dùng đang rê tệp trên màn hình.
+  const addFiles = useCallback((picked: File[]) => {
     if (picked.length === 0) return;
 
-    // Gom lỗi rồi báo một lần, thay vì bắn liên tiếp nhiều hộp thoại khi người
-    // dùng lỡ chọn cả một thư mục.
     const rejected: string[] = [];
     const accepted: File[] = [];
 
     for (const file of picked) {
       if (!isAcceptedFileType(file.type)) {
-        rejected.push(`${file.name} — định dạng không hỗ trợ`);
+        rejected.push(`Không thêm được ${file.name} — định dạng không hỗ trợ.`);
       } else if (file.size > MAX_FILE_BYTES) {
-        rejected.push(`${file.name} — vượt quá ${MAX_FILE_BYTES / 1024 / 1024}MB`);
+        rejected.push(
+          `Không thêm được ${file.name} — nặng hơn ${MAX_FILE_BYTES / 1024 / 1024}MB.`
+        );
       } else {
         accepted.push(file);
       }
@@ -191,12 +208,90 @@ export default function ChatInput({
     accepted.length = 0;
     accepted.push(...withinTotal);
 
-    // Toast nhiều dòng: <div> của toast để whitespace-pre-line chính vì chỗ
-    // này. Danh sách lý do phải giữ từng dòng riêng — gộp thành một câu dài
-    // thì người dùng không biết tệp nào hỏng vì cái gì.
-    if (rejected.length > 0) showToast(`Không thêm được:\n${rejected.join("\n")}`);
+    // Mỗi lý do một toast riêng, mỗi toast gọn trong một dòng. Gộp tất cả vào
+    // một toast thì hoặc phải xuống dòng (trông như lỗi hiển thị), hoặc phải
+    // rút thành "3 tệp sai định dạng" và người dùng mất luôn thông tin tệp NÀO
+    // hỏng — thứ duy nhất họ cần để đi sửa.
+    //
+    // Trần MAX_REJECT_TOASTS có vì chuyện kéo nhầm cả một thư mục: 40 toast phủ
+    // kín màn hình còn tệ hơn im lặng. Phần dư gộp thành đúng một dòng đếm, để
+    // không tệp nào bị bỏ qua mà không nói gì.
+    const shown = rejected.slice(0, MAX_REJECT_TOASTS);
+    for (const reason of shown) showToast(reason);
+    if (rejected.length > shown.length) {
+      showToast(`Và ${rejected.length - shown.length} tệp khác không thêm được.`);
+    }
+
     if (accepted.length > 0) onFilesSelect(accepted);
-  };
+  }, [pendingFiles, onFilesSelect, showToast]);
+
+  /**
+   * Kéo tệp từ ngoài thả vào cửa sổ.
+   *
+   * Nghe ở `window` chứ không chỉ trên khung nhập: người ta thả vào giữa cuộc
+   * trò chuyện chứ hiếm khi nhắm trúng ô nhập cao 48px nằm sát đáy. Và nếu
+   * không chặn thì trình duyệt MỞ tệp vừa thả, thay luôn trang chat đang dở —
+   * mất sạch những gì đang gõ dở lẫn chỗ đang đọc.
+   *
+   * Nghe ở window an toàn vì mỗi màn hình chỉ dựng đúng MỘT ChatInput: màn hình
+   * chào và khung chat loại trừ nhau (chat-messages.tsx trả về sớm khi chưa có
+   * tin nhắn). Nếu chuyện đó đổi, hai bản sao sẽ cùng nhận một cú thả và tệp bị
+   * thêm hai lần.
+   */
+  useEffect(() => {
+    // Rê một đoạn chữ hay một cái link cũng bắn dragover. Chỉ nhận khi thứ đang
+    // rê thật sự là tệp, nếu không thì kéo-thả chữ vào ô nhập sẽ hỏng.
+    const isFileDrag = (event: DragEvent) =>
+      event.dataTransfer?.types.includes("Files") ?? false;
+
+    const onDragEnter = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      // dragenter/dragleave bắn cả khi con trỏ đi từ thẻ cha sang thẻ con. Đếm
+      // số lần vào/ra thay vì tin vào một lần leave duy nhất — không đếm thì
+      // lớp phủ nhấp nháy mỗi lần con trỏ lướt ngang một cái nút.
+      dragDepth.current += 1;
+      setIsDropping(true);
+    };
+
+    const onDragOver = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      // BẮT BUỘC: không chặn dragover thì sự kiện drop không bao giờ bắn.
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = disableAttachments ? "none" : "copy";
+      }
+    };
+
+    const onDragLeave = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setIsDropping(false);
+    };
+
+    const onDrop = (event: DragEvent) => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setIsDropping(false);
+      if (disableAttachments) {
+        showToast("Hãy bắt đầu cuộc trò chuyện trước khi đính kèm tệp.");
+        return;
+      }
+      addFiles(Array.from(event.dataTransfer?.files ?? []));
+    };
+
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [addFiles, disableAttachments, showToast]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? []);
@@ -246,6 +341,35 @@ export default function ChatInput({
         accept={FILE_ACCEPT_ATTR}
         multiple
       />
+
+      {/* Lớp phủ "thả được". Portal ra body vì lớp cha có z-index riêng và sẽ
+          nhốt một phần tử fixed lại — cùng lý do với toast.
+
+          pointer-events-none để chính lớp phủ không trở thành đích kéo-thả:
+          nếu không, nó sẽ tự bắn thêm dragenter/dragleave và tự làm mình nhấp
+          nháy ngay khi vừa hiện ra. */}
+      {isDropping &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[190] flex items-center justify-center p-6 pointer-events-none animate-fade-in"
+            style={{ backgroundColor: "rgba(0,0,0,.55)" }}
+          >
+            <div
+              className="flex items-center gap-3 rounded-2xl border-2 border-dashed px-6 py-5 text-[15px] font-medium"
+              style={{
+                borderColor: ACCENT,
+                backgroundColor: "var(--nc-popup-bg)",
+                color: "var(--nc-popup-text)",
+              }}
+            >
+              <Paperclip className="h-5 w-5" style={{ color: ACCENT }} />
+              {disableAttachments
+                ? "Hãy bắt đầu cuộc trò chuyện trước đã"
+                : "Thả tệp vào đây để đính kèm"}
+            </div>
+          </div>,
+          document.body
+        )}
 
       <AttachmentPreview files={pendingFiles} onRemove={onRemoveFile} />
 

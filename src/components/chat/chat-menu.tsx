@@ -161,11 +161,14 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
         showToast(pendingMessage, { sticky: true });
       }, PENDING_TOAST_DELAY_MS);
 
-      // `hide` chỉ đúng cho nhánh thành công. Ở nhánh lỗi, toast lỗi đã đè lên
-      // rồi — gọi hideToast() nữa là xoá mất chính thông báo lỗi đó.
-      const stopPending = (hide: boolean) => {
+      // Gỡ toast "đang tạo" ở CẢ hai nhánh. Trước đây nhánh lỗi cố ý không gỡ,
+      // vì hồi đó toast lỗi tự đè lên toast "đang tạo" — nay toast xếp chồng
+      // nên không còn đè nữa, không gỡ thì lời nhắn "đang tạo" nằm lại mãi bên
+      // cạnh thông báo lỗi. hideToast() chỉ đụng tới toast sticky, nên gọi nó
+      // không nuốt mất thông báo lỗi dù thứ tự hai lời gọi có thế nào.
+      const stopPending = () => {
         clearTimeout(pendingTimer);
-        if (hide && pendingShown) hideToast();
+        if (pendingShown) hideToast();
       };
 
       startTransition(async () => {
@@ -173,7 +176,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
         try {
           const response = await fetch(`/api/chat/${session.id}/${format}`);
           if (!response.ok) {
-            stopPending(false);
+            stopPending();
             showToast(failureMessage);
             return;
           }
@@ -190,10 +193,10 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
           link.remove();
           // Tắt hẳn thay vì hiện thêm "đã xong": trình duyệt đã có thanh tải
           // xuống của riêng nó, thông báo thứ hai chỉ là tiếng ồn.
-          stopPending(true);
+          stopPending();
         } catch (err) {
           console.error(`Export ${format} error:`, err);
-          stopPending(false);
+          stopPending();
           showToast(failureMessage);
         } finally {
           if (objectUrl) URL.revokeObjectURL(objectUrl);
