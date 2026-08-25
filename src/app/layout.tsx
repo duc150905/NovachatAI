@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -12,29 +13,8 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const SITE_NAME = "NovaChat AI";
-const SITE_TITLE = "NovaChat AI — Trợ lý thông minh";
-const SITE_DESCRIPTION =
-  "Ứng dụng trò chuyện thế hệ mới tích hợp trí tuệ nhân tạo, xây dựng trên Next.js và Gemini.";
-
-/**
- * Địa chỉ công khai của site, cần cho `metadataBase`: các thẻ Open Graph phải
- * mang URL tuyệt đối, và một đường dẫn tương đối mà không có metadataBase sẽ làm
- * build hỏng.
- *
- * Ưu tiên NEXT_PUBLIC_SITE_URL để còn dùng được domain riêng. Không đặt biến đó
- * thì lấy domain production mà Vercel tự cấp (VERCEL_PROJECT_PRODUCTION_URL —
- * không kèm scheme). Cuối cùng mới về localhost, để `npm run build` ở máy không
- * cần env nào cả.
- */
-const siteUrl =
-  process.env.NEXT_PUBLIC_SITE_URL ??
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-    : "http://localhost:3000");
-
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: SITE_TITLE,
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
@@ -45,7 +25,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "vi_VN",
-    url: siteUrl,
+    url: SITE_URL,
     siteName: SITE_NAME,
     title: SITE_TITLE,
     description: SITE_DESCRIPTION,
