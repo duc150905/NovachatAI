@@ -46,7 +46,9 @@ interface ChatMessageProps {
 }
 
 
-const THANKS_MESSAGE = "Cảm ơn bạn! Phản hồi của bạn giúp NovaChat tốt hơn.";
+// Cùng một lời hứa với hộp thoại phản hồi, nên phải nói cùng một sự thật —
+// xem ghi chú trong feedback-dialog.tsx.
+const THANKS_MESSAGE = "Cảm ơn bạn! Phản hồi đã được gửi tới người phát triển NovaChat.";
 
 // `isLast` không còn được đọc trong thân component (nút "tạo lại" giờ dựa vào
 // `trailingCount`, không phải vị trí cuối cùng) nên KHÔNG destructure ở đây để
