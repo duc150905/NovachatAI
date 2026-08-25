@@ -97,8 +97,13 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
           </button>
         </div>
 
+        {/* Nói đúng thứ thật sự xảy ra: phản hồi được ghi vào cột `feedback`
+            của tin nhắn và người phát triển đọc nó. KHÔNG có gì quay ngược về
+            model — câu cũ ("giúp NovaChat trả lời tốt hơn") hứa một vòng lặp
+            không tồn tại. Gemini và ChatGPT cũng chỉ nói phản hồi được gửi về
+            cho họ và người thật có thể đọc, chứ không hứa model học từ nó. */}
         <p className="text-[13px] mt-1.5 opacity-70">
-          Ý kiến của bạn sẽ giúp NovaChat trả lời tốt hơn.
+          Phản hồi của bạn được gửi tới người phát triển NovaChat.
         </p>
 
         <div className="flex flex-wrap gap-2 mt-4">
@@ -136,7 +141,7 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
           onChange={(e) => setDetail(e.target.value.slice(0, detailLimit))}
           maxLength={detailLimit}
           rows={3}
-          placeholder="Kể rõ hơn giúp NovaChat (không bắt buộc)"
+          placeholder="Kể rõ hơn giúp người phát triển (không bắt buộc)"
           className="mt-3 w-full resize-none rounded-xl border px-3 py-2.5 text-[14px] outline-none focus:ring-0"
           style={{
             backgroundColor: "var(--nc-input-bg)",
