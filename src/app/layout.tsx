@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -48,7 +49,19 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col" suppressHydrationWarning>{children}</body>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        {/* Gắn class giao diện TRƯỚC khung hình đầu tiên. Phải nằm ngay đầu
+            <body> và phải là script nội tuyến: trình duyệt chạy nó xong mới
+            dựng tiếp phần còn lại, nên không có khoảnh khắc nào trang được vẽ
+            bằng bảng màu sai. Đặt trong một component React thay vào đó thì
+            luôn muộn — mọi effect đều chạy sau khung hình đầu tiên.
+
+            `suppressHydrationWarning` trên <html> ở trên là BẮT BUỘC vì chỗ
+            này: script sửa class của <html> trước khi React kịp hydrate, nên
+            HTML server gửi xuống và DOM lúc hydrate cố tình khác nhau. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {children}
+      </body>
     </html>
   );
 }

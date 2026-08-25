@@ -12,6 +12,7 @@ import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
 import ConfirmDialog from "./confirm-dialog";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
+import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import {
   LogOut,
   Loader2,
@@ -34,19 +35,6 @@ const SIDEBAR_WIDTH = 300;
 // max-w-3xl (768px), cộng 300px sidebar là ~1068px — hẹp hơn nữa thì khung chat
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
-
-// Helper: apply theme to <html>
-function applyTheme(theme: "light" | "dark") {
-  const root = window.document.documentElement;
-  if (theme === "dark") {
-    root.classList.add("dark");
-    root.classList.remove("light");
-  } else {
-    root.classList.remove("dark");
-    root.classList.add("light");
-  }
-  localStorage.setItem("theme", theme);
-}
 
 export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const params = useParams();
@@ -82,7 +70,10 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
   const [showPublicLinks, setShowPublicLinks] = useState<boolean>(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
-  const [currentTheme, setCurrentTheme] = useState<"light" | "dark">("dark");
+  // Chỉ để hiện chữ "Sáng"/"Tối" trong menu. Class thật trên <html> do script
+  // nội tuyến ở layout.tsx gắn từ trước khi trang được vẽ (xem @/lib/theme) —
+  // state này chạy sau và không quyết định màu của khung hình đầu tiên.
+  const [currentTheme, setCurrentTheme] = useState<Theme>(DEFAULT_THEME);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -97,9 +88,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       if (user) setUser(user);
     });
 
-    const saved = (localStorage.getItem("theme") as "light" | "dark") || "dark";
+    const saved = readStoredTheme();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục theme đã lưu khi mount
     setCurrentTheme(saved);
+    // Gọi lại applyTheme dù script ở layout đã gắn class: rẻ, và nếu script bị
+    // chặn (CSP, tiện ích mở rộng) thì đây là lưới đỡ — chậm hơn một nhịp còn
+    // hơn là nhãn nói "Tối" trong khi màn hình đang sáng.
     applyTheme(saved);
   }, []);
 
@@ -209,7 +203,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     });
   }, []);
 
-  const handleThemeChange = useCallback((theme: "light" | "dark") => {
+  const handleThemeChange = useCallback((theme: Theme) => {
     setCurrentTheme(theme);
     applyTheme(theme);
     setShowThemeSubmenu(false);
