@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
+import Script from "next/script";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
 const geistSans = Geist({
@@ -50,16 +51,24 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
-        {/* Gắn class giao diện TRƯỚC khung hình đầu tiên. Phải nằm ngay đầu
-            <body> và phải là script nội tuyến: trình duyệt chạy nó xong mới
-            dựng tiếp phần còn lại, nên không có khoảnh khắc nào trang được vẽ
-            bằng bảng màu sai. Đặt trong một component React thay vào đó thì
-            luôn muộn — mọi effect đều chạy sau khung hình đầu tiên.
+        {/* Gắn class giao diện TRƯỚC khung hình đầu tiên. Next đặt script
+            `beforeInteractive` vào <head>, nên nó chạy xong trước khi trình
+            duyệt dựng tới phần thân — không có khoảnh khắc nào trang được vẽ
+            bằng bảng màu sai. Làm việc này trong một effect thì luôn muộn: mọi
+            effect đều chạy sau khung hình đầu tiên.
+
+            Dùng <Script> của Next chứ không phải thẻ <script> trần. Thẻ trần
+            cũng chạy đúng, nhưng React 19 cảnh báo "Encountered a script tag
+            while rendering React component" ở mọi lần tải trang trong dev —
+            đúng về mặt kỹ thuật (React không chạy script khi render ở client)
+            nhưng vô hại ở đây, vì thứ cần chạy là HTML server gửi xuống. Đổi
+            sang <Script> vừa hết cảnh báo vừa được đưa lên <head>, tức còn
+            sớm hơn.
 
             `suppressHydrationWarning` trên <html> ở trên là BẮT BUỘC vì chỗ
             này: script sửa class của <html> trước khi React kịp hydrate, nên
             HTML server gửi xuống và DOM lúc hydrate cố tình khác nhau. */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {children}
       </body>
     </html>
