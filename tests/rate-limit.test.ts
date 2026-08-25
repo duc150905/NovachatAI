@@ -151,16 +151,24 @@ describe("checkAndConsume", () => {
     expect(await counter(`u:${USER}:fast:${day(NOW)}`)).toBe(3);
   });
 
-  it("chặn TRƯỚC khi tiêu, khi request tốn 2 lượt mà chỉ còn 1", async () => {
+  it("đủ chỗ cho câu trả lời nhưng không đủ cho cả tên → vẫn cho qua, chỉ bỏ tên", async () => {
     process.env.RATE_LIMIT_FAST_USER_DAILY = "3";
     await checkAndConsume(USER, "fast", true, NOW); // tốn 2, còn 1
 
-    // Đoạn chat mới tốn 2 lượt — không được cho qua rồi vượt trần 1 lượt.
+    // Hạ cấp chứ không từ chối: mất cái tên nhẹ hơn hẳn mất cả cuộc trò chuyện.
+    const degraded = await checkAndConsume(USER, "fast", true, NOW);
+    expect(degraded).toEqual({ allowed: true, titleGranted: false });
+
+    // Và chỉ cộng 1, đúng thứ thật sự được tiêu — không cộng 2 rồi vượt trần.
+    expect(await counter(`u:${USER}:fast:${day(NOW)}`)).toBe(3);
+  });
+
+  it("hết sạch thì mới từ chối, kể cả sau khi đã bỏ tên", async () => {
+    process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+    await checkAndConsume(USER, "fast", false, NOW);
+
     const blocked = await checkAndConsume(USER, "fast", true, NOW);
     expect(blocked).toMatchObject({ allowed: false, reason: "user-daily", tier: "fast" });
-
-    // Nhưng một tin nhắn thường (1 lượt) thì vẫn vừa.
-    expect((await checkAndConsume(USER, "fast", false, NOW)).allowed).toBe(true);
   });
 
   it("request bị chặn KHÔNG làm phình bộ đếm", async () => {
@@ -290,16 +298,28 @@ describe("checkAndConsume", () => {
       expect(blocked).toMatchObject({ allowed: false, alternative: "smart" });
     });
 
-    it("cạn bậc Nhanh, đoạn chat MỚI → KHÔNG mời đổi bậc", async () => {
-      // Chỗ tinh tế nhất: đổi sang bậc Thông minh không cứu được tin nhắn đầu
-      // tiên của một đoạn chat mới, vì lượt đặt tiêu đề vẫn phải lấy từ quỹ
-      // NHANH — mà quỹ đó vừa cạn. Mời đổi bậc ở đây là chỉ người dùng sang
-      // đúng cái tường họ vừa đâm vào.
+    it("cạn bậc Nhanh, đoạn chat MỚI → VẪN mời sang bậc Thông minh", async () => {
+      // Từng là trường hợp mời-đổi-bậc-là-nói-dối, vì tin nhắn đầu của đoạn chat
+      // mới cần một lượt Nhanh để đặt tên. Từ khi lượt đặt tên biết tự bỏ qua
+      // lúc quỹ Nhanh cạn, đổi sang bậc Thông minh CỨU được thật — đoạn chat mở
+      // ra bình thường, chỉ mang tên cắt từ câu hỏi đầu.
       process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
       await checkAndConsume(USER, "fast", false, NOW);
 
       const blocked = await checkAndConsume(USER, "fast", true, NOW);
-      expect(blocked).toMatchObject({ allowed: false, alternative: null });
+      expect(blocked).toMatchObject({ allowed: false, alternative: "smart" });
+    });
+
+    it("và đổi sang bậc Thông minh thật thì mở được đoạn chat mới, không tốn lượt Nhanh nào", async () => {
+      process.env.RATE_LIMIT_FAST_USER_DAILY = "1";
+      await checkAndConsume(USER, "fast", false, NOW);
+
+      const ok = await checkAndConsume(USER, "smart", true, NOW);
+      expect(ok).toEqual({ allowed: true, titleGranted: false });
+
+      // Quỹ Nhanh đã cạn nên không được đụng thêm lượt nào vào nó.
+      expect(await counter(`u:${USER}:fast:${day(NOW)}`)).toBe(1);
+      expect(await counter(`u:${USER}:smart:${day(NOW)}`)).toBe(1);
     });
 
     it("cạn bậc Thông minh, bậc Nhanh còn → mời sang bậc Nhanh", async () => {

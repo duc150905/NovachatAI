@@ -359,7 +359,17 @@ Hãy viết ký hiệu bằng chữ thường, đặt trong dấu backtick:
             // là chạy đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi
             // đè tên người dùng đã tự đổi.
             if (willGenerateTitle && lastUserMessageText) {
-              const newTitle = await generateChatTitle(lastUserMessageText, responseText);
+              // Hết chỗ trong quỹ Nhanh thì đặt tên bằng đoạn cắt câu hỏi đầu,
+              // không gọi model. Đây chính là đường lui mà generateChatTitle vẫn
+              // dùng khi lượt gọi hỏng — ở đây đi thẳng vào nó, khỏi tốn lượt.
+              //
+              // Không có nhánh này thì cạn quỹ Nhanh nghĩa là KHÔNG mở được đoạn
+              // chat mới nào trong ngày, kể cả ở bậc Thông minh, vì tin nhắn đầu
+              // tiên luôn cần một lượt Nhanh để đặt tên. Mất cái tên nhẹ hơn hẳn
+              // mất cả cuộc trò chuyện.
+              const newTitle = rateLimit.titleGranted
+                ? await generateChatTitle(lastUserMessageText, responseText)
+                : truncateAtWord(lastUserMessageText);
               await db
                 .update(chats)
                 .set({ title: newTitle })

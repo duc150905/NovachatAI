@@ -109,7 +109,23 @@ export function callCost(tier: ModelTier, willGenerateTitle: boolean): Cost {
 }
 
 export type RateLimitDecision =
-  | { allowed: true }
+  | {
+      allowed: true;
+      /**
+       * Có được phép tiêu một lượt gọi model để ĐẶT TÊN đoạn chat không.
+       *
+       * false khi đoạn chat cần tên nhưng quỹ Nhanh không còn chỗ cho lượt gọi
+       * đó. Nơi gọi phải lấy tên từ đoạn cắt câu hỏi đầu thay vì gọi model —
+       * `generateChatTitle` vốn đã có sẵn đường lui đó cho trường hợp lượt gọi
+       * hỏng, ở đây chỉ là đi thẳng vào đường lui mà không tốn lượt.
+       *
+       * Vì sao đáng làm: tên đoạn chat chỉ là điểm tô, còn không có nó thì cạn
+       * quỹ Nhanh nghĩa là KHÔNG MỞ ĐƯỢC đoạn chat mới nào trong ngày, kể cả ở
+       * bậc Thông minh — vì tin nhắn đầu tiên luôn cần một lượt Nhanh để đặt
+       * tên. Hy sinh cái tên để giữ lại cả cuộc trò chuyện là đổi chác dễ chọn.
+       */
+      titleGranted: boolean;
+    }
   | {
       allowed: false;
       reason: RateLimitReason;
@@ -182,17 +198,21 @@ export async function checkAndConsume(
     return touched;
   }
 
-  const cost = callCost(tier, willGenerateTitle);
   const otherTier: ModelTier = tier === "fast" ? "smart" : "fast";
-  const otherCost = callCost(otherTier, willGenerateTitle);
 
   // Đọc bộ đếm của CẢ HAI bậc trong một lượt, dù request chỉ tiêu một bậc: khi
   // bậc này chạm trần, câu thông báo cần biết bậc kia có thật sự còn chỗ hay
   // không trước khi mời người dùng đổi sang. Sáu khoá thay vì ba trong cùng một
   // câu SELECT rẻ hơn nhiều so với một vòng gọi database thứ hai — và rẻ hơn
   // hẳn so với việc chỉ người dùng sang một cái tường khác.
-  const touched = keysFor(cost);
-  const allKeys = [...new Set([...touched, ...keysFor(otherCost)].map((row) => row.key))];
+  const allKeys = [
+    ...new Set(
+      [tier, otherTier]
+        .flatMap((t) => [callCost(t, true), callCost(t, false)])
+        .flatMap((cost) => keysFor(cost))
+        .map((row) => row.key)
+    ),
+  ];
 
   const rows = await db
     .select({ key: usageCounters.key, count: usageCounters.count })
@@ -220,19 +240,42 @@ export async function checkAndConsume(
     return null;
   }
 
-  const reason = verdict(cost);
-  if (reason !== null) {
-    // Chỉ mời đổi bậc khi bậc kia THẬT SỰ nhận được request này. Lưu ý phép thử
-    // dùng `otherCost`, không phải "bậc kia còn lượt không": đoạn chat mới vẫn
-    // cần một lượt đặt tiêu đề ở quỹ NHANH, nên khi quỹ Nhanh cạn thì đổi sang
-    // Thông minh cũng không cứu được tin nhắn đầu tiên của một đoạn chat mới.
-    const alternative = verdict(otherCost) === null ? otherTier : null;
+  /**
+   * Thử một bậc, ưu tiên phương án đầy đủ rồi mới tới phương án cắt bớt.
+   *
+   * Đoạn chat cần tên thì thử "trả lời + đặt tên" trước; không đủ chỗ thì HẠ
+   * CẤP xuống "chỉ trả lời" thay vì từ chối luôn. Từ chối là mất cả cuộc trò
+   * chuyện chỉ vì thiếu chỗ cho một cái tên — mà cái tên thì đã có sẵn đường
+   * lui không tốn lượt gọi nào.
+   */
+  function attempt(t: ModelTier): { cost: Cost; titleGranted: boolean } | RateLimitReason {
+    if (willGenerateTitle) {
+      const withTitle = callCost(t, true);
+      if (verdict(withTitle) === null) return { cost: withTitle, titleGranted: true };
+    }
+    const withoutTitle = callCost(t, false);
+    const reason = verdict(withoutTitle);
+    return reason ?? { cost: withoutTitle, titleGranted: false };
+  }
+
+  const result = attempt(tier);
+  if (typeof result === "string") {
+    // Chỉ mời đổi bậc khi bậc kia THẬT SỰ nhận được request này — kể cả sau khi
+    // đã hạ cấp. Đây là lý do phép thử chạy qua `attempt` chứ không phải chỉ
+    // hỏi "bậc kia còn lượt không".
+    const alternative = typeof attempt(otherTier) === "string" ? null : otherTier;
+    const reason = result;
     return { allowed: false, reason, tier, alternative };
   }
 
+  // Cộng đúng phương án đã được chấp nhận — có thể là bản đã hạ cấp, không kèm
+  // lượt đặt tên.
+  //
   // Một câu lệnh cho tất cả các khoá: mỗi lượt chat đã phải chờ vài vòng gọi DB
   // rồi, không đáng thêm ba vòng nữa chỉ để cộng ba con số.
-  const values = touched.map((row) => sql`(${row.key}, ${row.amount}, now())`);
+  const values = keysFor(result.cost).map(
+    (row) => sql`(${row.key}, ${row.amount}, now())`
+  );
 
   await db.execute(sql`
     insert into usage_counters (key, count, updated_at)
@@ -242,5 +285,5 @@ export async function checkAndConsume(
           updated_at = now()
   `);
 
-  return { allowed: true };
+  return { allowed: true, titleGranted: result.titleGranted };
 }
