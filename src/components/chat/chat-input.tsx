@@ -9,6 +9,7 @@ import {
   Paperclip,
 } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
+import { useToast } from "@/components/ui/toast";
 import ModelPicker from "./model-picker";
 import type { ModelTier } from "@/lib/models";
 import {
@@ -87,6 +88,7 @@ export default function ChatInput({
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const { showToast } = useToast();
 
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [isListening, setIsListening] = useState(false);
@@ -117,7 +119,7 @@ export default function ChatInput({
       webkitSpeechRecognition?: SpeechRecognitionConstructor;
     };
     const SR = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-    if (!SR) { alert("Dùng Chrome hoặc Edge để nhập giọng nói."); return; }
+    if (!SR) { showToast("Dùng Chrome hoặc Edge để nhập bằng giọng nói."); return; }
     try {
       const rec = new SR();
       rec.continuous = false;
@@ -189,7 +191,10 @@ export default function ChatInput({
     accepted.length = 0;
     accepted.push(...withinTotal);
 
-    if (rejected.length > 0) alert(`Không thêm được:\n\n${rejected.join("\n")}`);
+    // Toast nhiều dòng: <div> của toast để whitespace-pre-line chính vì chỗ
+    // này. Danh sách lý do phải giữ từng dòng riêng — gộp thành một câu dài
+    // thì người dùng không biết tệp nào hỏng vì cái gì.
+    if (rejected.length > 0) showToast(`Không thêm được:\n${rejected.join("\n")}`);
     if (accepted.length > 0) onFilesSelect(accepted);
   };
 

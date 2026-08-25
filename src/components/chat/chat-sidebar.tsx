@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
+import ConfirmDialog from "./confirm-dialog";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import {
   LogOut,
@@ -80,6 +81,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
   const [showPublicLinks, setShowPublicLinks] = useState<boolean>(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
   const [currentTheme, setCurrentTheme] = useState<"light" | "dark">("dark");
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -214,8 +216,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     setShowSettings(false);
   }, []);
 
+  // Đóng luôn menu cài đặt trước khi mở hộp thoại: hộp thoại phủ kín màn hình,
+  // để menu mở phía sau thì bấm "Hủy" xong người dùng quay lại một menu tưởng
+  // như chưa từng đóng.
   const handleLogout = useCallback(() => {
-    if (confirm("Bạn muốn đăng xuất chứ?")) logout();
+    setShowSettings(false);
+    setShowLogoutConfirm(true);
   }, []);
 
   // Danh sách phẳng: chat đã ghim tự nổi lên đầu nhờ orderBy trong
@@ -524,6 +530,16 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       </div>
 
       {showPublicLinks && <PublicLinksDialog onClose={() => setShowPublicLinks(false)} />}
+
+      {showLogoutConfirm && (
+        <ConfirmDialog
+          title="Đăng xuất"
+          message="Bạn sẽ cần đăng nhập lại để mở các đoạn chat của mình."
+          confirmLabel="Đăng xuất"
+          onConfirm={logout}
+          onClose={() => setShowLogoutConfirm(false)}
+        />
+      )}
     </aside>
   );
 }

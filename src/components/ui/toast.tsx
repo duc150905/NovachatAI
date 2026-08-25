@@ -68,11 +68,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {mounted &&
         message !== null &&
         createPortal(
+          // whitespace-pre-line: có thông báo gồm nhiều dòng (danh sách tệp bị từ
+          // chối trong chat-input.tsx). Thiếu nó thì HTML nuốt sạch xuống dòng và
+          // mọi lý do dính lại thành một dòng dài.
           <div
             key={key}
             role="status"
             aria-live="polite"
-            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[200] max-w-[90vw] rounded-xl border px-4 py-2.5 text-[14px] shadow-xl animate-fade-in pointer-events-none"
+            className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[200] max-w-[90vw] whitespace-pre-line rounded-xl border px-4 py-2.5 text-[14px] shadow-xl animate-fade-in pointer-events-none"
             style={{
               backgroundColor: "var(--nc-popup-bg)",
               borderColor: "var(--nc-popup-border)",
