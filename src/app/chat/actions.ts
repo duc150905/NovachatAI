@@ -1,16 +1,20 @@
 "use server";
 
 import { db } from "@/db";
+import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import {
   chats,
   messages,
   MESSAGE_FEEDBACK_VALUES,
   type MessageAttachment,
   type MessageFeedback,
+  sharedChats,
+  type SharedMessage,
 } from "@/db/schema";
 import { eq, and, desc, asc } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -45,7 +49,7 @@ async function getRequiredUser() {
 // CẨN THẬN khi truyền `title`: api/chat/route.ts chỉ sinh tiêu đề bằng AI khi tên
 // vẫn còn là mặc định. Truyền sẵn một cái tên ở đây đồng nghĩa với việc TẮT phần
 // đặt tên tự động cho đoạn chat đó — đúng lỗi mà trang /chat từng mắc phải.
-export async function createChatSession(title: string = "Cuộc trò chuyện mới") {
+export async function createChatSession(title: string = DEFAULT_CHAT_TITLE) {
   const user = await getRequiredUser();
 
   const [newChat] = await db
@@ -201,11 +205,13 @@ export async function setMessageFeedback(
     throw new Error("Không tìm thấy tin nhắn hoặc không có quyền truy cập");
   }
 
-  // Cùng cách renameChatSession giới hạn `title`: cắt về tối đa 200 ký tự để một
-  // request tự ghép tay không nhét được vào DB một chuỗi vài trăm KB. Chuỗi rỗng
+  // Cùng cách renameChatSession giới hạn `title`: cắt về một trần cứng để một
+  // request tự ghép tay không nhét được vào DB một chuỗi vài trăm KB. Con số
+  // lấy từ MAX_FEEDBACK_REASON_LENGTH — CÙNG hằng số mà ô nhập ở client dùng,
+  // nên không bao giờ có chuyện client cho gõ nhiều hơn server giữ. Chuỗi rỗng
   // sau khi trim (kể cả chuỗi toàn khoảng trắng) trở thành null thay vì "" — để
   // không tồn tại một "lý do" rỗng khác với việc không có lý do.
-  const trimmedReason = reason?.trim().slice(0, 200) || null;
+  const trimmedReason = reason?.trim().slice(0, MAX_FEEDBACK_REASON_LENGTH) || null;
 
   await db
     .update(messages)
@@ -216,4 +222,103 @@ export async function setMessageFeedback(
       feedbackReason: value === "down" ? trimmedReason : null,
     })
     .where(eq(messages.id, messageId));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Chia sẻ cuộc trò chuyện bằng link công khai
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type SharedChatSummary = {
+  id: string;
+  chatId: string;
+  title: string;
+  createdAt: Date;
+};
+
+/**
+ * Chép cuộc trò chuyện thành một bản công khai đông cứng, trả về mã link.
+ *
+ * Mỗi lần gọi tạo một link MỚI. Hai lần bấm ở hai thời điểm là hai nội dung
+ * khác nhau; gộp chung vào một link thì một trong hai phải bị bóp méo.
+ */
+export async function createSharedChat(chatId: string): Promise<string> {
+  const user = await getRequiredUser();
+
+  // Kiểm quyền sở hữu TRƯỚC khi đọc tin nhắn: không có bước này thì ai biết
+  // chatId của người khác cũng chép được cuộc trò chuyện của họ ra link công khai.
+  const [chat] = await db
+    .select()
+    .from(chats)
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
+    .limit(1);
+
+  if (!chat) throw new Error("Không tìm thấy cuộc trò chuyện");
+
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.chatId, chatId))
+    .orderBy(asc(messages.createdAt));
+
+  // Liệt kê từng trường thay vì trải cả hàng: `feedback` và `feedbackReason`
+  // không được đi ra ngoài, và cách viết này khiến việc thêm cột mới vào bảng
+  // messages KHÔNG tự động rò rỉ cột đó ra trang công khai.
+  const snapshot: SharedMessage[] = rows.map((row) => ({
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    attachments: row.attachments ?? null,
+    createdAt: row.createdAt.toISOString(),
+  }));
+
+  const [share] = await db
+    .insert(sharedChats)
+    .values({
+      userId: user.id,
+      chatId,
+      title: chat.title,
+      messages: snapshot,
+    })
+    .returning({ id: sharedChats.id });
+
+  return share.id;
+}
+
+/** Danh sách link công khai của người đang đăng nhập, mới nhất trước. */
+export async function getSharedChats(): Promise<SharedChatSummary[]> {
+  const user = await getRequiredUser();
+
+  return db
+    .select({
+      id: sharedChats.id,
+      chatId: sharedChats.chatId,
+      title: sharedChats.title,
+      createdAt: sharedChats.createdAt,
+    })
+    .from(sharedChats)
+    .where(eq(sharedChats.userId, user.id))
+    .orderBy(desc(sharedChats.createdAt));
+}
+
+/**
+ * Xoá một link. Điều kiện `userId` nằm ngay trong câu WHERE chứ không phải một
+ * lệnh kiểm riêng phía trên: gộp vào một câu thì không có khe hở nào giữa lúc
+ * kiểm và lúc xoá, và xoá nhầm là mất vĩnh viễn.
+ *
+ * CỐ TÌNH không gọi revalidatePath, giống setMessageFeedback: không có gì render
+ * phía server đọc bảng này — hộp thoại quản lý tự gọi getSharedChats từ client
+ * rồi tự bỏ dòng vừa xoá khỏi danh sách. Gọi revalidate ở đây chỉ dựng lại layout
+ * chat cho một thứ layout đó không hề hiển thị.
+ */
+export async function deleteSharedChat(shareId: string): Promise<void> {
+  const user = await getRequiredUser();
+  await db
+    .delete(sharedChats)
+    .where(and(eq(sharedChats.id, shareId), eq(sharedChats.userId, user.id)));
+}
+
+/** Xoá mọi link của người đang đăng nhập. */
+export async function deleteAllSharedChats(): Promise<void> {
+  const user = await getRequiredUser();
+  await db.delete(sharedChats).where(eq(sharedChats.userId, user.id));
 }

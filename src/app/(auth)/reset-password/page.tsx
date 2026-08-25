@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updatePassword } from "../actions";
+import AuthBackdrop from "@/components/auth/auth-backdrop";
 import { Sparkles, Loader2, ArrowRight, KeyRound } from "lucide-react";
 
 /**
@@ -53,10 +54,7 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] p-4 text-slate-100 font-sans relative overflow-hidden">
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
-
+    <AuthBackdrop>
       <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-8 shadow-2xl relative z-10">
         <div className="flex flex-col items-center text-center mb-6">
           <div className="h-12 w-12 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 mb-4">
@@ -133,6 +131,6 @@ export default function ResetPasswordPage() {
           </form>
         )}
       </div>
-    </div>
+    </AuthBackdrop>
   );
 }

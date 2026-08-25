@@ -1,0 +1,15 @@
+-- RLS cho bảng model_cooldowns, theo đúng khuôn của 0005 + 0006 + 0010.
+--
+-- Bảng này KHÔNG thuộc về người dùng nào: nó ghi trạng thái hạn mức của cả app.
+-- Bật RLS mà KHÔNG cấp policy nào cho `authenticated` — nghĩa là qua PostgREST
+-- (NEXT_PUBLIC_SUPABASE_ANON_KEY nằm sẵn trong bundle client, mở DevTools là
+-- lấy được) thì không ai đọc hay ghi được gì.
+--
+-- Vì sao vẫn phải bật dù bảng chẳng có dữ liệu riêng tư: một bảng không RLS thì
+-- PostgREST phơi nguyên bảng ra, và ở đây quyền GHI mới là thứ đáng sợ — ai
+-- cũng có thể cấm mọi model của app bằng một lệnh insert, tắt chatbot mà không
+-- cần chạm vào API nào của mình.
+--
+-- Route chat đọc/ghi bằng Drizzle qua DATABASE_URL (role `postgres`, BYPASSRLS)
+-- nên không đi qua policy nào ở đây.
+ALTER TABLE "model_cooldowns" ENABLE ROW LEVEL SECURITY;

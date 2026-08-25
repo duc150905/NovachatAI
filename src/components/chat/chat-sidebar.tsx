@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, useCallback, useEffect } from "react";
+import NovaLogo from "@/components/nova-logo";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
@@ -8,9 +9,12 @@ import { logout } from "@/app/(auth)/actions";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
+import PublicLinksDialog from "./public-links-dialog";
+import ConfirmDialog from "./confirm-dialog";
+import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
+import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import {
   LogOut,
-  Sparkles,
   Loader2,
   Settings,
   Search,
@@ -18,13 +22,12 @@ import {
   Moon,
   Plus,
   PanelLeft,
+  Link2,
 } from "lucide-react";
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
 }
-
-const ACCENT = "#8B5CF6";
 
 const COLLAPSED_WIDTH = 68;
 const SIDEBAR_WIDTH = 300;
@@ -32,23 +35,6 @@ const SIDEBAR_WIDTH = 300;
 // max-w-3xl (768px), cộng 300px sidebar là ~1068px — hẹp hơn nữa thì khung chat
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
-const ACCENT_GRADIENT = "linear-gradient(135deg, #8B5CF6 0%, #6366F1 100%)";
-// Logo lấy đúng gradient của landing page (purple-500 -> blue-500, chéo lên)
-// để hai màn hình nhìn là cùng một thương hiệu.
-const LOGO_GRADIENT = "linear-gradient(to top right, #a855f7, #3b82f6)";
-
-// Helper: apply theme to <html>
-function applyTheme(theme: "light" | "dark") {
-  const root = window.document.documentElement;
-  if (theme === "dark") {
-    root.classList.add("dark");
-    root.classList.remove("light");
-  } else {
-    root.classList.remove("dark");
-    root.classList.add("light");
-  }
-  localStorage.setItem("theme", theme);
-}
 
 export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const params = useParams();
@@ -61,12 +47,33 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  // Tooltip của nút đóng/mở thanh bên. Dùng lại đúng khuôn của sidebar-chat-item:
+  // position fixed + toạ độ đo lúc hover, và tự tắt khi cuộn. Native `title` không
+  // dùng được ở đây vì nó hiện chậm và không tạo được viên thuốc bo tròn.
+  const [togglePos, setTogglePos] = useState<{ top: number; left: number } | null>(null);
+  // Lúc THU GỌN, chỗ này hiện logo; rê chuột vào mới đổi thành icon đóng/mở.
+  const [isHoveringToggle, setIsHoveringToggle] = useState(false);
+
+  // Tắt tooltip khi cuộn, y như sidebar-chat-item: toạ độ chỉ đo một lần lúc
+  // hover, còn tooltip thì position fixed nên nó sẽ đứng yên trong khi thứ bên
+  // dưới trôi đi. Nghe listener ở pha capture vì sự kiện scroll không nổi bọt.
+  useEffect(() => {
+    if (!togglePos) return;
+    const handleScroll = () => setTogglePos(null);
+    window.addEventListener("scroll", handleScroll, { capture: true });
+    return () => window.removeEventListener("scroll", handleScroll, { capture: true });
+  }, [togglePos]);
   const [isNarrow, setIsNarrow] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
-  const [currentTheme, setCurrentTheme] = useState<"light" | "dark">("dark");
+  const [showPublicLinks, setShowPublicLinks] = useState<boolean>(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
+  // Chỉ để hiện chữ "Sáng"/"Tối" trong menu. Class thật trên <html> do script
+  // nội tuyến ở layout.tsx gắn từ trước khi trang được vẽ (xem @/lib/theme) —
+  // state này chạy sau và không quyết định màu của khung hình đầu tiên.
+  const [currentTheme, setCurrentTheme] = useState<Theme>(DEFAULT_THEME);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
@@ -81,9 +88,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       if (user) setUser(user);
     });
 
-    const saved = (localStorage.getItem("theme") as "light" | "dark") || "dark";
+    const saved = readStoredTheme();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- khôi phục theme đã lưu khi mount
     setCurrentTheme(saved);
+    // Gọi lại applyTheme dù script ở layout đã gắn class: rẻ, và nếu script bị
+    // chặn (CSP, tiện ích mở rộng) thì đây là lưới đỡ — chậm hơn một nhịp còn
+    // hơn là nhãn nói "Tối" trong khi màn hình đang sáng.
     applyTheme(saved);
   }, []);
 
@@ -193,15 +203,19 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     });
   }, []);
 
-  const handleThemeChange = useCallback((theme: "light" | "dark") => {
+  const handleThemeChange = useCallback((theme: Theme) => {
     setCurrentTheme(theme);
     applyTheme(theme);
     setShowThemeSubmenu(false);
     setShowSettings(false);
   }, []);
 
+  // Đóng luôn menu cài đặt trước khi mở hộp thoại: hộp thoại phủ kín màn hình,
+  // để menu mở phía sau thì bấm "Hủy" xong người dùng quay lại một menu tưởng
+  // như chưa từng đóng.
   const handleLogout = useCallback(() => {
-    if (confirm("Bạn muốn đăng xuất chứ?")) logout();
+    setShowSettings(false);
+    setShowLogoutConfirm(true);
   }, []);
 
   // Danh sách phẳng: chat đã ghim tự nổi lên đầu nhờ orderBy trong
@@ -234,37 +248,70 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       >
         {!isCollapsed && (
           <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
-            <div
-              className="h-8 w-8 rounded-lg flex items-center justify-center flex-shrink-0"
-              style={{
-                backgroundImage: LOGO_GRADIENT,
-                boxShadow: "0 8px 16px -6px rgba(168,85,247,.45)",
-              }}
-            >
-              <Sparkles className="h-4 w-4 text-white" />
-            </div>
+            <NovaLogo size={32} className="rounded-[25%] flex-shrink-0" />
             {/* Chữ ngắn nên gradient trắng -> xám của landing page chỉ đọc được
                 như "chữ mờ dần", không như hiệu ứng chuyển sắc — bỏ gradient,
                 dùng màu đặc để rõ và sáng nhất trên nền tối. */}
             <span className="font-bold text-[15px] truncate" style={{ color: "var(--nc-sb-text)" }}>
-              Novachat AI
+              NovaChat AI
             </span>
           </Link>
         )}
 
+        {/* Lúc thu gọn, ô này hiện LOGO chứ không để trống — rê chuột vào thì logo
+            đổi thành icon đóng/mở. Trước đây thu gọn xong là logo biến mất hẳn,
+            thanh bên chỉ còn một nút trơ trọi không nói lên đang ở app nào.
+
+            Ô luôn rộng đúng 32px ở cả hai trạng thái, nên lúc logo đổi sang icon
+            không có gì nhảy vị trí. */}
         <button
           onClick={toggleCollapse}
-          className="p-1.5 rounded-lg transition-colors cursor-pointer flex-shrink-0"
+          className="h-8 w-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer flex-shrink-0"
           // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
           // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
           style={{ color: "var(--nc-msg-text)" }}
-          onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
-          onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
-          title={isCollapsed ? "Mở rộng" : "Thu gọn"}
+          onMouseEnter={(e) => {
+            setIsHoveringToggle(true);
+            const rect = e.currentTarget.getBoundingClientRect();
+            setTogglePos({ top: rect.top + rect.height / 2, left: rect.right + 8 });
+            // Nền hover chỉ hợp khi đang hiện ICON. Lúc hiện logo thì logo đã có
+            // nền gradient riêng, phủ thêm nền xám ra sau là thừa — nhưng vì hover
+            // luôn kéo theo việc đổi sang icon nên hai thứ này luôn đi cùng nhau.
+            e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)";
+          }}
+          onMouseLeave={(e) => {
+            setIsHoveringToggle(false);
+            setTogglePos(null);
+            e.currentTarget.style.backgroundColor = "transparent";
+          }}
+          aria-label={isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
         >
-          <PanelLeft className="h-[18px] w-[18px]" />
+          {isCollapsed && !isHoveringToggle ? (
+            <NovaLogo size={32} className="rounded-[25%]" />
+          ) : (
+            <PanelLeft className="h-[18px] w-[18px]" />
+          )}
         </button>
       </div>
+
+      {/* Tooltip của nút đóng/mở. position fixed + toạ độ đo lúc hover, giống
+          sidebar-chat-item — thanh bên chỉ rộng 68px lúc thu gọn nên tooltip đặt
+          absolute sẽ bị kẹt trong đó, không tràn ra vùng chat được. */}
+      {togglePos && (
+        <div
+          className="fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-[13px] pointer-events-none shadow-xl"
+          aria-hidden="true"
+          style={{
+            top: togglePos.top,
+            left: togglePos.left,
+            backgroundColor: "var(--nc-popup-bg)",
+            borderColor: "var(--nc-popup-border)",
+            color: "var(--nc-popup-text)",
+          }}
+        >
+          {isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
+        </div>
+      )}
 
       {/* ── HÀNG: TRÒ CHUYỆN MỚI + TÌM KIẾM ── */}
       {/* Lúc thu gọn, thanh bên chỉ còn đúng nút đóng/mở ở trên và khối tài
@@ -388,6 +435,20 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                 </div>
               ) : (
                 <div className="space-y-0.5">
+                  {/* Cùng chỗ Gemini đặt ("Settings & help → Your public links"):
+                      link chia sẻ là vật thể riêng, sống độc lập với đoạn chat
+                      sinh ra nó, nên chỗ quản nó không nằm trong menu đoạn chat. */}
+                  <button
+                    onClick={() => {
+                      setShowSettings(false);
+                      setShowPublicLinks(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                  >
+                    <Link2 className="h-4 w-4 text-nc-muted" />
+                    <span>Link công khai của bạn</span>
+                  </button>
+
                   <button
                     onClick={() => setShowThemeSubmenu(true)}
                     className="w-full flex items-center justify-between px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
@@ -461,6 +522,18 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           </div>
         )}
       </div>
+
+      {showPublicLinks && <PublicLinksDialog onClose={() => setShowPublicLinks(false)} />}
+
+      {showLogoutConfirm && (
+        <ConfirmDialog
+          title="Đăng xuất"
+          message="Bạn sẽ cần đăng nhập lại để mở các đoạn chat của mình."
+          confirmLabel="Đăng xuất"
+          onConfirm={logout}
+          onClose={() => setShowLogoutConfirm(false)}
+        />
+      )}
     </aside>
   );
 }

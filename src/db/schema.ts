@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check, integer } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
@@ -53,6 +53,17 @@ export const messages = pgTable(
     // Chỉ có nghĩa khi feedback = "down". Bỏ dấu hoặc đổi sang "up" thì phải xoá
     // cột này cùng lúc, xem setMessageFeedback.
     feedbackReason: text("feedback_reason"),
+    // Model THẬT SỰ đã sinh ra câu trả lời này — không phải model được yêu cầu.
+    // Hai thứ đó khác nhau khi chuỗi tụt xuống mắt xích dự phòng, và nhãn hiển
+    // thị cho người dùng phải nói đúng cái đã chạy.
+    //
+    // NULL = tin nhắn có trước tính năng chọn model, hoặc tin nhắn của người
+    // dùng. Cố ý KHÔNG backfill: những hàng đó thật sự không biết model nào đã
+    // trả lời, và điền bừa một giá trị là nói dối ngay trong giao diện.
+    //
+    // Là `text` tự do chứ không phải enum: model bị gỡ khỏi MODEL_TIERS sau này
+    // vẫn phải đọc lại được từ những tin nhắn cũ (xem getModelDisplayName).
+    model: text("model"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -80,3 +91,112 @@ export const messages = pgTable(
     ),
   ]
 );
+
+/**
+ * Một tin nhắn trong BẢN CHÉP của cuộc trò chuyện đã chia sẻ.
+ *
+ * `createdAt` là chuỗi ISO chứ không phải Date: jsonb không có kiểu ngày, nên
+ * giá trị đọc ra khỏi cột luôn là chuỗi. Khai đúng như thứ thật sự nằm trong
+ * cột, thay vì khai Date rồi để chỗ dùng tự vỡ.
+ *
+ * KHÔNG có `feedback`: like/dislike là ý kiến riêng của chủ đoạn chat về câu
+ * trả lời, không phải nội dung cuộc trò chuyện, nên không đi ra ngoài.
+ */
+export type SharedMessage = {
+  id: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  attachments: MessageAttachment[] | null;
+  createdAt: string;
+};
+
+/**
+ * Bản chép đông cứng của một cuộc trò chuyện tại thời điểm bấm chia sẻ.
+ *
+ * Vì sao CHÉP chứ không trỏ về `messages` kèm mốc thời gian: sửa một tin nhắn
+ * cũ sẽ xoá sạch mọi tin nhắn sau nó (`truncateAfterMessageId` trong
+ * api/chat/route.ts), nên cách lọc theo mốc sẽ khiến nửa cuối cuộc trò chuyện
+ * biến mất khỏi link đã gửi đi, không báo trước ai.
+ */
+export const sharedChats = pgTable(
+  "shared_chats",
+  {
+    // Chính là mã trong link công khai. uuid v4 = 122 bit ngẫu nhiên, không dò
+    // ra được — và đây là lớp bảo vệ DUY NHẤT của trang công khai.
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    // CASCADE: xoá đoạn chat là xoá luôn link. "Xoá" mà thứ đó vẫn nằm công
+    // khai trên mạng là một cái bẫy quyền riêng tư.
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    messages: jsonb("messages").$type<SharedMessage[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Hộp thoại quản lý liệt kê link của một người, mới nhất trước.
+    index("shared_chats_user_id_created_at_idx").on(table.userId, table.createdAt),
+  ]
+);
+
+/**
+ * Model nào đang bị cấm gọi, và tới bao giờ.
+ *
+ * Vì sao cần bảng này thay vì cứ gọi rồi bắt lỗi: `streamText` đã trả Response
+ * và đã gửi header đi trước khi lỗi 429 xuất hiện, nên không thể "thử model A,
+ * hỏng thì đổi sang B" trong cùng một request. Thay vào đó, ghi lại model nào
+ * vừa chết để LẦN SAU không chọn nó nữa.
+ *
+ * Khoá chính là chính id model: mỗi model có nhiều nhất một cooldown đang hiệu
+ * lực, nên `onConflictDoUpdate` là đủ và bảng không bao giờ vượt quá số model
+ * trong MODEL_TIERS. Không cần cron dọn dẹp — hàng hết hạn bị bỏ qua khi đọc.
+ *
+ * Đây là bảng của hệ thống, không thuộc về người dùng nào (xem migration RLS).
+ */
+export const modelCooldowns = pgTable("model_cooldowns", {
+  model: text("model").primaryKey(),
+  until: timestamp("until", { withTimezone: true }).notNull(),
+  /**
+   * Nguyên nhân, dạng `"<loại>: <thông báo gốc của Google>"`.
+   *
+   * KHÔNG tham gia vào logic — chỉ để mở bảng ra là biết model chết vì hết
+   * ngày, hết phút, hay bị gỡ. Không có nó thì mọi cooldown trông giống hệt
+   * nhau đúng lúc cần chẩn đoán.
+   */
+  reason: text("reason").notNull(),
+});
+
+/**
+ * Bộ đếm lượt gọi model, dùng cho rate limiting.
+ *
+ * Mỗi hàng là một CỬA SỔ đếm, khoá chính là chuỗi mô tả chính cửa sổ đó:
+ *
+ *   u:<userId>:<tier>:<ngày>   — một người, một bậc, một ngày
+ *   a:<tier>:<ngày>            — cả app, một bậc, một ngày
+ *   a:<tier>:h:<giờ>           — cả app, một bậc, một giờ
+ *
+ * Vì sao đếm theo khoá chuỗi thay vì mỗi lượt gọi một hàng: bảng sự kiện đầy đủ
+ * sẽ chính xác hơn và tra cứu được, nhưng nó ghi một hàng mỗi tin nhắn và phải
+ * COUNT(*) trên cửa sổ thời gian ở mỗi request. Ở đây chỉ cần một con số, nên
+ * một hàng cộng dồn bằng `ON CONFLICT DO UPDATE` là đủ — cùng khuôn với
+ * `model_cooldowns`.
+ *
+ * Cửa sổ là CỐ ĐỊNH (fixed window), không phải trượt: khoá đã chứa sẵn ngày/giờ
+ * nên hàng cũ tự hết hiệu lực mà không cần xoá. Cửa sổ trượt sẽ mượt hơn ở ranh
+ * giới, nhưng thứ cần bảo vệ ở đây là hạn mức NGÀY của Google — vốn cũng là một
+ * cửa sổ cố định.
+ *
+ * Bảng của hệ thống, không thuộc về người dùng nào (xem migration RLS).
+ */
+export const usageCounters = pgTable("usage_counters", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  /**
+   * Chỉ để dọn dẹp và chẩn đoán, KHÔNG tham gia vào logic — cửa sổ nào còn hiệu
+   * lực đã nằm trong `key` rồi. Hàng cũ không tự xoá; số lượng tăng chậm (10
+   * người x 2 bậc x 365 ngày là vài nghìn hàng một năm) nên chưa cần cron, mà
+   * nếu sau này cần thì đây là cột để lọc.
+   */
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

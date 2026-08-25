@@ -11,11 +11,15 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - DB: Drizzle ORM + `postgres` over Supabase Postgres
 - AI: Vercel AI SDK (`ai` v6) + `@ai-sdk/google` (Gemini), streaming via `streamText`
 - UI: Tailwind CSS v4, `react-markdown` + `remark-gfm`, hand-rolled syntax highlighter (no Prism/Shiki)
-- PDF export: `@react-pdf/renderer`, driven from the same `unified` + `remark-parse` + `remark-gfm` AST the screen renders, so both agree on what a piece of markdown means (`src/lib/pdf/`)
+- Document export: PDF via `@react-pdf/renderer` (`src/lib/pdf/`), Word via `docx` (`src/lib/docx/`)
+- The markdown **parser** is shared by all three outputs — screen, PDF, Word — from `src/lib/markdown/parse-markdown.ts`, so none of them can disagree about what a piece of markdown means. The three **renderers** are deliberately separate: they have nothing in common but the shape of the loop, and one abstraction over all three would be harder than the three of them. Share the parse, not the render.
 
 # Database rules
 
-- Schema lives in `src/db/schema.ts`. Tables: `chats` (id, user_id, title, pinned, created_at), `messages` (id, chat_id → chats.id ON DELETE CASCADE, role, content, attachments, created_at).
+- Schema lives in `src/db/schema.ts`. Tables: `chats` (id, user_id, title, pinned, created_at), `messages` (id, chat_id → chats.id ON DELETE CASCADE, role, content, attachments, created_at), `shared_chats` (id, user_id, chat_id → chats.id ON DELETE CASCADE, title, messages jsonb, created_at), `model_cooldowns` (model, until, reason), `usage_counters` (key, count, updated_at).
+- The last two are SYSTEM tables, not owned by any user: RLS is enabled with **no** policies, so nothing reaches them through the anon key. `usage_counters` holds the rate-limit windows — write access there means either handing yourself unlimited chat or locking everyone else out, so never add a policy to it.
+- `shared_chats.messages` is a frozen **copy**, not a view over `messages`, and it is meant to be denormalised — do not "clean it up". Editing an old message deletes every message after it, so anything computed from the live table would silently drop half of a link that had already been sent to someone. Its `id` doubles as the public slug, and the row deliberately carries no `feedback`.
+- `drizzle-kit generate` writes neither RLS policies nor journal entries for hand-written migrations. A new table needs a hand-written RLS migration (see `0006`, `0010`) **and** a matching entry added by hand to `supabase/migrations/meta/_journal.json` — the test helper runs migrations from that journal, so a missing entry skips the migration in silence.
 - Any schema change must ship with a matching migration in `supabase/migrations/` (via `drizzle-kit`, config in `drizzle.config.ts`). Never hand-edit the DB without a migration.
 - `chats.user_id` has no DB-level FK to `auth.users` (separate Supabase-managed schema) — ownership must be enforced in application code (`eq(chats.userId, user.id)`) in every route/action that touches a chat.
 
@@ -23,7 +27,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 - Required (see `.env.example`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `GOOGLE_GENERATIVE_AI_API_KEY`. Optional: `NEXT_PUBLIC_SITE_URL` (Open Graph URLs; falls back to the Vercel domain, then localhost).
 - `GOOGLE_GENERATIVE_AI_API_KEY` is read by the AI SDK itself, so it never appears in `src/` — do not "clean it up" for being unreferenced.
-- Keep `.env.example` in sync with every env var actually read via `process.env` in `src/`, with one exception: variables the host injects. `VERCEL_PROJECT_PRODUCTION_URL` is read in `src/app/layout.tsx` but must NOT be listed, because nobody sets it by hand — Vercel provides it and locally it is simply absent.
+- Keep `.env.example` in sync with every env var actually read via `process.env` in `src/`, with one exception: variables the host injects. `VERCEL_PROJECT_PRODUCTION_URL` is read in `src/lib/site.ts` but must NOT be listed, because nobody sets it by hand — Vercel provides it and locally it is simply absent.
 - There is deliberately **no** `SUPABASE_SERVICE_ROLE_KEY`. It sat in `.env.example` unused for a long time; nothing in `src/` ever read it, and it is the most powerful credential the project could hold. If a future feature genuinely needs it, add it back then — and keep it server-only, never importable from a `"use client"` file.
 
 # Conventions
