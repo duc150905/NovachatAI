@@ -43,7 +43,11 @@ export const config = {
      * - share/* — trang công khai, người xem KHÔNG có phiên đăng nhập. Để
      *   proxy chạy ở đây nghĩa là mỗi lượt xem phải chờ thêm một vòng gọi
      *   Supabase để kiểm một phiên vốn không tồn tại.
+     * - manifest.webmanifest, robots.txt, sitemap.xml — ba tệp do trình duyệt
+     *   và bot tải về, không bao giờ kèm phiên đăng nhập. Cùng lý do với
+     *   share/*: để proxy chạy ở đây thì mỗi lượt bot ghé qua lại tốn một
+     *   vòng gọi Supabase để kiểm một phiên không tồn tại.
      */
-    "/((?!api/|share/|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|share/|_next/static|_next/image|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

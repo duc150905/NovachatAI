@@ -26,7 +26,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 - Required (see `.env.example`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `GOOGLE_GENERATIVE_AI_API_KEY`. Optional: `NEXT_PUBLIC_SITE_URL` (Open Graph URLs; falls back to the Vercel domain, then localhost).
 - `GOOGLE_GENERATIVE_AI_API_KEY` is read by the AI SDK itself, so it never appears in `src/` — do not "clean it up" for being unreferenced.
-- Keep `.env.example` in sync with every env var actually read via `process.env` in `src/`, with one exception: variables the host injects. `VERCEL_PROJECT_PRODUCTION_URL` is read in `src/app/layout.tsx` but must NOT be listed, because nobody sets it by hand — Vercel provides it and locally it is simply absent.
+- Keep `.env.example` in sync with every env var actually read via `process.env` in `src/`, with one exception: variables the host injects. `VERCEL_PROJECT_PRODUCTION_URL` is read in `src/lib/site.ts` but must NOT be listed, because nobody sets it by hand — Vercel provides it and locally it is simply absent.
 - There is deliberately **no** `SUPABASE_SERVICE_ROLE_KEY`. It sat in `.env.example` unused for a long time; nothing in `src/` ever read it, and it is the most powerful credential the project could hold. If a future feature genuinely needs it, add it back then — and keep it server-only, never importable from a `"use client"` file.
 
 # Conventions
