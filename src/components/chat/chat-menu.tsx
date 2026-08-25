@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect } from "react";
+import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import { createSharedChat, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
 import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
+import ShareChatDialog from "./share-chat-dialog";
 import RenameChatDialog from "./rename-chat-dialog";
 import {
   MoreVertical,
@@ -19,6 +20,15 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
+/**
+ * Chờ bấy lâu rồi mới hiện toast "đang tạo tài liệu".
+ *
+ * 400ms là ngưỡng quen thuộc của các bộ chỉ báo tải: dài hơn cái chớp mắt nên
+ * việc nhanh không kịp làm phiền ai, mà vẫn ngắn hơn nhiều so với lúc người ta
+ * bắt đầu nghi nút bấm hỏng.
+ */
+const PENDING_TOAST_DELAY_MS = 400;
+
 interface ChatMenuProps {
   sessions: ChatSession[];
 }
@@ -29,9 +39,14 @@ interface ChatMenuProps {
  * duyệt không tự đọc header này như khi điều hướng thẳng, nên phải tự lấy —
  * nếu không, tên tệp tải xuống sẽ là một chuỗi ngẫu nhiên vô nghĩa lấy từ URL
  * blob:. Ưu tiên `filename*` (RFC 5987, giữ dấu tiếng Việt) trước `filename`.
+ *
+ * `fallback` là THAM SỐ chứ không phải chuỗi cứng: hai định dạng xuất ra dùng
+ * chung hàm này, và một tên dự phòng cứng đuôi .pdf sẽ khiến tệp Word bị lưu
+ * với đuôi .pdf mỗi lần header lỗi định dạng — Windows mở nó bằng trình đọc PDF
+ * rồi báo tệp hỏng.
  */
-function filenameFromContentDisposition(header: string | null): string {
-  if (!header) return "cuoc-tro-chuyen.pdf";
+function filenameFromContentDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
   const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(header);
   if (utf8Match) {
     try {
@@ -41,7 +56,7 @@ function filenameFromContentDisposition(header: string | null): string {
     }
   }
   const asciiMatch = /filename="?([^";]+)"?/i.exec(header);
-  return asciiMatch ? asciiMatch[1] : "cuoc-tro-chuyen.pdf";
+  return asciiMatch ? asciiMatch[1] : fallback;
 }
 
 /**
@@ -68,56 +83,128 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showFilesDialog, setShowFilesDialog] = useState(false);
-  const { showToast } = useToast();
+  const [showShareDialog, setShowShareDialog] = useState(false);
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
+  const [shareError, setShareError] = useState(false);
+  // Mỗi lần bấm chia sẻ mang một số thứ tự. Đóng hộp thoại rồi bấm lại ngay thì
+  // lời hứa của lần trước vẫn có thể về sau lần sau — số này để bỏ qua kết quả
+  // đã cũ thay vì hiện nhầm link.
+  const shareRequestRef = useRef(0);
+  const { showToast, hideToast } = useToast();
 
-  // Hai mục Chia sẻ / Xuất sang Tài liệu hiện MỚI CÓ GIAO DIỆN — mỗi cái là
-  // một mảng việc riêng (chia sẻ cần link công khai và kiểm soát quyền; Tài
-  // liệu cần tích hợp ngoài). Chúng vẫn nằm trong menu cho đúng bản thiết kế,
-  // nhưng bấm vào phải NÓI RÕ là chưa có, không được im lặng: repo này từng
-  // phải gỡ nút "Thêm từ Drive" đúng vì bấm vào không xảy ra gì (commit
-  // 468b35b).
-  const notYetBuilt = useCallback(() => {
-    setIsMenuOpen(false);
-    showToast("Tính năng này đang được phát triển.");
-  }, [showToast]);
-
-  // fetch + blob thay vì điều hướng thẳng (window.location.href) tới route: khi
-  // route trả lỗi (401 hết phiên, 500 lỗi server — middleware.ts CỐ Ý loại trừ
-  // api/ khỏi matcher nên phiên hết hạn là chuyện thực tế xảy ra), điều hướng
-  // thẳng thay nguyên khung chat bằng trang chữ "Unauthorized" hoặc một cục
-  // JSON lỗi. Kiểm response.ok trước khi động vào DOM, báo lỗi bằng toast sẵn
-  // có và giữ nguyên người dùng ở màn hình chat nếu thất bại.
-  const handleDownloadPdf = useCallback(() => {
+  /**
+   * Tạo link chia sẻ NGAY TẠI CÚ BẤM, không phải trong useEffect của hộp thoại.
+   *
+   * Bản đầu đặt lời gọi này trong một effect chạy lúc hộp thoại mount, và nó đã
+   * sinh ra hai link cho một lần bấm: effect chạy lại mỗi khi component mount
+   * lại, mà mount lại thì có nhiều đường — Fast Refresh lúc đang mở hộp thoại,
+   * một lần render lại làm cây con bị dựng lại, hay bất cứ thứ gì sau này.
+   *
+   * Đây là thao tác GHI, không phải đồng bộ hoá với thứ gì bên ngoài, nên chỗ
+   * của nó là trình xử lý sự kiện: sự kiện chỉ xảy ra khi có người bấm thật.
+   */
+  const handleShare = useCallback(() => {
     if (!session) return;
+    const requestId = shareRequestRef.current + 1;
+    shareRequestRef.current = requestId;
+
     setIsMenuOpen(false);
-    // Bọc trong startTransition (React 19 hỗ trợ async trong đây) để tận dụng
-    // luôn `isPending` đã có — nút "⋮" mờ đi và không bấm được trong lúc tải,
-    // đúng kiểu chỉ báo đang chạy mà các thao tác khác (ghim, đổi tên, xoá)
-    // trong component này đã dùng, không cần thêm state riêng cho một mình PDF.
-    startTransition(async () => {
-      let objectUrl: string | null = null;
-      try {
-        const response = await fetch(`/api/chat/${session.id}/pdf`);
-        if (!response.ok) {
-          showToast("Không tải được PDF. Vui lòng thử lại.");
-          return;
+    setShareUrl(null);
+    setShareError(false);
+    setShowShareDialog(true);
+
+    createSharedChat(session.id)
+      .then((shareId) => {
+        if (shareRequestRef.current !== requestId) return;
+        setShareUrl(`${window.location.origin}/share/${shareId}`);
+      })
+      .catch(() => {
+        if (shareRequestRef.current !== requestId) return;
+        setShareError(true);
+      });
+  }, [session]);
+
+  /**
+   * Tải một tệp xuất ra từ route.
+   *
+   * fetch + blob thay vì điều hướng thẳng (window.location.href): khi route trả
+   * lỗi (401 hết phiên, 500 lỗi server — proxy.ts CỐ Ý loại trừ api/ khỏi
+   * matcher nên phiên hết hạn là chuyện thực tế xảy ra), điều hướng thẳng thay
+   * nguyên khung chat bằng trang chữ "Unauthorized" hoặc một cục JSON lỗi. Kiểm
+   * response.ok trước khi động vào DOM, báo lỗi bằng toast sẵn có và giữ nguyên
+   * người dùng ở màn hình chat nếu thất bại.
+   *
+   * Bọc trong startTransition (React 19 hỗ trợ async trong đây) để tận dụng
+   * `isPending` đã có — nút "⋮" mờ đi và không bấm được trong lúc tải.
+   */
+  const downloadExport = useCallback(
+    (
+      format: "pdf" | "docx",
+      fallbackName: string,
+      pendingMessage: string,
+      failureMessage: string
+    ) => {
+      if (!session) return;
+      setIsMenuOpen(false);
+
+      // Toast "đang tạo" HOÃN lại một nhịp thay vì hiện ngay: đoạn chat ngắn
+      // dựng xong trong vài trăm mili giây, và một thông báo loé lên rồi tắt
+      // ngay còn khó chịu hơn là không có gì. Chỉ việc nào thật sự phải chờ mới
+      // đáng nói ra.
+      //
+      // Và khi đã hiện thì nó ở lại (`sticky`) tới lúc xong: toast thường tự
+      // tắt sau 4 giây, mà cuộc trò chuyện dài mất lâu hơn thế — lời nhắn sẽ
+      // biến mất đúng lúc người dùng còn đang chờ và tưởng nút bấm hỏng.
+      let pendingShown = false;
+      const pendingTimer = setTimeout(() => {
+        pendingShown = true;
+        showToast(pendingMessage, { sticky: true });
+      }, PENDING_TOAST_DELAY_MS);
+
+      // Gỡ toast "đang tạo" ở CẢ hai nhánh. Trước đây nhánh lỗi cố ý không gỡ,
+      // vì hồi đó toast lỗi tự đè lên toast "đang tạo" — nay toast xếp chồng
+      // nên không còn đè nữa, không gỡ thì lời nhắn "đang tạo" nằm lại mãi bên
+      // cạnh thông báo lỗi. hideToast() chỉ đụng tới toast sticky, nên gọi nó
+      // không nuốt mất thông báo lỗi dù thứ tự hai lời gọi có thế nào.
+      const stopPending = () => {
+        clearTimeout(pendingTimer);
+        if (pendingShown) hideToast();
+      };
+
+      startTransition(async () => {
+        let objectUrl: string | null = null;
+        try {
+          const response = await fetch(`/api/chat/${session.id}/${format}`);
+          if (!response.ok) {
+            stopPending();
+            showToast(failureMessage);
+            return;
+          }
+          const blob = await response.blob();
+          objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = objectUrl;
+          link.download = filenameFromContentDisposition(
+            response.headers.get("content-disposition"),
+            fallbackName
+          );
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          // Tắt hẳn thay vì hiện thêm "đã xong": trình duyệt đã có thanh tải
+          // xuống của riêng nó, thông báo thứ hai chỉ là tiếng ồn.
+          stopPending();
+        } catch (err) {
+          console.error(`Export ${format} error:`, err);
+          stopPending();
+          showToast(failureMessage);
+        } finally {
+          if (objectUrl) URL.revokeObjectURL(objectUrl);
         }
-        const blob = await response.blob();
-        objectUrl = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = filenameFromContentDisposition(response.headers.get("content-disposition"));
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-      } catch (err) {
-        console.error("PDF download error:", err);
-        showToast("Không tải được PDF. Vui lòng thử lại.");
-      } finally {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      }
-    });
-  }, [session, startTransition, showToast]);
+      });
+    },
+    [session, startTransition, showToast, hideToast]
+  );
 
   const handleTogglePin = useCallback(() => {
     if (!session) return;
@@ -203,14 +290,13 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 color: "var(--nc-popup-text)",
               }}
             >
-              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Hai mục Chia
-                  sẻ / Xuất sang Tài liệu mới chỉ có phần giao diện — xem
-                  `notYetBuilt` bên dưới. Tải PDF đã nối vào route thật. */}
+              {/* Thứ tự các mục bám theo bản thiết kế tham chiếu. Mọi mục ở đây
+                  đều làm việc thật — không còn mục nào chỉ có giao diện. */}
               <MenuItem
                 icon={<Share2 className="h-4 w-4" />}
                 label="Chia sẻ cuộc trò chuyện"
                 disabled={isPending}
-                onClick={notYetBuilt}
+                onClick={handleShare}
               />
               <MenuItem
                 icon={<Paperclip className="h-4 w-4" />}
@@ -240,13 +326,27 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                 icon={<Download className="h-4 w-4" />}
                 label="Tải bản PDF xuống"
                 disabled={isPending}
-                onClick={handleDownloadPdf}
+                onClick={() =>
+                  downloadExport(
+                    "pdf",
+                    "cuoc-tro-chuyen.pdf",
+                    "Đang tạo bản PDF…",
+                    "Không tải được PDF. Vui lòng thử lại."
+                  )
+                }
               />
               <MenuItem
                 icon={<FileText className="h-4 w-4" />}
                 label="Xuất sang Tài liệu"
                 disabled={isPending}
-                onClick={notYetBuilt}
+                onClick={() =>
+                  downloadExport(
+                    "docx",
+                    "cuoc-tro-chuyen.docx",
+                    "Đang tạo tài liệu Word…",
+                    "Không xuất được tài liệu. Vui lòng thử lại."
+                  )
+                }
               />
               <MenuItem
                 icon={<Trash2 className="h-4 w-4" />}
@@ -268,6 +368,14 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
             setShowRenameDialog(false);
             handleConfirmRename(title);
           }}
+        />
+      )}
+
+      {showShareDialog && (
+        <ShareChatDialog
+          url={shareUrl}
+          error={shareError}
+          onClose={() => setShowShareDialog(false)}
         />
       )}
 

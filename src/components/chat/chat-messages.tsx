@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import NovaLogo from "@/components/nova-logo";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import type { MessageFeedback } from "@/db/schema";
+import { isPendingAssistantMessage, shouldShowTypingDots } from "@/lib/typing-indicator";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 
@@ -184,9 +186,18 @@ export default function ChatMessages({
     }
   };
 
-  const lastMsg = messages[messages.length - 1];
-  const showTypingDots =
-    isLoading && (status === "submitted" || (lastMsg && lastMsg.role === "user"));
+  // Dựa vào "đã có gì để đọc chưa", KHÔNG dựa vào trạng thái kết nối — xem
+  // src/lib/typing-indicator.ts để biết vì sao cách cũ để lộ một khoảng chết.
+  const showTypingDots = shouldShowTypingDots(messages, isLoading);
+
+  // Chỉ số của tin nhắn assistant rỗng đang chờ chữ, hoặc -1 nếu không có.
+  // Nó bị BỎ QUA khi vẽ: khối dấu chấm bên dưới đứng thay chỗ cho nó. Vẽ cả hai
+  // thì màn hình có một avatar trống ở trên và ba dấu chấm ở hàng dưới.
+  const lastIndex = messages.length - 1;
+  const pendingIndex =
+    showTypingDots && lastIndex >= 0 && isPendingAssistantMessage(messages[lastIndex])
+      ? lastIndex
+      : -1;
 
   // Chưa có tin nhắn nào -> màn hình chào dùng chung với trang /chat.
   if (messages.length === 0) {
@@ -211,12 +222,17 @@ export default function ChatMessages({
       onTouchMove={handleTouchOrKey}
       onKeyDown={handleTouchOrKey}
       onScroll={handleScroll}
-      className="flex-1 overflow-y-auto mt-14"
-      style={{ scrollbarWidth: "none", borderBottom: "1px solid var(--nc-divider)" }}
+      // scrollbar-none: khung này cố ý không có thanh cuộn. Trước đây khai
+      // bằng inline style `scrollbarWidth: "none"` — chỉ Firefox và Chrome mới
+      // đây hiểu, mà app lại có ::-webkit-scrollbar tuỳ biến nên Chrome đi theo
+      // đường webkit và vẫn vẽ thanh. Class trong globals.css khai cả hai.
+      className="flex-1 overflow-y-auto mt-14 scrollbar-none"
+      style={{ borderBottom: "1px solid var(--nc-divider)" }}
     >
       <div ref={contentRef} className="w-full pb-4">
         {messages.map((msg, index) => {
           const isLast = index === messages.length - 1;
+          if (index === pendingIndex) return null;
           return (
             <ChatMessage
               key={msg.id || index}
@@ -231,6 +247,7 @@ export default function ChatMessages({
                 // chạy animation hiện chữ dần (xem use-smooth-text.ts) thay vì hiện
                 // trọn nội dung ngay lập tức.
                 isStreaming: isLast && msg.role === "assistant" && status === "streaming",
+                model: (msg.metadata as { model?: string } | undefined)?.model ?? null,
                 attachments: msg.parts.filter(isFileUIPart).map((part) => ({
                   mediaType: part.mediaType,
                   filename: part.filename,
@@ -253,11 +270,10 @@ export default function ChatMessages({
           <div className="flex w-full justify-start py-5">
             <div className="w-full max-w-3xl mx-auto flex gap-4 items-start px-4">
               <div className="flex-shrink-0 pt-0.5">
-                <div className="h-7 w-7 bg-gradient-to-tr from-purple-500 to-blue-500 text-white rounded-full flex items-center justify-center shadow-lg">
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </div>
+                {/* PHẢI giống hệt avatar trong chat-message.tsx — cùng icon,
+                    cùng class. Khối này và tin nhắn thật thay chỗ cho nhau, nên
+                    lệch một chi tiết là lúc chữ về avatar sẽ nhảy. */}
+                <NovaLogo size={28} className="rounded-[25%] shadow-lg shadow-purple-500/10" />
               </div>
 
               <div className="flex items-center gap-1.5 py-2">

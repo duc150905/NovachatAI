@@ -15,12 +15,15 @@ import type { MessageAttachment } from "@/db/schema";
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
+import { toModelTier, TITLE_MODEL } from "@/lib/models";
+import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
+import { checkAndConsume } from "@/lib/rate-limit";
+import { formatRateLimited } from "@/lib/rate-limit-notice";
+import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 
 export const runtime = "nodejs";
 
 export const dynamic = "force-dynamic";
-
-const GEMINI_MODEL = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
 
 function getMessageText(message: UIMessage | undefined) {
   return (
@@ -65,7 +68,7 @@ async function generateChatTitle(userText: string, assistantText: string): Promi
 
   try {
     const { text } = await generateText({
-      model: google(GEMINI_MODEL),
+      model: google(TITLE_MODEL),
       maxRetries: 1,
       prompt: `Đặt một tiêu đề ngắn cho cuộc trò chuyện dưới đây.
 
@@ -110,8 +113,13 @@ export async function POST(req: Request) {
       messages,
       chatId,
       truncateAfterMessageId,
-    }: { messages?: UIMessage[]; chatId?: string; truncateAfterMessageId?: string } =
-      await req.json();
+      tier,
+    }: {
+      messages?: UIMessage[];
+      chatId?: string;
+      truncateAfterMessageId?: string;
+      tier?: unknown;
+    } = await req.json();
 
     if (!messages?.length || !chatId) {
       return new Response("Missing messages or chatId", { status: 400 });
@@ -136,6 +144,40 @@ export async function POST(req: Request) {
     if (chatSession.length === 0) {
       return new Response("Chat session not found or unauthorized", { status: 404 });
     }
+
+    // Đoạn chat còn mang tên mặc định nghĩa là lượt này sẽ kèm một lượt gọi đặt
+    // tiêu đề — tức là tốn HAI lượt chứ không phải một. Tính ở đây rồi dùng lại
+    // ở onFinish bên dưới, để trần lượt và việc đặt tên không thể lệch nhau.
+    const willGenerateTitle = chatSession[0].title === DEFAULT_CHAT_TITLE;
+    const modelTier = toModelTier(tier);
+
+    // Trần lượt gọi model. Đặt SAU khi kiểm quyền sở hữu vì chỉ tới đây mới biết
+    // request này tốn mấy lượt, và TRƯỚC pickModel vì không có lý do gì đi chọn
+    // model cho một request sắp bị từ chối.
+    const rateLimit = await checkAndConsume(user.id, modelTier, willGenerateTitle);
+    if (!rateLimit.allowed) {
+      return new Response(
+        formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
+        {
+          status: 429,
+        }
+      );
+    }
+
+    // Chọn model SAU khi đã kiểm quyền sở hữu: chỉ tới đây mới chắc chắn request
+    // này hợp lệ và đáng tiêu một lượt gọi.
+    //
+    // Cả chuỗi cạn thì trả lỗi ngay tại đây — đây là đường báo lỗi DUY NHẤT còn
+    // đặt được HTTP status, vì mọi lỗi sau khi streamText chạy đều xảy ra khi
+    // header đã gửi đi rồi.
+    const selectedModel = await pickModel(modelTier);
+    if (!selectedModel) {
+      return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
+    }
+
+    // Giữ Promise của lệnh ghi cooldown (nếu có) để onFinish bên dưới await được
+    // — xem chú thích tại chỗ await để biết lý do.
+    let cooldownWrite: Promise<unknown> | null = null;
 
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
@@ -200,7 +242,7 @@ export async function POST(req: Request) {
     const modelMessages = await convertToModelMessages(sanitizedMessages);
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
-      model: google(GEMINI_MODEL),
+      model: google(selectedModel.id),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -210,10 +252,24 @@ export async function POST(req: Request) {
       // Việc làm mượt được xử lý ở client (`useSmoothText`) — chữ đã về máy rồi
       // nên hiện dần không tốn thêm thời gian.
       messages: modelMessages,
+      // Dòng về LaTeX là BẮT BUỘC, đừng bỏ đi cho gọn. Không đầu ra nào của app
+      // render được toán: màn hình chạy react-markdown + remark-gfm, còn PDF và
+      // Word chạy parse-markdown.ts — không chỗ nào hiểu `$...$`. Bỏ dòng này thì
+      // model viết "$O(n \log n)$" và cả ba nơi đều in ra nguyên xi cả dấu đô
+      // la lẫn dấu gạch chéo. Hỏi về độ phức tạp thuật toán là dính ngay.
+      //
+      // Nêu ví dụ cụ thể chứ không chỉ cấm suông: model làm theo ví dụ tốt hơn
+      // làm theo luật. Và ví dụ đó phải viết `\\log` (bốn gạch chéo trong
+      // nguồn) — template literal của JS nuốt gạch chéo của chuỗi thoát không
+      // hợp lệ, nên `\log` sẽ tới model thành "log" và ví dụ mất hết ý nghĩa.
       system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
 Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị thông tin trực quan.
-Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.`,
+Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.
+TUYỆT ĐỐI KHÔNG dùng công thức LaTeX. Giao diện không hiển thị được toán, nên
+"$O(n \\log n)$" sẽ hiện ra đúng như vậy kèm cả dấu đô la và dấu gạch chéo.
+Hãy viết ký hiệu bằng chữ thường, đặt trong dấu backtick:
+\`O(n log n)\`, \`O(n^2)\`, \`O(1)\`, a × b, x², √n, π.`,
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
@@ -236,6 +292,34 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
         // trả lời được cấp id mới ở mỗi lần gọi, khiến client nhân đôi tin nhắn.
         originalMessages: sanitizedMessages,
         generateMessageId: () => crypto.randomUUID(),
+        // Model THẬT SỰ trả lời đi kèm sự kiện `finish` để client hiện nhãn
+        // ngay, không phải đợi tải lại trang.
+        messageMetadata: ({ part }) =>
+          part.type === "finish" ? { model: selectedModel.id } : undefined,
+
+        // Lỗi hạn mức xuất hiện Ở ĐÂY, sau khi Response đã trả và header đã gửi
+        // — không đặt được status nữa. Chuỗi trả về từ callback này chính là
+        // `error.message` mà client nhận được, cùng cơ chế mà
+        // "ATTACHMENTS_TOO_LARGE" đang dùng.
+        //
+        // KHÔNG await được (callback phải trả string đồng bộ). Đua giữa lệnh ghi
+        // và lượt gửi lại của client là chấp nhận được: trước khi tới được
+        // pickModel, lượt gửi lại phải đi qua mạng, qua supabase.auth.getUser()
+        // và qua truy vấn quyền sở hữu — thừa thời gian cho một lệnh upsert đã
+        // khởi động từ trước. Và nếu có thua đi nữa thì client còn một lần thử
+        // nữa (xem chat-client.tsx).
+        onError: (error) => {
+          if (!classifyModelError(error)) {
+            console.error("Lỗi khi sinh câu trả lời:", error);
+            return "Đã có lỗi khi tạo câu trả lời. Vui lòng thử lại.";
+          }
+          // Gán vào biến ngoài thay vì bắn-và-quên: onFinish bên dưới sẽ await
+          // Promise này trước khi trả lời xong, xem chú thích ở đó.
+          cooldownWrite = recordCooldown(selectedModel.id, error).catch((cause) => {
+            console.error("Không ghi được cooldown:", cause);
+          });
+          return "MODEL_EXHAUSTED";
+        },
         // Đây là "onFinish" của toUIMessageStream (khác với onFinish của streamText
         // đã xoá ở trên) — chạy cho cả lượt kết thúc bình thường lẫn lượt bị huỷ, và
         // đưa sẵn responseMessage kèm id để ghi thẳng xuống DB, không cần dựng lại
@@ -244,6 +328,16 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
         // đích của thay đổi này. Chỉ bỏ qua khi không có gì để hiển thị: vừa không
         // có chữ vừa không có tệp đính kèm.
         onFinish: async ({ responseMessage }) => {
+          // Đợi lệnh ghi cooldown (nếu onError đã khởi động) trước khi hàm này
+          // trả về: trên runtime serverless (Vercel), tiến trình có thể bị đóng
+          // băng ngay khi luồng response đóng lại, mà luồng đóng lại rất nhanh
+          // sau khi phần "error" được phát ra — nếu không đợi ở đây, lệnh ghi có
+          // thể chưa kịp chạm tới DB thì tiến trình đã bị treo, model vừa 429
+          // không được cấm, và request kế tiếp lại chọn trúng nó, đốt thêm một
+          // lượt gọi thất bại. `handleUIMessageStreamFinish` của AI SDK await cả
+          // onFinish này ở cả nhánh flush() lẫn cancel(), nên await ở đây chỉ giữ
+          // response mở thêm vài mili-giây — ĐỪNG xoá dòng này vì tưởng nó thừa.
+          await cooldownWrite;
           try {
             const responseText = getMessageText(responseMessage);
             const responseAttachments = getMessageAttachments(responseMessage);
@@ -256,6 +350,7 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
                   role: "assistant",
                   content: responseText,
                   attachments: responseAttachments,
+                  model: selectedModel.id,
                 })
                 .onConflictDoNothing();
             }
@@ -263,9 +358,18 @@ Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn
             // Đặt tên tiêu đề cho đoạn chat, CHỈ khi tên vẫn còn là mặc định — nghĩa
             // là chạy đúng một lần cho lượt trao đổi đầu tiên, và không bao giờ ghi
             // đè tên người dùng đã tự đổi.
-            const currentChat = chatSession[0];
-            if (currentChat && currentChat.title === "Cuộc trò chuyện mới" && lastUserMessageText) {
-              const newTitle = await generateChatTitle(lastUserMessageText, responseText);
+            if (willGenerateTitle && lastUserMessageText) {
+              // Hết chỗ trong quỹ Nhanh thì đặt tên bằng đoạn cắt câu hỏi đầu,
+              // không gọi model. Đây chính là đường lui mà generateChatTitle vẫn
+              // dùng khi lượt gọi hỏng — ở đây đi thẳng vào nó, khỏi tốn lượt.
+              //
+              // Không có nhánh này thì cạn quỹ Nhanh nghĩa là KHÔNG mở được đoạn
+              // chat mới nào trong ngày, kể cả ở bậc Thông minh, vì tin nhắn đầu
+              // tiên luôn cần một lượt Nhanh để đặt tên. Mất cái tên nhẹ hơn hẳn
+              // mất cả cuộc trò chuyện.
+              const newTitle = rateLimit.titleGranted
+                ? await generateChatTitle(lastUserMessageText, responseText)
+                : truncateAtWord(lastUserMessageText);
               await db
                 .update(chats)
                 .set({ title: newTitle })

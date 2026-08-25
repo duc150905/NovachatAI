@@ -43,26 +43,27 @@ export default function Image() {
       >
         {/* Logo + tên thương hiệu */}
         <div style={{ display: "flex", alignItems: "center", gap: "24px" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: "88px",
-              height: "88px",
-              borderRadius: "22px",
-              backgroundImage: "linear-gradient(135deg, #8B5CF6 0%, #3B82F6 100%)",
-              fontSize: "52px",
-              fontWeight: 800,
-              color: "#ffffff",
-            }}
-          >
-            {/* Chữ "N" chứ KHÔNG phải ký tự trang trí như ✦: Satori phải tải font
-                theo từng ký tự, và với glyph ngoài bảng chữ thường thì lần tải đó
-                thất bại (build in ra "Failed to load dynamic font") rồi ô logo
-                hiện thành hình vuông rỗng. */}
-            N
-          </div>
+          {/* SVG dựng bằng path, KHÔNG phải chữ hay ký tự. Trước đây ô này là
+              chữ "N" vì Satori tải font theo từng ký tự và một glyph trang trí
+              như ✦ làm build in ra "Failed to load dynamic font" rồi ô logo hiện
+              thành hình vuông rỗng. Path thì không cần font nào cả, nên vấn đề
+              đó biến mất — và ảnh xem trước dùng đúng dấu hiệu nhận diện thật
+              thay vì một chữ cái đứng thay. */}
+          <svg width="88" height="88" viewBox="0 0 24 24">
+            <defs>
+              <linearGradient id="og-upper" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#a855f7" />
+                <stop offset="100%" stopColor="#3b82f6" />
+              </linearGradient>
+              <linearGradient id="og-lower" x1="0" y1="1" x2="1" y2="0">
+                <stop offset="0%" stopColor="#c084fc" />
+                <stop offset="100%" stopColor="#818cf8" />
+              </linearGradient>
+            </defs>
+            <rect width="24" height="24" rx="6" fill="#000" />
+            <path d="M15 3 L6 13.2 L15 13.2 Z" fill="url(#og-upper)" />
+            <path d="M9.5 21 L18 10.8 L9.5 10.8 Z" fill="url(#og-lower)" />
+          </svg>
           <div
             style={{
               display: "flex",

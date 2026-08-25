@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="32" height="32">
+  <!--
+    Favicon. CỐ Ý KHÁC với src/components/nova-logo.tsx, đừng gộp hai file lại.
+
+    Logo chính dựng tia sét từ hai tam giác lệch nhau, tạo chỗ thắt eo và hai dải
+    màu hơi khác nhau. Dưới khoảng 20px, hai mảnh đó dính lại thành một khối đặc
+    và chênh lệch màu không còn đọc được — chi tiết chỉ sống ở cỡ lớn.
+
+    Bản này vẽ cho đúng chỗ nó xuất hiện: tab trình duyệt, 16px. Một tia sét liền,
+    một dải màu, nét dày hơn, ít điểm gấp hơn.
+  -->
+  <defs>
+    <linearGradient id="nova-favicon" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="24" height="24" rx="6" fill="#000"/>
+  <path d="M14.8 2.8 L5.8 13.8 L11.2 13.8 L9.2 21.2 L18.2 10.2 L12.8 10.2 Z" fill="url(#nova-favicon)"/>
+</svg>

@@ -89,8 +89,18 @@ export async function signInWithOAuthAction(provider: "google", origin: string) 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider,
     options: {
-      // Điểm trả về sau khi đăng nhập thành công ở cổng OAuth
-      redirectTo: `${origin}/auth/callback?type=login`,
+      // Điểm trả về sau khi đăng nhập thành công ở cổng OAuth.
+      //
+      // KHÔNG kèm chuỗi truy vấn. `?type=login` từng nằm ở đây nhưng thừa —
+      // callback đã mặc định "login" khi không thấy tham số đó (route.ts) — mà
+      // Supabase thì so địa chỉ này với danh sách Redirect URLs trong dashboard,
+      // và chuỗi truy vấn là thứ hay làm phép so khớp đó trượt. Trượt thì
+      // Supabase lặng lẽ trả người dùng về Site URL mặc định thay vì về đây:
+      // trên điện thoại, Site URL là `http://localhost:3000` nên màn hình báo
+      // "localhost đã từ chối kết nối" dù đăng nhập đã thành công.
+      //
+      // Luồng đặt lại mật khẩu bên dưới VẪN cần tham số của nó, đừng bỏ theo.
+      redirectTo: `${origin}/auth/callback`,
     },
   });
 

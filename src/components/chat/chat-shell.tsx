@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { PanelLeft } from "lucide-react";
+import { Menu } from "lucide-react";
 import ChatSidebar from "./chat-sidebar";
 import type { ChatSession } from "./sidebar-chat-item";
 
@@ -60,7 +60,12 @@ export default function ChatShell({ initialSessions }: ChatShellProps) {
         title="Danh sách cuộc trò chuyện"
         aria-label="Mở danh sách cuộc trò chuyện"
       >
-        <PanelLeft className="h-[18px] w-[18px]" />
+        {/* Ba gạch ngang, KHÔNG phải PanelLeft như nút bên trong thanh bên.
+            Hai nút hai nghĩa khác nhau: PanelLeft là ẩn dụ của máy tính ("thu
+            cột này lại"), còn ☰ là thứ ai cầm điện thoại cũng đọc ra ngay là
+            "mở danh sách" — cùng chỗ, cùng hình dáng với Gemini, ChatGPT và mọi
+            app chat khác trên điện thoại. */}
+        <Menu className="h-[18px] w-[18px]" />
       </button>
     </>
   );

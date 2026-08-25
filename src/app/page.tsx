@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Sparkles, ArrowRight, Shield, MessageSquare, Cpu } from "lucide-react";
+import NovaLogo from "@/components/nova-logo";
 
 export default function Home() {
   return (
@@ -11,9 +12,7 @@ export default function Home() {
       {/* Navigation */}
       <header className="max-w-7xl w-full mx-auto px-6 py-6 flex items-center justify-between z-10">
         <div className="flex items-center gap-3">
-          <div className="h-9 w-9 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-lg flex items-center justify-center shadow-lg shadow-purple-500/20">
-            <Sparkles className="h-5 w-5 text-white" />
-          </div>
+          <NovaLogo size={36} className="rounded-[25%] shadow-lg shadow-purple-500/20" />
           <span className="font-extrabold text-lg tracking-wide bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
             NovaChat AI
           </span>

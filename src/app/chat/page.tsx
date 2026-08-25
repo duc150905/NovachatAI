@@ -8,12 +8,18 @@ import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { setPendingAttachments } from "@/lib/pending-attachments";
+import { useModelTier } from "@/hooks/use-model-tier";
 
 export default function ChatLandingPage() {
   const router = useRouter();
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const [isPending, startTransition] = useTransition();
+
+  // Cùng kho module-level với chat-client.tsx (src/hooks/use-model-tier.ts), để
+  // bậc chọn ở màn hình chào này (trước khi có chatId) vẫn còn nguyên khi đoạn
+  // chat mới được tạo và ChatClient tự đọc lại đúng giá trị đó.
+  const [tier, handleTierChange] = useModelTier();
 
   // Màn hình chờ SUY RA từ URL, không phải một state được set trong effect —
   // setState đồng bộ trong effect bắt React render lần hai ngay sau lần đầu, nên
@@ -120,6 +126,11 @@ export default function ChatLandingPage() {
         pendingFiles={pendingFiles}
         onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}
         onRemoveFile={(index) => setPendingFiles((prev) => prev.filter((_, i) => i !== index))}
+        tier={tier}
+        onTierChange={handleTierChange}
+        // Trang này LUÔN là màn hình chào (nó dựng thẳng trong ChatWelcome), nên
+        // tắt cứng chứ không tính theo điều kiện nào.
+        showDisclaimer={false}
       />
     </ChatWelcome>
   );

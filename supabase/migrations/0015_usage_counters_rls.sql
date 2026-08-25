@@ -1,0 +1,19 @@
+-- RLS cho bảng usage_counters, theo đúng khuôn của 0005 + 0006 + 0010 + 0013.
+--
+-- Bảng này KHÔNG thuộc về người dùng nào: nó là bộ đếm hạn mức của cả app. Bật
+-- RLS mà KHÔNG cấp policy nào cho `authenticated` — nghĩa là qua PostgREST
+-- (NEXT_PUBLIC_SUPABASE_ANON_KEY nằm sẵn trong bundle client, mở DevTools là
+-- lấy được) thì không ai đọc hay ghi được gì.
+--
+-- Ở đây quyền GHI là thứ đáng sợ nhất, và theo cả hai chiều:
+--   - Đặt count về 0 cho khoá của chính mình = tự cấp lượt chat vô hạn, tức là
+--     vô hiệu hoá toàn bộ tính năng này bằng một lệnh update.
+--   - Đặt count lên thật cao cho khoá `a:fast:<ngày>` = khoá mọi người khác ra
+--     khỏi app cho tới lần reset kế tiếp, mà không cần chạm vào API nào.
+--
+-- Quyền ĐỌC cũng không nên mở: khoá có dạng `u:<userId>:...`, nên đọc được bảng
+-- là đọc được danh sách user id còn hoạt động cùng mức độ dùng của từng người.
+--
+-- Route chat đọc/ghi bằng Drizzle qua DATABASE_URL (role `postgres`, BYPASSRLS)
+-- nên không đi qua policy nào ở đây.
+ALTER TABLE "usage_counters" ENABLE ROW LEVEL SECURITY;

@@ -1,10 +1,20 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { resolveRequestOrigin } from "@/lib/request-origin";
+import { SITE_URL } from "@/lib/site";
 
 // Route GET này tiếp nhận callback từ Google OAuth, xác nhận email và link đặt lại mật khẩu
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
+  // Địa chỉ trình duyệt thật sự đã gọi tới, KHÔNG phải địa chỉ server tự nghĩ
+  // về mình — xem @/lib/request-origin để biết vì sao và tin tới đâu.
+  const origin = resolveRequestOrigin({
+    headers: request.headers,
+    requestUrl: request.url,
+    isProduction: process.env.NODE_ENV === "production",
+    siteUrl: SITE_URL,
+  });
   const code = searchParams.get("code");
   const type = searchParams.get("type") ?? "login";
   // Sau khi login thành công, chuyển hướng người dùng sang trang chat
