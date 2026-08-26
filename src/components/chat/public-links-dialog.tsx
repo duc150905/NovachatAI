@@ -10,6 +10,7 @@ import {
   type SharedChatSummary,
 } from "@/app/chat/actions";
 import { useIsMounted } from "@/hooks/use-is-mounted";
+import ConfirmDialog from "./confirm-dialog";
 
 /**
  * Nơi xem và xoá mọi link công khai đã tạo.
@@ -25,6 +26,7 @@ export default function PublicLinksDialog({ onClose }: { onClose: () => void }) 
   // thái này hiện ra hai thứ khác hẳn nhau nên không được gộp.
   const [links, setLinks] = useState<SharedChatSummary[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
 
   const load = useCallback(() => {
     getSharedChats()
@@ -50,7 +52,7 @@ export default function PublicLinksDialog({ onClose }: { onClose: () => void }) 
   };
 
   const handleDeleteAll = async () => {
-    if (!confirm("Xoá tất cả link công khai? Không khôi phục lại được.")) return;
+    setShowDeleteAllConfirm(false);
     await deleteAllSharedChats();
     setLinks([]);
   };
@@ -125,7 +127,7 @@ export default function PublicLinksDialog({ onClose }: { onClose: () => void }) 
             </div>
 
             <button
-              onClick={handleDeleteAll}
+              onClick={() => setShowDeleteAllConfirm(true)}
               className="mt-3 w-full rounded-xl border py-2.5 text-[14px] cursor-pointer"
               style={{ borderColor: "var(--nc-popup-border)", color: "#ef4444" }}
             >
@@ -134,6 +136,18 @@ export default function PublicLinksDialog({ onClose }: { onClose: () => void }) 
           </>
         )}
       </div>
+
+      {/* Nằm SAU khung nội dung trong cùng portal: hai hộp thoại cùng z-[150]
+          nên thứ tự trong DOM là thứ quyết định cái nào nằm trên. */}
+      {showDeleteAllConfirm && (
+        <ConfirmDialog
+          title="Xoá tất cả link công khai"
+          message="Mọi link đã chia sẻ sẽ ngừng hoạt động ngay lập tức. Ai đang giữ link cũng không mở được nữa. Không khôi phục lại được."
+          confirmLabel="Xoá tất cả"
+          onConfirm={handleDeleteAll}
+          onClose={() => setShowDeleteAllConfirm(false)}
+        />
+      )}
     </div>,
     document.body
   );

@@ -72,6 +72,8 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
   const [showPublicLinks, setShowPublicLinks] = useState<boolean>(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState<boolean>(false);
+  // id đoạn chat đang chờ xác nhận xoá; null nghĩa là không hỏi ai cả.
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   // Chỉ để hiện chữ "Sáng"/"Tối" trong menu. Class thật trên <html> do script
   // nội tuyến ở layout.tsx gắn từ trước khi trang được vẽ (xem @/lib/theme) —
   // state này chạy sau và không quyết định màu của khung hình đầu tiên.
@@ -157,9 +159,15 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
     });
   }, [creatingId, isPending, router, onCloseDrawer]);
 
-  const handleDeleteChat = useCallback(
+  // Chỉ ghi lại đoạn chat nào đang chờ xác nhận; việc xoá thật nằm ở
+  // confirmDeleteChat bên dưới.
+  const handleDeleteChat = useCallback((chatId: string) => {
+    setPendingDeleteId(chatId);
+  }, []);
+
+  const confirmDeleteChat = useCallback(
     (chatId: string) => {
-      if (!confirm("Xóa cuộc trò chuyện này?")) return;
+      setPendingDeleteId(null);
       setDeletingId(chatId);
       startTransition(async () => {
         try {
@@ -572,6 +580,18 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
       </div>
 
       {showPublicLinks && <PublicLinksDialog onClose={() => setShowPublicLinks(false)} />}
+
+      {pendingDeleteId && (
+        <ConfirmDialog
+          title="Xoá cuộc trò chuyện"
+          message={`"${
+            sessions.find((s) => s.id === pendingDeleteId)?.title ?? "Cuộc trò chuyện"
+          }" và toàn bộ tin nhắn bên trong sẽ bị xoá. Không khôi phục lại được.`}
+          confirmLabel="Xoá"
+          onConfirm={() => confirmDeleteChat(pendingDeleteId)}
+          onClose={() => setPendingDeleteId(null)}
+        />
+      )}
 
       {showLogoutConfirm && (
         <ConfirmDialog

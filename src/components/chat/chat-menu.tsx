@@ -7,6 +7,7 @@ import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
 import ShareChatDialog from "./share-chat-dialog";
 import RenameChatDialog from "./rename-chat-dialog";
+import ConfirmDialog from "./confirm-dialog";
 import {
   MoreVertical,
   Pin,
@@ -84,6 +85,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
   const [showRenameDialog, setShowRenameDialog] = useState(false);
   const [showFilesDialog, setShowFilesDialog] = useState(false);
   const [showShareDialog, setShowShareDialog] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [shareError, setShareError] = useState(false);
   // Mỗi lần bấm chia sẻ mang một số thứ tự. Đóng hộp thoại rồi bấm lại ngay thì
@@ -237,11 +239,18 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
     [session, router]
   );
 
+  // Mở hộp thoại thay vì xoá luôn. Đóng menu trước: hộp thoại phủ kín màn
+  // hình, để menu mở phía sau thì bấm "Hủy" xong người dùng quay lại một menu
+  // tưởng như chưa từng đóng.
   const handleDelete = useCallback(() => {
     if (!session) return;
     setIsMenuOpen(false);
-    // Giữ đúng nguyên văn xác nhận của sidebar để hai lối xoá đọc giống nhau.
-    if (!confirm("Xóa cuộc trò chuyện này?")) return;
+    setShowDeleteConfirm(true);
+  }, [session]);
+
+  const confirmDelete = useCallback(() => {
+    if (!session) return;
+    setShowDeleteConfirm(false);
     startTransition(async () => {
       await deleteChatSession(session.id);
       router.push("/chat");
@@ -392,6 +401,16 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
 
       {showFilesDialog && (
         <ChatFilesDialog chatId={session.id} onClose={() => setShowFilesDialog(false)} />
+      )}
+
+      {showDeleteConfirm && session && (
+        <ConfirmDialog
+          title="Xoá cuộc trò chuyện"
+          message={`"${session.title}" và toàn bộ tin nhắn bên trong sẽ bị xoá. Không khôi phục lại được.`}
+          confirmLabel="Xoá"
+          onConfirm={confirmDelete}
+          onClose={() => setShowDeleteConfirm(false)}
+        />
       )}
     </>
   );
