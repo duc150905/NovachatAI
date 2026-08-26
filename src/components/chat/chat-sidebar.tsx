@@ -24,6 +24,8 @@ import {
   PanelLeft,
   Link2,
   MessageSquareHeart,
+  // Đổi tên khi import: kiểu `User` của Supabase đã chiếm tên này ở trên.
+  User as UserIcon,
 } from "lucide-react";
 
 interface ChatSidebarProps {
@@ -505,7 +507,10 @@ export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, on
                     }}
                     className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
                   >
-                    <Settings className="h-4 w-4 text-nc-muted" />
+                    {/* KHÔNG dùng icon Settings ở đây: khối tài khoản dưới đáy
+                        thanh bên đã dùng đúng icon đó, nên hai thứ khác nhau
+                        lại mang cùng một hình. */}
+                    <UserIcon className="h-4 w-4 text-nc-muted" />
                     <span>Tài khoản</span>
                   </Link>
 

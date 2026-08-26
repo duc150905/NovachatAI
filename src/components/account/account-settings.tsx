@@ -24,7 +24,13 @@ interface AccountSettingsProps {
 
 export default function AccountSettings({ email, hasPassword }: AccountSettingsProps) {
   const { showToast } = useToast();
-  const [isPending, startTransition] = useTransition();
+  // HAI transition riêng, không dùng chung một cái.
+  //
+  // Dùng chung thì bấm "Xoá toàn bộ" cũng làm nút "Đổi mật khẩu" quay vòng —
+  // isPending không nói cho biết việc NÀO đang chạy, nên mọi thứ đọc nó đều
+  // tưởng là mình. Người dùng thấy một nút họ không hề bấm bỗng nhiên xoay.
+  const [isChangingPassword, startPasswordTransition] = useTransition();
+  const [isDeleting, startDeleteTransition] = useTransition();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -36,7 +42,7 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
   const handleChangePassword = (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
-    startTransition(async () => {
+    startPasswordTransition(async () => {
       const result = await changePassword(currentPassword, newPassword);
       if (result.error) {
         setPasswordError(result.error);
@@ -50,7 +56,7 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
 
   const handleDeleteAll = () => {
     setShowDeleteAllConfirm(false);
-    startTransition(async () => {
+    startDeleteTransition(async () => {
       const { count } = await deleteAllChatSessions();
       showToast(
         count === 0 ? "Không có cuộc trò chuyện nào để xoá." : `Đã xoá ${count} cuộc trò chuyện.`
@@ -131,11 +137,11 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
 
               <button
                 type="submit"
-                disabled={isPending}
+                disabled={isChangingPassword}
                 className="flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundImage: LOGO_GRADIENT }}
               >
-                {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isChangingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
                 Đổi mật khẩu
               </button>
             </form>
@@ -178,10 +184,11 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
           <button
             type="button"
             onClick={() => setShowDeleteAllConfirm(true)}
-            disabled={isPending}
-            className="rounded-full border px-5 py-2.5 text-[14px] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            disabled={isDeleting}
+            className="flex items-center gap-2 rounded-full border px-5 py-2.5 text-[14px] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ borderColor: "rgba(239,68,68,.5)", color: "#ef4444" }}
           >
+            {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
             Xoá toàn bộ
           </button>
         </section>
