@@ -252,24 +252,28 @@ export async function POST(req: Request) {
       // Việc làm mượt được xử lý ở client (`useSmoothText`) — chữ đã về máy rồi
       // nên hiện dần không tốn thêm thời gian.
       messages: modelMessages,
-      // Dòng về LaTeX là BẮT BUỘC, đừng bỏ đi cho gọn. Không đầu ra nào của app
-      // render được toán: màn hình chạy react-markdown + remark-gfm, còn PDF và
-      // Word chạy parse-markdown.ts — không chỗ nào hiểu `$...$`. Bỏ dòng này thì
-      // model viết "$O(n \log n)$" và cả ba nơi đều in ra nguyên xi cả dấu đô
-      // la lẫn dấu gạch chéo. Hỏi về độ phức tạp thuật toán là dính ngay.
+      // LaTeX giờ ĐƯỢC PHÉP. Dòng này trước đây cấm tiệt, vì không đầu ra nào
+      // của app hiển thị được toán — model viết "$O(n \log n)$" thì cả ba nơi
+      // in ra nguyên xi cả dấu đô la lẫn gạch chéo, và hỏi về độ phức tạp thuật
+      // toán là dính ngay.
       //
-      // Nêu ví dụ cụ thể chứ không chỉ cấm suông: model làm theo ví dụ tốt hơn
-      // làm theo luật. Và ví dụ đó phải viết `\\log` (bốn gạch chéo trong
-      // nguồn) — template literal của JS nuốt gạch chéo của chuỗi thoát không
-      // hợp lệ, nên `\log` sẽ tới model thành "log" và ví dụ mất hết ý nghĩa.
+      // Nay cả ba đường đều nhận được: bộ phân tích dùng chung đã bật
+      // remark-math nên node công thức tới được cả ba bộ dựng; màn hình vẽ
+      // công thức thật bằng KaTeX (markdown-content.tsx), còn PDF và Word đổi
+      // sang chữ đọc được (lib/markdown/tex-to-text.ts).
+      //
+      // Ví dụ trong prompt vẫn phải viết `\\log` (hai gạch chéo trong nguồn) —
+      // template literal của JS nuốt gạch chéo của chuỗi thoát không hợp lệ,
+      // nên `\log` sẽ tới model thành "log" và ví dụ mất hết ý nghĩa.
       system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
 Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị thông tin trực quan.
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.
-TUYỆT ĐỐI KHÔNG dùng công thức LaTeX. Giao diện không hiển thị được toán, nên
-"$O(n \\log n)$" sẽ hiện ra đúng như vậy kèm cả dấu đô la và dấu gạch chéo.
-Hãy viết ký hiệu bằng chữ thường, đặt trong dấu backtick:
-\`O(n log n)\`, \`O(n^2)\`, \`O(1)\`, a × b, x², √n, π.`,
+Với công thức toán, hãy dùng LaTeX: "$...$" cho công thức nằm trong câu, "$$...$$"
+cho công thức đứng riêng một dòng. Ví dụ: độ phức tạp $O(n \\log n)$, diện tích
+hình tròn $A = \\pi r^2$.
+Chỉ dùng LaTeX cho thứ THẬT SỰ là công thức. Tên biến, tên hàm hay đoạn mã lẻ thì
+vẫn đặt trong dấu backtick như trước: \`arr[i]\`, \`std::sort()\`.`,
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa

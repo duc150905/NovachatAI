@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
 import { Check, Copy } from "lucide-react";
 import { tokenizeCode, type TokenKind } from "@/lib/markdown/highlight-code";
 import { copyText } from "@/lib/copy-text";
@@ -12,7 +14,18 @@ import { copyText } from "@/lib/copy-text";
 // ChatMessage render (tức mỗi khung hình animation lúc đang stream) lại tạo ra
 // identity mới, khiến React coi toàn bộ cây con là loại phần tử khác và unmount/
 // remount lại hết — mất cả lựa chọn văn bản (text selection) của người dùng.
-const REMARK_PLUGINS = [remarkGfm];
+const REMARK_PLUGINS = [remarkGfm, remarkMath];
+
+/**
+ * KaTeX vẽ công thức ra HTML — đây là đầu ra DUY NHẤT của app hiển thị được
+ * toán thật. PDF và Word đổi công thức sang chữ đọc được (xem tex-to-text.ts).
+ *
+ * `throwOnError: false` là bắt buộc chứ không phải cho chắc: model viết sai cú
+ * pháp LaTeX là chuyện sẽ xảy ra, và mặc định KaTeX NÉM lỗi — giữa lúc đang
+ * stream thì lỗi đó làm hỏng cả câu trả lời đang hiện. Đặt false thì chỗ sai
+ * hiện màu đỏ tại chỗ, phần còn lại vẫn đọc được.
+ */
+const REHYPE_PLUGINS = [[rehypeKatex, { throwOnError: false }]];
 const MARKDOWN_COMPONENTS: Components = {
   code({ className, children, ...props }) {
     const match = /language-(\w+)/.exec(className || "");
@@ -241,7 +254,11 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
  */
 export default function MarkdownContent({ children }: { children: string }) {
   return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={MARKDOWN_COMPONENTS}>
+    <ReactMarkdown
+      remarkPlugins={REMARK_PLUGINS}
+      rehypePlugins={REHYPE_PLUGINS as never}
+      components={MARKDOWN_COMPONENTS}
+    >
       {children}
     </ReactMarkdown>
   );
