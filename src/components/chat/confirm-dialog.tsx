@@ -18,6 +18,18 @@ interface ConfirmDialogProps {
   confirmLabel: string;
   onConfirm: () => void;
   onClose: () => void;
+  /**
+   * Bắt gõ đúng cụm này thì nút xác nhận mới bấm được.
+   *
+   * Chỉ dùng cho những việc xoá SẠCH và không lùi lại được. Một hộp thoại chỉ
+   * cần bấm "Xoá" không chặn được kiểu tai nạn thật sự hay xảy ra: đang bấm
+   * nhanh, đọc lướt, tưởng mình đang ở tài khoản test. Bắt gõ thì tay phải
+   * dừng lại và mắt phải đọc.
+   *
+   * Đừng gắn vào mọi hộp thoại xoá: bắt gõ để xoá MỘT đoạn chat là phiền hà
+   * thừa, và phiền hà thừa thì người ta học cách gõ cho nhanh mà không đọc.
+   */
+  requirePhrase?: string;
 }
 
 export default function ConfirmDialog({
@@ -26,9 +38,15 @@ export default function ConfirmDialog({
   confirmLabel,
   onConfirm,
   onClose,
+  requirePhrase,
 }: ConfirmDialogProps) {
   const mounted = useIsMounted();
   const [confirmed, setConfirmed] = useState(false);
+  const [typed, setTyped] = useState("");
+
+  // So sau khi cắt khoảng trắng hai đầu: dán từ chỗ khác rất dễ dính dấu cách,
+  // và một hộp thoại từ chối vì lý do vô hình thì chỉ làm người ta bực.
+  const phraseMatches = requirePhrase === undefined || typed.trim() === requirePhrase;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -72,6 +90,32 @@ export default function ConfirmDialog({
 
         <p className="text-[13px] mt-1.5 opacity-70">{message}</p>
 
+        {requirePhrase !== undefined && (
+          <div className="mt-4 space-y-2">
+            <label htmlFor="confirm-phrase" className="block text-[13px]">
+              Gõ <span className="font-semibold">{requirePhrase}</span> để xác nhận
+            </label>
+            <input
+              id="confirm-phrase"
+              type="text"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              // Tắt hết gợi ý và tự sửa của trình duyệt: mục đích của ô này là
+              // bắt người ta thật sự gõ ra, mà tự động điền thì phá đúng điều đó.
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              className="w-full rounded-xl border px-3 py-2 text-[14px] outline-none"
+              style={{
+                backgroundColor: "var(--nc-input-bg)",
+                borderColor: "var(--nc-input-border)",
+                color: "var(--nc-input-text)",
+              }}
+            />
+          </div>
+        )}
+
         <div className="flex justify-end gap-2 mt-4">
           <button
             type="button"
@@ -87,11 +131,11 @@ export default function ConfirmDialog({
           <button
             type="button"
             onClick={() => {
-              if (confirmed) return;
+              if (confirmed || !phraseMatches) return;
               setConfirmed(true);
               onConfirm();
             }}
-            disabled={confirmed}
+            disabled={confirmed || !phraseMatches}
             className="rounded-full px-3.5 py-2 text-[13px] font-medium transition cursor-pointer text-white disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ backgroundColor: "#ef4444" }}
           >

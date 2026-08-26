@@ -201,6 +201,18 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
           title="Xoá toàn bộ cuộc trò chuyện"
           message="Mọi cuộc trò chuyện, tin nhắn, tệp đính kèm và link chia sẻ của bạn sẽ bị xoá. Không khôi phục lại được."
           confirmLabel="Xoá toàn bộ"
+          // Bắt gõ EMAIL của chính mình, cùng cách GitHub bắt gõ tên repo
+          // trước khi xoá. Đây là nút duy nhất trong app xoá sạch mọi thứ một
+          // lượt, mà hộp thoại chỉ-bấm-Xoá không chặn được kiểu tai nạn hay xảy
+          // ra nhất: bấm nhanh trong lúc thử tính năng, tưởng đang ở tài khoản
+          // test.
+          //
+          // Dùng email chứ không phải một cụm tiếng Việt như "XOÁ TOÀN BỘ": cụm
+          // có dấu thì trên điện thoại đang để bàn phím tiếng Anh gõ rất phiền,
+          // và một lớp chặn phiền tới mức không dùng được thì thành lỗi. Email
+          // thì không dấu, và nó còn nói thẳng tài khoản NÀO sắp mất dữ liệu —
+          // đúng câu hỏi mà người bấm nhầm đáng ra phải tự hỏi.
+          requirePhrase={email}
           onConfirm={handleDeleteAll}
           onClose={() => setShowDeleteAllConfirm(false)}
         />

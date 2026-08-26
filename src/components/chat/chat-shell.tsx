@@ -22,6 +22,7 @@ interface ChatShellProps {
 export default function ChatShell({ initialSessions, isOwner }: ChatShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
+  const openDrawer = useCallback(() => setIsDrawerOpen(true), []);
   // Escape đóng ngăn kéo, giống ChatMenu và các hộp thoại khác trong dự án.
   useEffect(() => {
     if (!isDrawerOpen) return;
@@ -39,6 +40,7 @@ export default function ChatShell({ initialSessions, isOwner }: ChatShellProps) 
         isOwner={isOwner}
         isDrawerOpen={isDrawerOpen}
         onCloseDrawer={closeDrawer}
+        onOpenDrawer={openDrawer}
       />
 
       {/* Nền mờ: z-40 nằm trên ChatMenu (z-30) nên nút "⋮" không đè lên ngăn

@@ -12,10 +12,11 @@ import {
   sharedChats,
   type SharedMessage,
 } from "@/db/schema";
-import { eq, and, desc, asc , isNotNull } from "drizzle-orm";
+import { eq, and, desc, asc , isNotNull, ilike } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
+import { snippetAround } from "@/lib/search-snippet";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -263,6 +264,81 @@ export type SharedChatSummary = {
  * Mỗi lần gọi tạo một link MỚI. Hai lần bấm ở hai thời điểm là hai nội dung
  * khác nhau; gộp chung vào một link thì một trong hai phải bị bóp méo.
  */
+export type ChatSearchResult = {
+  chatId: string;
+  title: string;
+  /** Đoạn chữ quanh chỗ khớp trong tin nhắn; null nghĩa là khớp ở TIÊU ĐỀ. */
+  snippet: string | null;
+  createdAt: Date;
+};
+
+/** Trần kết quả. Đủ để tìm thấy thứ cần, đủ ít để không dựng cả một trang. */
+const SEARCH_LIMIT = 30;
+/**
+ * Tìm trong TIÊU ĐỀ lẫn NỘI DUNG tin nhắn của người đang đăng nhập.
+ *
+ * Trước đây ô tìm kiếm chỉ lọc tiêu đề, chạy ở client, trên đúng danh sách đã
+ * tải sẵn — nên tìm một câu đã từng hỏi là chuyện bất khả thi.
+ *
+ * Dùng ILIKE chứ không phải full-text search của Postgres: full-text cần một
+ * cấu hình ngôn ngữ, mà cấu hình tiếng Việt thì Postgres không có sẵn — dùng
+ * `english` sẽ cắt từ sai và bỏ dấu sai. ILIKE khớp đúng chuỗi người ta gõ,
+ * kể cả dấu, và ở quy mô này (vài chục đoạn chat) thì không cần nhanh hơn.
+ *
+ * Đổi lại: có dấu phải gõ có dấu. Nếu sau này cần tìm không dấu thì hướng đi là
+ * extension `unaccent`, không phải đổi sang full-text.
+ */
+export async function searchChats(query: string): Promise<ChatSearchResult[]> {
+  const user = await getRequiredUser();
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  // Thoát ký tự đặc biệt của LIKE, nếu không thì gõ "%" ra toàn bộ đoạn chat và
+  // "_" khớp bừa một ký tự bất kỳ.
+  const pattern = `%${trimmed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+
+  const [byTitle, byContent] = await Promise.all([
+    db
+      .select({ chatId: chats.id, title: chats.title, createdAt: chats.createdAt })
+      .from(chats)
+      .where(and(eq(chats.userId, user.id), ilike(chats.title, pattern)))
+      .orderBy(desc(chats.createdAt))
+      .limit(SEARCH_LIMIT),
+
+    db
+      .select({
+        chatId: chats.id,
+        title: chats.title,
+        createdAt: chats.createdAt,
+        content: messages.content,
+      })
+      .from(messages)
+      .innerJoin(chats, eq(chats.id, messages.chatId))
+      .where(and(eq(chats.userId, user.id), ilike(messages.content, pattern)))
+      .orderBy(desc(messages.createdAt))
+      .limit(SEARCH_LIMIT),
+  ]);
+
+  // Gộp bằng Map để một đoạn chat chỉ hiện MỘT lần dù khớp ở nhiều tin nhắn.
+  // Tiêu đề vào trước nên nếu khớp cả hai kiểu thì hiện dạng khớp tiêu đề —
+  // đó là kiểu khớp mạnh hơn.
+  const merged = new Map<string, ChatSearchResult>();
+  for (const row of byTitle) {
+    merged.set(row.chatId, { ...row, snippet: null });
+  }
+  for (const row of byContent) {
+    if (merged.has(row.chatId)) continue;
+    merged.set(row.chatId, {
+      chatId: row.chatId,
+      title: row.title,
+      createdAt: row.createdAt,
+      snippet: snippetAround(row.content, trimmed),
+    });
+  }
+
+  return [...merged.values()].slice(0, SEARCH_LIMIT);
+}
+
 export type FeedbackEntry = {
   messageId: string;
   chatId: string;
