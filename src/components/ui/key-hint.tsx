@@ -23,7 +23,11 @@ export default function KeyHint({ keys }: { keys: string[] }) {
       {keys.map((key) => (
         <kbd
           key={key}
-          className="rounded border px-1 py-px text-[10px] leading-none font-sans"
+          // 11px chứ không phải 10: ở 10px thì "Ctrl" và "Shift" đọc ra thành
+          // một vệt xám, mà nhãn phím tắt vô nghĩa nếu phải nheo mắt mới đọc
+          // được. Vẫn nhỏ hơn chữ chính (14px) để nó là chú thích, không tranh
+          // chỗ với tên nút.
+          className="rounded border px-1.5 py-0.5 text-[11px] leading-none font-sans"
           style={{
             borderColor: "var(--nc-sb-border)",
             color: "var(--nc-sb-muted)",
