@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+// CSS của KaTeX. Nạp toàn cục vì chỗ hiển thị công thức nằm trong danh sách tin
+// nhắn được dựng lại liên tục lúc stream — nạp theo component thì mỗi lần dựng
+// lại là một lần chèn style.
+import "katex/dist/katex.min.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import Script from "next/script";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";

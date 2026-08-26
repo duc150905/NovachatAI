@@ -9,6 +9,7 @@ import {
 } from "@/lib/markdown/parse-markdown";
 import { pdfStyles } from "./styles";
 import { PDF_MONO_FONT_FAMILY } from "./fonts";
+import { texToText } from "@/lib/markdown/tex-to-text";
 import { stripEmoji } from "./strip-emoji";
 
 /**
@@ -156,6 +157,23 @@ function inline(nodes: PhrasingContent[], key: string, defs: Definitions): React
             {node.value}
           </Text>
         );
+      // react-pdf không vẽ được toán, nên đổi công thức sang chữ đọc được và
+      // dựng như code nội dòng. Thiếu nhánh này thì node math rơi xuống default
+      // và biến mất khỏi bản PDF — mất hẳn thông tin, tệ hơn in ra thô.
+      case "inlineMath":
+        return (
+          <Text
+            key={k}
+            style={{
+              backgroundColor: "#f4f4f5",
+              fontSize: 9.5,
+              fontFamily: PDF_MONO_FONT_FAMILY,
+              fontStyle: "normal",
+            }}
+          >
+            {texToText(node.value)}
+          </Text>
+        );
       case "link":
         // In kèm URL trong ngoặc: PDF không bấm được như trang web, nên giấu địa
         // chỉ đi là làm mất hẳn thông tin.
@@ -248,6 +266,14 @@ function blocks(nodes: RootContent[], key: string, defs: Definitions): ReactElem
         );
         break;
       }
+      // Công thức đứng riêng một khối: dựng như một khối code một dòng. Tách
+      // khỏi văn xuôi để vẫn nhìn ra là công thức, dù không vẽ được toán thật.
+      case "math":
+        return (
+          <View key={k} style={pdfStyles.codeBlock}>
+            <Text>{texToText(node.value)}</Text>
+          </View>
+        );
       case "code":
         // Từng cấm ngắt trang khi khối có ≤30 dòng NGUỒN, để không bị xé đôi.
         // Nhưng số dòng nguồn không phải là chiều cao thật sau khi hiển thị:

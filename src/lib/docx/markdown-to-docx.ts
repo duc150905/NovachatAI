@@ -19,6 +19,7 @@ import {
   type Definitions,
 } from "@/lib/markdown/parse-markdown";
 import { CODE_STYLE_ID } from "./styles";
+import { texToText } from "@/lib/markdown/tex-to-text";
 
 /**
  * Font đơn cách cho code. "Courier New" thay vì một font đẹp hơn vì nó có sẵn
@@ -72,6 +73,12 @@ function flatten(
         break;
       case "inlineCode":
         out.push(runOf(node.value, { ...marks, code: true }));
+        break;
+      // Word không vẽ được công thức (thư viện docx không sinh OMML), nên đổi
+      // sang chữ đọc được. Không có nhánh này thì node math rơi xuống default
+      // và biến mất khỏi tài liệu — mất hẳn thông tin, tệ hơn cả in ra thô.
+      case "inlineMath":
+        out.push(runOf(texToText(node.value), { ...marks, code: true }));
         break;
       case "break":
         out.push(new TextRun({ break: 1 }));
@@ -227,6 +234,17 @@ function blocks(
         break;
       }
 
+      // Công thức đứng riêng một khối. Dựng như một dòng code: Word không vẽ
+      // được toán, nên thứ tốt nhất làm được là chữ đọc được ở font đơn cách,
+      // tách khỏi văn xuôi để vẫn nhìn ra đó là công thức.
+      case "math":
+        out.push(
+          new Paragraph({
+            style: CODE_STYLE_ID,
+            children: [new TextRun(texToText(node.value))],
+          })
+        );
+        break;
       case "code":
         // Mỗi dòng một Paragraph: Word không có khái niệm "khối code", và một
         // Paragraph chứa cả khối sẽ bị bẻ dòng theo lề thay vì giữ nguyên xuống

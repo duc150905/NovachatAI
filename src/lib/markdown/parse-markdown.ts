@@ -1,6 +1,7 @@
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import type { Definition, Root, RootContent } from "mdast";
 
 /**
@@ -14,7 +15,11 @@ import type { Definition, Root, RootContent } from "mdast";
  * hai bộ dựng cố tình nằm riêng.
  */
 export function parseMarkdown(markdown: string): Root {
-  return unified().use(remarkParse).use(remarkGfm).parse(markdown) as Root;
+  // remarkMath phải nằm Ở ĐÂY chứ không chỉ ở bộ dựng màn hình. Nó biến
+  // "$...$" thành node inlineMath/math; thiếu nó thì PDF và Word nhìn thấy dấu
+  // đô la như chữ thường và in ra nguyên xi — đúng lỗi mà system prompt từng
+  // phải cấm LaTeX để né.
+  return unified().use(remarkParse).use(remarkGfm).use(remarkMath).parse(markdown) as Root;
 }
 
 /**
