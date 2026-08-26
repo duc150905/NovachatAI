@@ -12,9 +12,10 @@ import {
   sharedChats,
   type SharedMessage,
 } from "@/db/schema";
-import { eq, and, desc, asc , isNotNull, ilike } from "drizzle-orm";
+import { eq, and, desc, asc , isNotNull, ilike, sql } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
 
@@ -172,6 +173,41 @@ export async function deleteAllChatSessions() {
 
   revalidatePath("/chat");
   return { count: deleted.length };
+}
+
+/**
+ * Xoá TÀI KHOẢN kèm toàn bộ dữ liệu, rồi đăng xuất.
+ *
+ * Vì sao xoá thẳng `auth.users` bằng SQL thay vì gọi API admin của Supabase:
+ * `supabase.auth.admin.deleteUser` đòi service role key, mà dự án này cố ý
+ * không giữ khoá đó (xem AGENTS.md). `DATABASE_URL` dùng vai trò `postgres`
+ * nên xoá thẳng được — và đã kiểm: cả 8 khoá ngoại trỏ tới `auth.users`
+ * (identities, sessions, one_time_tokens, mfa_factors, webauthn…) đều
+ * ON DELETE CASCADE, nên không sót lại gì trong schema auth.
+ *
+ * Vì sao cần tính năng này: `chats.user_id` KHÔNG có khoá ngoại tới
+ * `auth.users` — hai schema khác nhau, Supabase quản lý riêng — nên xoá tài
+ * khoản bằng dashboard sẽ để lại toàn bộ đoạn chat nằm đó vĩnh viễn, không ai
+ * với tới được. Đúng 74 đoạn chat trong database này ra đời như vậy.
+ *
+ * Thứ tự có chủ đích: xoá dữ liệu app → đăng xuất → xoá bản ghi auth. Đăng
+ * xuất TRƯỚC khi xoá user vì lúc đó phiên vẫn còn hợp lệ nên cookie mới được
+ * dọn sạch; làm ngược lại thì signOut gọi vào một phiên đã bị cascade xoá mất.
+ */
+export async function deleteAccount() {
+  const user = await getRequiredUser();
+
+  // Tin nhắn, tệp đính kèm và link công khai tự đi theo nhờ CASCADE trên
+  // khoá ngoại của chính chúng.
+  await db.delete(chats).where(eq(chats.userId, user.id));
+
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+
+  await db.execute(sql`delete from auth.users where id = ${user.id}`);
+
+  revalidatePath("/", "layout");
+  redirect("/");
 }
 
 export async function deleteChatSession(chatId: string) {

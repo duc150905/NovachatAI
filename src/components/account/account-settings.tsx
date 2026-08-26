@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, KeyRound, Link2, Loader2, Trash2 } from "lucide-react";
+import { ArrowLeft, KeyRound, Link2, Loader2, Trash2, UserX } from "lucide-react";
 import { changePassword } from "@/app/(auth)/actions";
-import { deleteAllChatSessions } from "@/app/chat/actions";
+import { deleteAccount, deleteAllChatSessions } from "@/app/chat/actions";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -38,6 +38,8 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
 
   const [showPublicLinks, setShowPublicLinks] = useState(false);
   const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] = useState(false);
+  const [isDeletingAccount, startDeleteAccountTransition] = useTransition();
 
   const handleChangePassword = (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +63,15 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
       showToast(
         count === 0 ? "Không có cuộc trò chuyện nào để xoá." : `Đã xoá ${count} cuộc trò chuyện.`
       );
+    });
+  };
+
+  const handleDeleteAccount = () => {
+    setShowDeleteAccountConfirm(false);
+    // Không có toast báo thành công: action tự chuyển hướng ra trang chủ, nên
+    // component này bị gỡ trước khi kịp hiện gì.
+    startDeleteAccountTransition(async () => {
+      await deleteAccount();
     });
   };
 
@@ -191,10 +202,44 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
             {isDeleting && <Loader2 className="h-4 w-4 animate-spin" />}
             Xoá toàn bộ
           </button>
+
+          {/* Tách khỏi "xoá toàn bộ" bằng một đường kẻ, trong cùng vùng nguy
+              hiểm: hai việc khác nhau về mức độ và người dùng phải thấy rõ
+              điều đó — một cái giữ lại tài khoản, một cái thì không. */}
+          <div className="pt-3 mt-1 border-t" style={{ borderColor: "rgba(239,68,68,.25)" }}>
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-red-400">
+              <UserX className="h-4 w-4" /> Xoá tài khoản
+            </h2>
+            <p className="mt-2 text-[14px] leading-relaxed" style={{ color: "var(--nc-sb-muted)" }}>
+              Xoá vĩnh viễn tài khoản này cùng toàn bộ dữ liệu. Bạn sẽ bị đăng xuất ngay
+              và không đăng nhập lại được bằng tài khoản này.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowDeleteAccountConfirm(true)}
+              disabled={isDeletingAccount}
+              className="mt-3 flex items-center gap-2 rounded-full px-5 py-2.5 text-[14px] text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              style={{ backgroundColor: "#ef4444" }}
+            >
+              {isDeletingAccount && <Loader2 className="h-4 w-4 animate-spin" />}
+              Xoá tài khoản
+            </button>
+          </div>
         </section>
       </div>
 
       {showPublicLinks && <PublicLinksDialog onClose={() => setShowPublicLinks(false)} />}
+
+      {showDeleteAccountConfirm && (
+        <ConfirmDialog
+          title="Xoá tài khoản"
+          message="Tài khoản và toàn bộ dữ liệu sẽ bị xoá vĩnh viễn. Bạn sẽ bị đăng xuất ngay lập tức và không đăng nhập lại được bằng tài khoản này."
+          confirmLabel="Xoá tài khoản"
+          requirePhrase={email}
+          onConfirm={handleDeleteAccount}
+          onClose={() => setShowDeleteAccountConfirm(false)}
+        />
+      )}
 
       {showDeleteAllConfirm && (
         <ConfirmDialog
