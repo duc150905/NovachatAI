@@ -59,10 +59,42 @@ export async function ensureTestSchema() {
     CREATE SCHEMA IF NOT EXISTS auth;
     CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid
       LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+    -- Bản tối giản của auth.users: chỉ cần cột id để migration 0016 gắn được
+    -- khoá ngoại. Postgres thuần không có schema auth như Supabase.
+    CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
   `);
 
   await migrate(testDb, { migrationsFolder: "supabase/migrations" });
+  await seedTestUsers();
   ready = true;
+}
+
+/**
+ * Id người dùng mà bộ test dùng tới.
+ *
+ * Từ migration 0016, `chats.user_id` có khoá ngoại tới `auth.users` — nên một
+ * test chèn chat với id chưa có ở đây sẽ hỏng ngay với lỗi vi phạm khoá ngoại.
+ *
+ * Cố ý KHÔNG bắt từng file test tự tạo người dùng: sáu id này là hằng số, và
+ * khi thiếu thì test đỏ ngay lập tức kèm thông báo rõ ràng — không phải kiểu
+ * hỏng âm thầm. Thêm id mới trong test thì thêm vào đây.
+ */
+const TEST_USER_IDS = [
+  "11111111-1111-4111-8111-111111111111",
+  "22222222-2222-4222-8222-222222222222",
+  "11111111-1111-1111-1111-111111111111",
+  "22222222-2222-2222-2222-222222222222",
+  "39c5daf1-6865-4898-b864-0ab69ba23a56",
+];
+
+/**
+ * Người dùng test KHÔNG bị xoá giữa các lần chạy: `resetTables` chỉ TRUNCATE
+ * bảng của app, không đụng tới schema auth. Nên chỉ cần gieo một lần.
+ */
+async function seedTestUsers() {
+  for (const id of TEST_USER_IDS) {
+    await client`insert into auth.users (id) values (${id}) on conflict do nothing`;
+  }
 }
 
 /**
