@@ -21,6 +21,7 @@ import ConfirmDialog from "./confirm-dialog";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import KeyHint from "@/components/ui/key-hint";
 import {
   LogOut,
   Loader2,
@@ -483,7 +484,10 @@ export default function ChatSidebar({
             ) : (
               <Plus className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
             )}
-            <span>Cuộc trò chuyện mới</span>
+            <span className="flex-1 text-left">Cuộc trò chuyện mới</span>
+            {/* Hiện phím tắt ngay tại nút: đây là chỗ duy nhất người dùng nhìn
+                khi họ đang muốn làm đúng việc này. */}
+            <KeyHint keys={["mod", "shift", "O"]} />
           </button>
 
           <div className="flex items-center gap-2 rounded-lg h-9 max-sm:h-11 px-2">
@@ -497,6 +501,9 @@ export default function ChatSidebar({
               className="flex-1 bg-transparent border-0 outline-none text-[14px] focus:ring-0 min-w-0"
               style={{ color: "var(--nc-msg-text)" }}
             />
+            {/* Ẩn khi đang gõ: lúc đó người dùng đã ở trong ô rồi, nhắc cách mở
+                ô là thừa — và chỗ đó cần cho chính chữ họ đang gõ. */}
+            {!searchQuery && <KeyHint keys={["mod", "K"]} />}
           </div>
         </div>
       )}
