@@ -4,7 +4,14 @@ import { useState, useTransition, useCallback, useEffect } from "react";
 import NovaLogo from "@/components/nova-logo";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { createChatSession, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import {
+  createChatSession,
+  deleteChatSession,
+  renameChatSession,
+  searchChats,
+  togglePinChatSession,
+  type ChatSearchResult,
+} from "@/app/chat/actions";
 import { logout } from "@/app/(auth)/actions";
 import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
@@ -13,6 +20,7 @@ import PublicLinksDialog from "./public-links-dialog";
 import ConfirmDialog from "./confirm-dialog";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
+import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import {
   LogOut,
   Loader2,
@@ -38,6 +46,8 @@ interface ChatSidebarProps {
    * lối đi mà người ta không mở được.
    */
   isOwner: boolean;
+  /** Mở ngăn kéo — cần cho Ctrl+K khi ô tìm kiếm đang bị ngăn kéo che. */
+  onOpenDrawer: () => void;
   isDrawerOpen: boolean;
   onCloseDrawer: () => void;
 }
@@ -49,7 +59,13 @@ const SIDEBAR_WIDTH = 300;
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
 
-export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, onCloseDrawer }: ChatSidebarProps) {
+export default function ChatSidebar({
+  initialSessions,
+  isOwner,
+  isDrawerOpen,
+  onCloseDrawer,
+  onOpenDrawer,
+}: ChatSidebarProps) {
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
@@ -78,6 +94,17 @@ export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, on
   }, [togglePos]);
   const [isNarrow, setIsNarrow] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>("");
+  /**
+   * Kết quả tìm kiếm, GẮN LIỀN với truy vấn đã sinh ra nó.
+   *
+   * Giữ kèm `query` thay vì chỉ mảng kết quả: nhờ vậy phần render biết được
+   * kết quả đang có là của lượt gõ hiện tại hay của lượt trước. Không có nó thì
+   * gõ thêm một chữ sẽ thấy kết quả cũ đứng đó như thể là kết quả mới.
+   */
+  const [searchState, setSearchState] = useState<{
+    query: string;
+    results: ChatSearchResult[];
+  } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [showThemeSubmenu, setShowThemeSubmenu] = useState<boolean>(false);
@@ -244,11 +271,62 @@ export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, on
     setShowLogoutConfirm(true);
   }, []);
 
-  // Danh sách phẳng: chat đã ghim tự nổi lên đầu nhờ orderBy trong
-  // getChatSessions(), không cần tách mục riêng.
-  const filteredSessions = sessions.filter((s) =>
-    s.title.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  /**
+   * Tìm kiếm chạy Ở SERVER, tra cả tiêu đề lẫn nội dung tin nhắn.
+   *
+   * Trước đây chỗ này lọc `sessions` ngay tại client theo tiêu đề — nghĩa là
+   * tìm một câu đã từng hỏi thì không bao giờ ra, vì nội dung tin nhắn chưa hề
+   * có mặt ở client.
+   *
+   * Hoãn 250ms rồi mới gọi: gõ "thuật toán" là 9 lần nhấn phím, tức 9 vòng gọi
+   * server nếu gọi ngay mỗi ký tự. `cancelled` chặn kết quả của lượt gõ cũ ghi
+   * đè lên lượt mới khi hai request về không đúng thứ tự.
+   */
+  useEffect(() => {
+    const query = searchQuery.trim();
+    // Không gọi setState ở đây: phần render đã tự bỏ qua kết quả cũ khi `query`
+    // không khớp, nên không cần dọn state — mà gọi setState thẳng trong thân
+    // effect cũng là thứ React nói rõ là không nên.
+    if (!query) return;
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await searchChats(query);
+        if (!cancelled) setSearchState({ query, results });
+      } catch (err) {
+        console.error("Lỗi tìm kiếm:", err);
+        if (!cancelled) setSearchState({ query, results: [] });
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery]);
+
+  /**
+   * Ctrl/Cmd+K đưa con trỏ vào ô tìm kiếm.
+   *
+   * Trên điện thoại ô đó nằm trong ngăn kéo đang đóng, nên phải mở ngăn kéo
+   * trước rồi mới focus — và focus phải hoãn một nhịp, vì lúc gọi thì ô nhập
+   * chưa có mặt trong DOM. Bàn phím ngoài cắm vào máy tính bảng là có thật, nên
+   * nhánh này không phải chuyện lý thuyết.
+   */
+  const focusSearch = useCallback(() => {
+    if (isCollapsed && !isDrawerOpen) onOpenDrawer();
+    requestAnimationFrame(() => {
+      document.getElementById("sidebar-search")?.focus();
+    });
+  }, [isCollapsed, isDrawerOpen, onOpenDrawer]);
+
+  useKeyboardShortcuts({ onSearch: focusSearch, onNewChat: handleNewChat });
+
+  const isSearchMode = searchQuery.trim().length > 0;
+  // null = chưa có kết quả cho ĐÚNG truy vấn đang gõ, tức là đang tìm.
+  const searchResults =
+    searchState?.query === searchQuery.trim() ? searchState.results : null;
 
   const fullName =
     user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Người dùng";
@@ -427,7 +505,7 @@ export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, on
       <div className="flex-1 overflow-y-auto px-2 pb-2">
         {!isCompact && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
-            Gần đây
+            {isSearchMode ? "Kết quả tìm kiếm" : "Gần đây"}
           </p>
         )}
 
@@ -436,13 +514,64 @@ export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, on
             nhau nên nhìn vào không phân biệt được chat nào với chat nào — phải
             rê chuột từng cái đọc tooltip mới biết. Đổi lại nó chiếm gần hết
             chiều cao sidebar. Muốn chọn đoạn chat thì mở sidebar ra. */}
-        {isCompact ? null : filteredSessions.length === 0 ? (
+        {isCompact ? null : isSearchMode ? (
+          /* Kết quả tìm kiếm dựng riêng, KHÔNG dùng SidebarChatItem: thẻ đó có
+             menu đổi tên / ghim / xoá, mà ở chế độ tìm kiếm thứ người ta cần là
+             ĐỌC đoạn trích rồi bấm vào — quản lý đoạn chat thì quay lại danh
+             sách thường. */
+          searchResults === null ? (
+            <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
+              Đang tìm…
+            </p>
+          ) : searchResults.length === 0 ? (
+            <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
+              Không tìm thấy kết quả
+            </p>
+          ) : (
+            <div className="space-y-0.5">
+              {searchResults.map((result) => (
+                <Link
+                  key={result.chatId}
+                  href={`/chat/${result.chatId}`}
+                  onClick={onCloseDrawer}
+                  className="block rounded-lg px-2 py-2 transition-colors"
+                  style={{
+                    backgroundColor:
+                      activeChatId === result.chatId ? "var(--nc-sb-active)" : "transparent",
+                  }}
+                  onMouseEnter={(e) => {
+                    if (activeChatId !== result.chatId)
+                      e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)";
+                  }}
+                  onMouseLeave={(e) => {
+                    if (activeChatId !== result.chatId)
+                      e.currentTarget.style.backgroundColor = "transparent";
+                  }}
+                >
+                  <p className="truncate text-[14px]" style={{ color: "var(--nc-sb-text)" }}>
+                    {result.title}
+                  </p>
+                  {/* Không có đoạn trích nghĩa là khớp ở TIÊU ĐỀ — chính dòng
+                      trên đã là chỗ khớp rồi, thêm gì nữa cũng thừa. */}
+                  {result.snippet && (
+                    <p
+                      className="mt-0.5 line-clamp-2 text-[12px] leading-snug"
+                      style={{ color: "var(--nc-sb-muted)" }}
+                    >
+                      {result.snippet}
+                    </p>
+                  )}
+                </Link>
+              ))}
+            </div>
+          )
+        ) : sessions.length === 0 ? (
           <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
-            {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
+            Chưa có cuộc trò chuyện nào
           </p>
         ) : (
           <div className="space-y-0.5">
-            {filteredSessions.map((session) => (
+            {sessions.map((session) => (
               <SidebarChatItem
                 key={session.id}
                 session={session}
