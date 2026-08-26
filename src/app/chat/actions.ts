@@ -2,6 +2,7 @@
 
 import { db } from "@/db";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
+import { isOwner } from "@/lib/owner";
 import {
   chats,
   messages,
@@ -11,7 +12,7 @@ import {
   sharedChats,
   type SharedMessage,
 } from "@/db/schema";
-import { eq, and, desc, asc } from "drizzle-orm";
+import { eq, and, desc, asc , isNotNull } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
@@ -151,6 +152,27 @@ export async function getChatAttachments(chatId: string): Promise<MessageAttachm
 }
 
 // 4. Xóa một phiên chat (sẽ tự động cascade xóa hết tin nhắn liên quan)
+/**
+ * Xoá TOÀN BỘ đoạn chat của người dùng hiện tại.
+ *
+ * Tin nhắn và link công khai tự đi theo nhờ ON DELETE CASCADE trên khoá ngoại
+ * (xem schema.ts) — không xoá tay từng bảng, vì làm vậy thì thêm một bảng mới
+ * tham chiếu tới chats là quên ngay chỗ này.
+ *
+ * KHÔNG đụng tới tài khoản: đây là "xoá dữ liệu", không phải "xoá tài khoản".
+ */
+export async function deleteAllChatSessions() {
+  const user = await getRequiredUser();
+
+  const deleted = await db
+    .delete(chats)
+    .where(eq(chats.userId, user.id))
+    .returning({ id: chats.id });
+
+  revalidatePath("/chat");
+  return { count: deleted.length };
+}
+
 export async function deleteChatSession(chatId: string) {
   const user = await getRequiredUser();
 
@@ -241,6 +263,62 @@ export type SharedChatSummary = {
  * Mỗi lần gọi tạo một link MỚI. Hai lần bấm ở hai thời điểm là hai nội dung
  * khác nhau; gộp chung vào một link thì một trong hai phải bị bóp méo.
  */
+export type FeedbackEntry = {
+  messageId: string;
+  chatId: string;
+  chatTitle: string;
+  content: string;
+  feedback: MessageFeedback;
+  feedbackReason: string | null;
+  model: string | null;
+  createdAt: Date;
+};
+
+/** Số phản hồi đọc một lần. Đủ nhiều để thấy xu hướng, đủ ít để trang không ì. */
+const FEEDBACK_PAGE_SIZE = 100;
+
+/**
+ * Mọi phản hồi like/dislike trong app, mới nhất trước — CHỈ chủ app đọc được.
+ *
+ * Có hàm này vì hộp thoại phản hồi nói với người dùng rằng ý kiến của họ "được
+ * gửi tới người phát triển NovaChat". Trước đó câu ấy gần như là nói dối: giá
+ * trị nằm im trong một cột và cách duy nhất để đọc là mở thẳng database.
+ *
+ * Trả về nội dung câu TRẢ LỜI của model, không trả về câu hỏi của người dùng.
+ * Phản hồi là ý kiến về câu trả lời, nên câu trả lời là thứ cần đọc; kéo theo
+ * cả phần người dùng gõ là đọc nhiều hơn mức việc này cần.
+ *
+ * Guard nằm ngay đây chứ không chỉ ở trang: server action là một endpoint, gọi
+ * thẳng được từ bên ngoài mà không đi qua trang nào.
+ */
+export async function getFeedbackEntries(): Promise<FeedbackEntry[]> {
+  const user = await getRequiredUser();
+  if (!isOwner(user.id)) {
+    throw new Error("Forbidden");
+  }
+
+  const rows = await db
+    .select({
+      messageId: messages.id,
+      chatId: messages.chatId,
+      chatTitle: chats.title,
+      content: messages.content,
+      feedback: messages.feedback,
+      feedbackReason: messages.feedbackReason,
+      model: messages.model,
+      createdAt: messages.createdAt,
+    })
+    .from(messages)
+    .innerJoin(chats, eq(chats.id, messages.chatId))
+    .where(isNotNull(messages.feedback))
+    .orderBy(desc(messages.createdAt))
+    .limit(FEEDBACK_PAGE_SIZE);
+
+  // Cột feedback là text ở tầng DB nên kiểu suy ra là string | null; ràng buộc
+  // CHECK trong migration mới là thứ bảo đảm nó chỉ có thể là "up" hoặc "down".
+  return rows.map((row) => ({ ...row, feedback: row.feedback as MessageFeedback }));
+}
+
 export async function createSharedChat(chatId: string): Promise<string> {
   const user = await getRequiredUser();
 

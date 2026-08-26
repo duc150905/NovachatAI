@@ -2,6 +2,8 @@ import { getChatSessions } from "./actions";
 import ChatShell from "@/components/chat/chat-shell";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
+import { createClient } from "@/lib/supabase/server";
+import { isOwner } from "@/lib/owner";
 import type { ChatSession } from "@/components/chat/sidebar-chat-item";
 
 export default async function ChatLayout({
@@ -10,6 +12,14 @@ export default async function ChatLayout({
   children: React.ReactNode;
 }) {
   // Lấy dữ liệu danh sách phiên chat trực tiếp từ Server trước khi render
+  // Tính ở server: biến môi trường xác định chủ app không được phép lọt xuống
+  // client. Truyền xuống một boolean thì id vẫn nằm nguyên ở server.
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const owner = isOwner(user?.id);
+
   let sessions: ChatSession[] = [];
   try {
     sessions = await getChatSessions();
@@ -21,7 +31,7 @@ export default async function ChatLayout({
     <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
       <ToastProvider>
         {/* Sidebar + nút mở ngăn kéo ở tầng điện thoại */}
-        <ChatShell initialSessions={sessions} />
+        <ChatShell initialSessions={sessions} isOwner={owner} />
 
         {/* Main chat area */}
         {/* Không chừa đệm ở đây: chỗ tránh nút "..." được đặt riêng trên khung
