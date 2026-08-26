@@ -7,6 +7,7 @@ import {
   Table,
   TableCell,
   TableRow,
+  TableLayoutType,
   TextRun,
   WidthType,
 } from "docx";
@@ -314,18 +315,79 @@ function listItems(
   return out;
 }
 
+/**
+ * Bề ngang dùng được của một trang A4 với lề mặc định của tài liệu, tính bằng
+ * DXA (1/20 point): 11906 - 1440 - 1440. Xem sectionProperties ở chat-document.
+ */
+const USABLE_WIDTH_DXA = 9026;
+
+/** Lấy chữ trần của một ô, chỉ để ước lượng nó cần bao nhiêu bề ngang. */
+function cellTextLength(cell: { children: unknown[] }): number {
+  let length = 0;
+  const walk = (nodes: unknown[]) => {
+    for (const node of nodes) {
+      const item = node as { value?: string; children?: unknown[] };
+      if (typeof item.value === "string") length += item.value.length;
+      if (Array.isArray(item.children)) walk(item.children);
+    }
+  };
+  walk(cell.children);
+  return length;
+}
+
+/**
+ * Chia bề ngang cho các cột theo lượng chữ chúng phải chứa.
+ *
+ * KHÔNG chia đều: một bảng "Trường hợp | Độ phức tạp | Giải thích" thì cột giải
+ * thích dài gấp mấy lần hai cột kia, chia đều là nó xuống dòng mỗi từ một dòng
+ * trong khi hai cột đầu bỏ trống nửa chỗ.
+ *
+ * Chặn dưới ở 6 và chặn trên ở 40 ký tự: không có chặn dưới thì một cột toàn ô
+ * rỗng co lại còn vài pixel, không có chặn trên thì một ô văn xuôi dài nuốt gần
+ * hết bảng.
+ */
+function columnWidths(node: Extract<RootContent, { type: "table" }>): number[] {
+  const count = Math.max(1, ...node.children.map((row) => row.children.length));
+  const weights = Array.from({ length: count }, (_, column) => {
+    const longest = Math.max(
+      0,
+      ...node.children.map((row) =>
+        row.children[column] ? cellTextLength(row.children[column]) : 0
+      )
+    );
+    return Math.min(40, Math.max(6, longest));
+  });
+
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const widths = weights.map((weight) => Math.round((USABLE_WIDTH_DXA * weight) / total));
+  // Dồn phần lẻ do làm tròn vào cột cuối, để tổng khớp đúng bề ngang trang.
+  widths[widths.length - 1] += USABLE_WIDTH_DXA - widths.reduce((s, w) => s + w, 0);
+  return widths;
+}
+
 function tableOf(
   node: Extract<RootContent, { type: "table" }>,
   defs: Definitions
 ): Table {
+  const widths = columnWidths(node);
   return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    // Bề ngang tính bằng DXA chứ không phải phần trăm, kèm layout FIXED và một
+    // lưới cột rõ ràng. Không có ba thứ này, thư viện docx xuất ra lưới mặc
+    // định 100 DXA mỗi cột (0,07 inch) và không ghi tblW lẫn tblLayout — Word
+    // phải tự đoán, và nó đoán ra đúng cái bảng bị bóp mà chủ dự án chụp lại.
+    width: { size: USABLE_WIDTH_DXA, type: WidthType.DXA },
+    layout: TableLayoutType.FIXED,
+    columnWidths: widths,
     rows: node.children.map(
       (row, rowIndex) =>
         new TableRow({
           children: row.children.map(
-            (cell) =>
+            (cell, cellIndex) =>
               new TableCell({
+                // Lặp lại bề ngang ở từng ô: Word đọc tblGrid để dựng bảng
+                // nhưng đọc tcW của ô khi tính lại lúc chỉnh sửa. Thiếu một
+                // trong hai thì bảng nhảy về autofit ngay lần chạm đầu tiên.
+                width: { size: widths[cellIndex] ?? 0, type: WidthType.DXA },
                 children: [
                   new Paragraph({
                     // Hàng đầu là tiêu đề bảng — in đậm để phân biệt.
