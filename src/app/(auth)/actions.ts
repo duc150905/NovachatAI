@@ -136,6 +136,50 @@ export async function requestPasswordReset(email: string, origin: string) {
   };
 }
 
+/**
+ * Đổi mật khẩu từ trang tài khoản, có kiểm mật khẩu HIỆN TẠI.
+ *
+ * Khác `updatePassword` bên dưới: hàm đó dành cho link khôi phục trong email,
+ * nơi người dùng theo định nghĩa là đã quên mật khẩu cũ. Ở trang tài khoản thì
+ * họ nhớ, và bắt nhập lại là lớp chặn cho tình huống rất thật: một máy đăng
+ * nhập sẵn bị người khác ngồi vào. Supabase mặc định CHO PHÉP đổi mật khẩu chỉ
+ * với phiên đăng nhập hợp lệ, nên lớp chặn này phải do app tự dựng.
+ *
+ * Kiểm bằng cách đăng nhập lại với mật khẩu cũ. Việc đó tạo một phiên mới cho
+ * chính người đó — vô hại, và là cách duy nhất xác minh được mật khẩu qua API
+ * công khai của Supabase.
+ */
+export async function changePassword(currentPassword: string, newPassword: string) {
+  if (newPassword.length < 6) {
+    return { error: "Mật khẩu mới phải có ít nhất 6 ký tự." };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user?.email) {
+    return { error: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." };
+  }
+
+  const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword,
+  });
+
+  if (wrongCurrent) {
+    return { error: "Mật khẩu hiện tại không đúng." };
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { success: true, message: "Đã đổi mật khẩu." };
+}
+
 // Đặt mật khẩu mới (chỉ chạy được khi đã có phiên đăng nhập từ link khôi phục)
 export async function updatePassword(password: string) {
   if (password.length < 6) {

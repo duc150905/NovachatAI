@@ -23,10 +23,19 @@ import {
   Plus,
   PanelLeft,
   Link2,
+  MessageSquareHeart,
 } from "lucide-react";
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
+  /**
+   * Chủ app thấy thêm lối vào trang Phản hồi.
+   *
+   * Chỉ là chuyện HIỂN THỊ. Trang đó tự kiểm quyền lần nữa và trả 404 cho người
+   * khác, nên giấu mục menu không phải là lớp bảo vệ — chỉ là không bày ra một
+   * lối đi mà người ta không mở được.
+   */
+  isOwner: boolean;
   isDrawerOpen: boolean;
   onCloseDrawer: () => void;
 }
@@ -38,7 +47,7 @@ const SIDEBAR_WIDTH = 300;
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
 
-export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDrawer }: ChatSidebarProps) {
+export default function ChatSidebar({ initialSessions, isOwner, isDrawerOpen, onCloseDrawer }: ChatSidebarProps) {
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
@@ -483,6 +492,37 @@ export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDraw
                 </div>
               ) : (
                 <div className="space-y-0.5">
+                  {/* Trang tài khoản, KHÔNG phải hộp thoại: nó chứa form đổi mật
+                      khẩu và một vùng xoá dữ liệu — quá nhiều thứ cho một popup
+                      rộng 256px neo ở góc màn hình. Đóng ngăn kéo luôn, vì trên
+                      điện thoại điều hướng xong mà ngăn kéo còn che thì phải bấm
+                      thêm một lần nữa mới thấy trang vừa mở. */}
+                  <Link
+                    href="/chat/account"
+                    onClick={() => {
+                      setShowSettings(false);
+                      onCloseDrawer();
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                  >
+                    <Settings className="h-4 w-4 text-nc-muted" />
+                    <span>Tài khoản</span>
+                  </Link>
+
+                  {isOwner && (
+                    <Link
+                      href="/chat/feedback"
+                      onClick={() => {
+                        setShowSettings(false);
+                        onCloseDrawer();
+                      }}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                    >
+                      <MessageSquareHeart className="h-4 w-4 text-nc-muted" />
+                      <span>Phản hồi</span>
+                    </Link>
+                  )}
+
                   {/* Cùng chỗ Gemini đặt ("Settings & help → Your public links"):
                       link chia sẻ là vật thể riêng, sống độc lập với đoạn chat
                       sinh ra nó, nên chỗ quản nó không nằm trong menu đoạn chat. */}

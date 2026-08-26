@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
 import type { ModelTier } from "./models";
 import type { RateLimitReason } from "./rate-limit-notice";
+import { isOwner } from "./owner";
 
 /**
  * Trần số lượt gọi model, để một người — hoặc một script — không vét sạch hạn
@@ -141,11 +142,6 @@ export type RateLimitDecision =
        */
       alternative: ModelTier | null;
     };
-
-function isOwner(userId: string): boolean {
-  const owner = process.env.RATE_LIMIT_OWNER_USER_ID?.trim();
-  return owner !== undefined && owner !== "" && owner === userId;
-}
 
 /**
  * Kiểm tra rồi cộng dồn. Trả về quyết định cho MỘT request.
