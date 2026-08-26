@@ -199,7 +199,18 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
           stopPending();
           showToast(failureMessage);
         } finally {
-          if (objectUrl) URL.revokeObjectURL(objectUrl);
+          // KHÔNG thu hồi ngay. Trên Android Chrome, lượt tải bắt đầu KHÔNG
+          // đồng bộ với link.click(): thu hồi blob ngay sau cú click là huỷ
+          // luôn lượt tải đó — im lặng, không báo lỗi, không có tệp nào. Trên
+          // máy tính lượt tải bắt đầu ngay nên lỗi này không bao giờ lộ ra, và
+          // đó là lý do nó sống sót qua mọi lần kiểm trước đây.
+          //
+          // 60 giây là thừa sức cho trình duyệt đọc xong blob, mà cái giá chỉ
+          // là giữ một tệp trong bộ nhớ thêm một phút.
+          if (objectUrl) {
+            const url = objectUrl;
+            setTimeout(() => URL.revokeObjectURL(url), 60_000);
+          }
         }
       });
     },

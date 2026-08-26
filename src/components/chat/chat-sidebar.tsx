@@ -27,6 +27,8 @@ import {
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
+  isDrawerOpen: boolean;
+  onCloseDrawer: () => void;
 }
 
 const COLLAPSED_WIDTH = 68;
@@ -36,7 +38,7 @@ const SIDEBAR_WIDTH = 300;
 // bắt đầu bị bóp lại. 1024 là mốc quy ước gần nhất.
 const NARROW_QUERY = "(max-width: 1023px)";
 
-export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
+export default function ChatSidebar({ initialSessions, isDrawerOpen, onCloseDrawer }: ChatSidebarProps) {
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
@@ -130,8 +132,13 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
     });
   }, [isNarrow]);
 
+  // Mọi lối điều hướng ra khỏi thanh bên đều phải đóng ngăn kéo: chọn xong mà
+  // ngăn kéo vẫn che màn hình thì người dùng phải bấm thêm một lần nữa mới thấy
+  // thứ mình vừa chọn. Ở tầng máy tính onCloseDrawer là no-op vì ngăn kéo vốn
+  // đã đóng, nên không cần rẽ nhánh theo chiều rộng màn hình.
   const handleNewChat = useCallback(() => {
     if (creatingId || isPending) return;
+    onCloseDrawer();
     setCreatingId(true);
     startTransition(async () => {
       try {
@@ -148,7 +155,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         setCreatingId(false);
       }
     });
-  }, [creatingId, isPending, router]);
+  }, [creatingId, isPending, router, onCloseDrawer]);
 
   const handleDeleteChat = useCallback(
     (chatId: string) => {
@@ -229,12 +236,38 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
   const email = user?.email || "";
   const initialLetter = fullName.charAt(0).toUpperCase();
 
+  // "Thu về dạng icon" và "ngăn kéo đang mở" là hai chuyện khác nhau: ở 375px
+  // thì isCollapsed luôn true (375 < 1024), nên nếu render theo isCollapsed thì
+  // ngăn kéo mở ra sẽ RỖNG — không danh sách, không tìm kiếm, không nút tạo mới.
+  //
+  // Ngăn kéo chỉ mở được ở tầng ≤639px, nên "đang mở" tự nó đã là tín hiệu
+  // "đang ở điện thoại và phải hiện đầy đủ". Không cần media query thứ hai.
+  const isCompact = isCollapsed && !isDrawerOpen;
+
   // ── Render ────────────────────────────────────────────
   return (
     <aside
-      className="h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300"
+      // Tầng ≤639px do CSS quyết định chứ không phải JavaScript: isCollapsed
+      // khởi tạo false rồi mới sửa trong useEffect, nên nếu bố cục phụ thuộc nó
+      // thì trên điện thoại sẽ thấy thanh bên co lại sau khi trang đã hiện.
+      //
+      // `!w-[300px]` phải có dấu `!`: chiều rộng đặt bằng inline style ngay bên
+      // dưới, mà inline style thắng mọi class thường — chỉ !important mới ghi
+      // đè được.
+      //
+      // `invisible` chứ không phải `hidden` hay thuộc tính `inert`:
+      // visibility:hidden gỡ phần tử khỏi thứ tự tab — một thanh bên nằm ngoài
+      // màn hình mà vẫn nhận focus sẽ cuộn màn hình đi chỗ khác một cách khó
+      // hiểu. `hidden` thì phá luôn hiệu ứng trượt, còn `inert` phải hỏi chiều
+      // rộng màn hình bằng JavaScript. visibility đổi theo bước rời rạc ở CUỐI
+      // transition, nên ngăn kéo vẫn trượt ra hết rồi mới biến mất.
+      className={`h-full flex flex-col relative z-20 flex-shrink-0 border-r transition-all duration-300 max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-50 max-sm:!w-[300px] ${
+        isDrawerOpen
+          ? "max-sm:translate-x-0 max-sm:visible"
+          : "max-sm:-translate-x-full max-sm:invisible"
+      }`}
       style={{
-        width: isCollapsed ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
+        width: isCompact ? COLLAPSED_WIDTH : SIDEBAR_WIDTH,
         backgroundColor: "var(--nc-sb-bg)",
         borderColor: "var(--nc-sb-border)",
         color: "var(--nc-sb-text)",
@@ -243,11 +276,14 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
       {/* ── HEADER ── */}
       <div
         className={`flex items-center gap-2 px-2 py-3 ${
-          isCollapsed ? "justify-center flex-col" : "justify-between"
+          isCompact ? "justify-center flex-col" : "justify-between"
         }`}
       >
-        {!isCollapsed && (
-          <Link href="/chat" className="flex items-center gap-2 flex-1 min-w-0 pl-1">
+        {/* onClick đóng ngăn kéo: trên điện thoại, bấm logo là điều hướng về
+            /chat, mà để ngăn kéo che màn hình thì người dùng phải bấm thêm một
+            lần nữa mới thấy thứ mình vừa mở. */}
+        {!isCompact && (
+          <Link href="/chat" onClick={onCloseDrawer} className="flex items-center gap-2 flex-1 min-w-0 pl-1">
             <NovaLogo size={32} className="rounded-[25%] flex-shrink-0" />
             {/* Chữ ngắn nên gradient trắng -> xám của landing page chỉ đọc được
                 như "chữ mờ dần", không như hiệu ứng chuyển sắc — bỏ gradient,
@@ -265,8 +301,16 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             Ô luôn rộng đúng 32px ở cả hai trạng thái, nên lúc logo đổi sang icon
             không có gì nhảy vị trí. */}
         <button
-          onClick={toggleCollapse}
-          className="h-8 w-8 flex items-center justify-center rounded-lg transition-colors cursor-pointer flex-shrink-0"
+          // Cùng một nút, hai nghĩa tuỳ tầng: trên máy tính là "thu gọn/mở rộng
+          // cột", trên điện thoại (ngăn kéo đang mở) là "đóng ngăn kéo". Cùng
+          // một ý niệm "cất thanh bên đi" nên không cần icon thứ hai.
+          //
+          // Không cần kiểm tra chiều rộng màn hình: ngăn kéo chỉ mở được ở tầng
+          // ≤639px, nên isDrawerOpen === true đã hàm ý đang ở điện thoại.
+          onClick={isDrawerOpen ? onCloseDrawer : toggleCollapse}
+          // 32px ở máy tính, nới lên 44px từ tầng điện thoại: đó là cỡ tối thiểu
+          // bấm được bằng ngón tay, còn 32px thì chỉ vừa cho con trỏ chuột.
+          className="h-8 w-8 max-sm:h-11 max-sm:w-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer flex-shrink-0"
           // Cùng --nc-msg-text với icon `+` và kính lúp ngay bên dưới; trước đây
           // còn sót lại --nc-sb-muted nên nhìn mờ hơn hẳn các icon khác.
           style={{ color: "var(--nc-msg-text)" }}
@@ -284,9 +328,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             setTogglePos(null);
             e.currentTarget.style.backgroundColor = "transparent";
           }}
-          aria-label={isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
+          // isCompact chứ không phải isCollapsed: lúc ngăn kéo đang mở thì
+          // isCollapsed vẫn true (màn hình < 1024px) nhưng việc bấm nút là ĐÓNG,
+          // không phải mở.
+          aria-label={isCompact ? "Mở thanh bên" : "Đóng thanh bên"}
         >
-          {isCollapsed && !isHoveringToggle ? (
+          {isCompact && !isHoveringToggle ? (
             <NovaLogo size={32} className="rounded-[25%]" />
           ) : (
             <PanelLeft className="h-[18px] w-[18px]" />
@@ -309,7 +356,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             color: "var(--nc-popup-text)",
           }}
         >
-          {isCollapsed ? "Mở thanh bên" : "Đóng thanh bên"}
+          {isCompact ? "Mở thanh bên" : "Đóng thanh bên"}
         </div>
       )}
 
@@ -320,12 +367,12 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
           cần nhánh isCollapsed nào nữa: trước đây nút mới có biến thể chỉ-icon
           và ô tìm kiếm có biến thể "bấm để mở rộng rồi focus", cả hai giờ là mã
           chết nên gỡ luôn thay vì để lại. */}
-      {!isCollapsed && (
+      {!isCompact && (
         <div className="px-2 pb-2 space-y-0.5">
           <button
             onClick={handleNewChat}
             disabled={creatingId || isPending}
-            className="w-full flex items-center gap-2 rounded-lg h-9 px-2 text-[14px] transition-colors cursor-pointer disabled:opacity-50"
+            className="w-full flex items-center gap-2 rounded-lg h-9 max-sm:h-11 px-2 text-[14px] transition-colors cursor-pointer disabled:opacity-50"
             style={{ color: "var(--nc-msg-text)" }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = "var(--nc-sb-hover)")}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
@@ -342,7 +389,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             <span>Cuộc trò chuyện mới</span>
           </button>
 
-          <div className="flex items-center gap-2 rounded-lg h-9 px-2">
+          <div className="flex items-center gap-2 rounded-lg h-9 max-sm:h-11 px-2">
             <Search className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
             <input
               id="sidebar-search"
@@ -359,7 +406,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
 
       {/* ── DANH SÁCH CHAT ── */}
       <div className="flex-1 overflow-y-auto px-2 pb-2">
-        {!isCollapsed && (
+        {!isCompact && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             Gần đây
           </p>
@@ -370,7 +417,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
             nhau nên nhìn vào không phân biệt được chat nào với chat nào — phải
             rê chuột từng cái đọc tooltip mới biết. Đổi lại nó chiếm gần hết
             chiều cao sidebar. Muốn chọn đoạn chat thì mở sidebar ra. */}
-        {isCollapsed ? null : filteredSessions.length === 0 ? (
+        {isCompact ? null : filteredSessions.length === 0 ? (
           <p className="text-[13px] text-center py-6 px-3" style={{ color: "var(--nc-sb-muted)" }}>
             {searchQuery ? "Không tìm thấy kết quả" : "Chưa có cuộc trò chuyện nào"}
           </p>
@@ -392,6 +439,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
                 onStartRename={handleStartRename}
                 onTogglePin={handleTogglePin}
                 onDelete={handleDeleteChat}
+                onNavigate={onCloseDrawer}
               />
             ))}
           </div>
@@ -482,7 +530,7 @@ export default function ChatSidebar({ initialSessions }: ChatSidebarProps) {
         )}
 
         {/* ── USER PROFILE ── */}
-        {isCollapsed ? (
+        {isCompact ? (
           <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}

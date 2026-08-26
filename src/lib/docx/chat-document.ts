@@ -11,6 +11,7 @@ import {
 import type { MessageAttachment } from "@/db/schema";
 import { attachmentUrlBytes } from "@/lib/attachments";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
+import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
 import { DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
 
@@ -31,6 +32,22 @@ const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
 // Giữ đúng danh sách của bản PDF để hai tệp xuất ra khớp nhau về việc ảnh nào
 // được nhúng và ảnh nào chỉ còn lại tên.
 const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png"];
+
+/**
+ * Khung tối đa cho một ảnh nhúng, tính bằng pixel ở 96dpi.
+ *
+ * 400px bề ngang vừa khổ A4 với lề mặc định. 520px chiều cao là trần thêm vào
+ * cho ảnh dọc: chỉ chặn bề ngang thì một ảnh chụp màn hình điện thoại chiếm gần
+ * trọn chiều cao trang và đẩy phần chữ sang trang sau.
+ */
+const MAX_IMAGE_WIDTH = 400;
+const MAX_IMAGE_HEIGHT = 520;
+
+function imageTransformation(data: Buffer) {
+  const size = readImageSize(new Uint8Array(data));
+  if (!size) return { width: MAX_IMAGE_WIDTH, height: 300 };
+  return fitImage(size, MAX_IMAGE_WIDTH, MAX_IMAGE_HEIGHT);
+}
 
 function formatDate(date: Date) {
   return new Intl.DateTimeFormat("vi-VN", {
@@ -117,10 +134,17 @@ export async function buildChatDocx({
             new ImageRun({
               type: attachment.mediaType === "image/png" ? "png" : "jpg",
               data,
-              // Kích thước cố định thay vì đo ảnh: đo được kích thước thật cần
-              // giải mã ảnh ở server, tốn CPU cho một tệp xuất ra để đọc. 400px
-              // bề ngang vừa khổ A4 với lề mặc định.
-              transformation: { width: 400, height: 300 },
+              // Đo kích thước thật từ phần đầu tệp rồi thu theo đúng tỉ lệ.
+              //
+              // Trước đây chỗ này ghi cứng 400x300 kèm ghi chú rằng đo thật thì
+              // phải giải mã ảnh và tốn CPU — ghi chú đó sai, PNG và JPEG đều
+              // ghi sẵn kích thước ở đầu tệp (xem ./image-size). Cái giá của
+              // con số cứng thì có thật: ảnh chụp màn hình điện thoại bị ép vào
+              // khung 4:3 nằm ngang, kéo bè ra và bẹp xuống.
+              //
+              // Đọc hỏng thì quay về 400x300 như cũ — thà méo còn hơn không có
+              // ảnh nào.
+              transformation: imageTransformation(data),
             }),
           ],
         })

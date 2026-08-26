@@ -589,7 +589,11 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         // bằng một div không padding — cùng một component, hai kết quả khác nhau
         // tuỳ chỗ nó đứng. Đó là lý do phải kiểm cả hai đường dựng giao diện khi
         // sửa bất cứ thứ gì liên quan tới đệm ở đây.
-        <div className="w-full max-w-3xl mx-auto pl-11 flex-shrink-0">
+        // max-sm:pl-0 — trên điện thoại KHÔNG canh theo cột avatar nữa, vì ở
+        // tầng đó avatar đã bị ẩn (chat-message.tsx). Giữ pl-11 thì ô nhập bị
+        // đẩy sang phải 44px trên màn hình 375px, tức 12% bề ngang, và nhìn ra
+        // ngay là lệch khỏi giữa khung.
+        <div className="w-full max-w-3xl mx-auto pl-11 max-sm:pl-0 flex-shrink-0">
           {renderChatInput}
         </div>
       )}
