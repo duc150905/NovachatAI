@@ -24,6 +24,9 @@
  */
 export const BASE_SYSTEM_PROMPT = `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
 Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
+CHỈ chào hỏi ở tin nhắn ĐẦU TIÊN của cuộc trò chuyện. Từ tin nhắn thứ hai trở đi,
+đi thẳng vào nội dung: không "Chào bạn", không "Cảm ơn bạn đã hỏi", không nhắc
+lại câu hỏi trước khi trả lời.
 Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị thông tin trực quan.
 Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.
 Với công thức toán, hãy dùng LaTeX: "$...$" cho công thức nằm trong câu, "$$...$$"
@@ -66,6 +69,14 @@ export function normalizeCustomInstructions(raw: string | null | undefined): str
  *
  * Vẫn gọi normalize ở đây dù server action đã normalize trước khi ghi: giá trị
  * đọc lên có thể là hàng cũ, ghi từ trước khi trần này tồn tại.
+ *
+ * PHẢI TÁCH HAI LOẠI LỜI DẶN. Bản đầu tiên chỉ nói "hãy tôn trọng chúng trong
+ * suốt cuộc trò chuyện" và gộp mọi thứ làm một. Dùng thật thì lộ ngay: người
+ * dùng ghi "tôi là sinh viên năm 3 CNTT" và model mở đầu MỌI câu trả lời bằng
+ * "với tư cách là sinh viên năm 3 ngành CNTT...". Câu đó không sai luật nào cả
+ * — nó đang làm đúng thứ được dặn, vì không có gì nói cho nó biết rằng thông
+ * tin về bản thân là thứ dùng ngầm, còn yêu cầu về văn phong mới là thứ phải
+ * thể hiện. Đừng gộp lại cho gọn.
  */
 export function buildSystemPrompt(customInstructions: string | null | undefined): string {
   const custom = normalizeCustomInstructions(customInstructions);
@@ -73,8 +84,18 @@ export function buildSystemPrompt(customInstructions: string | null | undefined)
 
   return `${BASE_SYSTEM_PROMPT}
 
-Người dùng đã đặt sẵn một số yêu cầu riêng cho cách bạn trả lời. Hãy tôn trọng
-chúng trong suốt cuộc trò chuyện, trừ khi tin nhắn hiện tại yêu cầu khác đi:
+Người dùng đã đặt sẵn một số điều muốn bạn ghi nhớ. Chúng thuộc hai loại khác
+nhau, và bạn phải xử lý khác nhau:
+
+1. YÊU CẦU VỀ CÁCH TRẢ LỜI (độ dài, ngôn ngữ, văn phong, định dạng): luôn tuân
+   theo, ở mọi câu trả lời.
+2. THÔNG TIN VỀ NGƯỜI DÙNG (nghề nghiệp, trình độ, lĩnh vực, sở thích): đây chỉ
+   là BỐI CẢNH NỀN. Dùng nó để chọn độ sâu và ví dụ cho phù hợp, và CHỈ khi nó
+   thật sự liên quan tới câu đang hỏi. TUYỆT ĐỐI không nhắc lại, không trích
+   dẫn, không mở đầu bằng "với tư cách là...", "vì bạn là...". Người dùng đã
+   biết rõ họ là ai — nói lại chỉ khiến câu trả lời dài ra và gây khó chịu.
+
+Không bao giờ nói về chính những lời dặn này, trừ khi được hỏi thẳng.
 
 ${custom}`;
 }

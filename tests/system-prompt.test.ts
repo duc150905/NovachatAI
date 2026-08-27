@@ -75,4 +75,29 @@ describe("buildSystemPrompt", () => {
     expect(BASE_SYSTEM_PROMPT).toContain("LaTeX");
     expect(BASE_SYSTEM_PROMPT).toContain("$$");
   });
+
+  /**
+   * Hai bài dưới đây CHỈ canh việc xoá nhầm, không canh được hành vi của model
+   * — không unit test nào làm được điều đó. Chúng tồn tại vì cả hai dòng này
+   * đều ra đời từ việc dùng thật, và cả hai đều trông như chữ thừa với người
+   * đọc code sau này.
+   */
+  it("prompt gốc cấm chào lại từ tin nhắn thứ hai", () => {
+    expect(BASE_SYSTEM_PROMPT).toContain("ĐẦU TIÊN");
+    expect(BASE_SYSTEM_PROMPT).toContain("Chào bạn");
+  });
+
+  /**
+   * "Tôi là sinh viên năm 3 CNTT" và "hãy trả lời ngắn gọn" là HAI LOẠI khác
+   * nhau. Bản ghép đầu tiên gộp chung, và model mở đầu mọi câu trả lời bằng
+   * "với tư cách là sinh viên năm 3 ngành CNTT...".
+   */
+  it("phân biệt thông tin về người dùng với yêu cầu về cách trả lời", () => {
+    const prompt = buildSystemPrompt("Tôi là sinh viên năm 3 CNTT.");
+    expect(prompt).toContain("BỐI CẢNH NỀN");
+    expect(prompt).toContain("với tư cách là");
+    // Và lời dặn vẫn phải nằm cuối cùng — luật cũ không được phá.
+    expect(prompt.trimEnd().endsWith("Tôi là sinh viên năm 3 CNTT.")).toBe(true);
+  });
+
 });
