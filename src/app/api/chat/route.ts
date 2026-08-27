@@ -9,7 +9,7 @@ import {
 } from "ai";
 import { createClient } from "@/lib/supabase/server";
 import { db } from "@/db";
-import { chats, messages as dbMessages } from "@/db/schema";
+import { chats, messages as dbMessages, userSettings } from "@/db/schema";
 import type { MessageAttachment } from "@/db/schema";
 // Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
 // để hai bên không bao giờ lệch nhau.
@@ -21,6 +21,7 @@ import { checkAndConsume } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
+import { buildSystemPrompt } from "@/lib/system-prompt";
 
 export const runtime = "nodejs";
 
@@ -136,20 +137,30 @@ export async function POST(req: Request) {
       return new Response("Unauthorized", { status: 401 });
     }
     // Kiểm tra Quyền Sở Hữu Đoạn Chat
-    const chatSession = await db
-      .select()
+    // Lời dặn riêng đi kèm LEFT JOIN ngay trong truy vấn kiểm quyền sở hữu, chứ
+    // không phải một vòng gọi DB thứ hai: mỗi lượt chat đã phải chờ vài vòng
+    // trước khi model được gọi, và thời gian đó người dùng ngồi nhìn màn hình
+    // trống. LEFT chứ không phải INNER — phần lớn tài khoản chưa từng mở trang
+    // cài đặt nên chưa có hàng nào trong user_settings, và INNER JOIN sẽ biến
+    // "chưa đặt lời dặn" thành "không tìm thấy đoạn chat".
+    const [chatSession] = await db
+      .select({
+        title: chats.title,
+        customInstructions: userSettings.customInstructions,
+      })
       .from(chats)
+      .leftJoin(userSettings, eq(userSettings.userId, chats.userId))
       .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
       .limit(1);
 
-    if (chatSession.length === 0) {
+    if (!chatSession) {
       return new Response("Chat session not found or unauthorized", { status: 404 });
     }
 
     // Đoạn chat còn mang tên mặc định nghĩa là lượt này sẽ kèm một lượt gọi đặt
     // tiêu đề — tức là tốn HAI lượt chứ không phải một. Tính ở đây rồi dùng lại
     // ở onFinish bên dưới, để trần lượt và việc đặt tên không thể lệch nhau.
-    const willGenerateTitle = chatSession[0].title === DEFAULT_CHAT_TITLE;
+    const willGenerateTitle = chatSession.title === DEFAULT_CHAT_TITLE;
     const modelTier = toModelTier(tier);
 
     // Trần lượt gọi model. Đặt SAU khi kiểm quyền sở hữu vì chỉ tới đây mới biết
@@ -259,28 +270,9 @@ export async function POST(req: Request) {
       // Việc làm mượt được xử lý ở client (`useSmoothText`) — chữ đã về máy rồi
       // nên hiện dần không tốn thêm thời gian.
       messages: modelMessages,
-      // LaTeX giờ ĐƯỢC PHÉP. Dòng này trước đây cấm tiệt, vì không đầu ra nào
-      // của app hiển thị được toán — model viết "$O(n \log n)$" thì cả ba nơi
-      // in ra nguyên xi cả dấu đô la lẫn gạch chéo, và hỏi về độ phức tạp thuật
-      // toán là dính ngay.
-      //
-      // Nay cả ba đường đều nhận được: bộ phân tích dùng chung đã bật
-      // remark-math nên node công thức tới được cả ba bộ dựng; màn hình vẽ
-      // công thức thật bằng KaTeX (markdown-content.tsx), còn PDF và Word đổi
-      // sang chữ đọc được (lib/markdown/tex-to-text.ts).
-      //
-      // Ví dụ trong prompt vẫn phải viết `\\log` (hai gạch chéo trong nguồn) —
-      // template literal của JS nuốt gạch chéo của chuỗi thoát không hợp lệ,
-      // nên `\log` sẽ tới model thành "log" và ví dụ mất hết ý nghĩa.
-      system: `Bạn là NovaChat AI, một trợ lý thông minh, thân thiện và hữu ích.
-Hãy trả lời tự nhiên, chi tiết và có cấu trúc rõ ràng.
-Hãy sử dụng Markdown như danh sách, in đậm, bảng để hiển thị thông tin trực quan.
-Nếu trả lời code lập trình, hãy bọc trong code block kèm tên ngôn ngữ tương ứng.
-Với công thức toán, hãy dùng LaTeX: "$...$" cho công thức nằm trong câu, "$$...$$"
-cho công thức đứng riêng một dòng. Ví dụ: độ phức tạp $O(n \\log n)$, diện tích
-hình tròn $A = \\pi r^2$.
-Chỉ dùng LaTeX cho thứ THẬT SỰ là công thức. Tên biến, tên hàm hay đoạn mã lẻ thì
-vẫn đặt trong dấu backtick như trước: \`arr[i]\`, \`std::sort()\`.`,
+      // Prompt gốc và luật ghép lời dặn riêng nằm ở @/lib/system-prompt —
+      // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
+      system: buildSystemPrompt(chatSession.customInstructions),
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa

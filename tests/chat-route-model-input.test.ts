@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats } from "@/db/schema";
+import { chats, userSettings } from "@/db/schema";
+import { BASE_SYSTEM_PROMPT } from "@/lib/system-prompt";
 import type { ModelMessage, UIMessage } from "ai";
 
 /**
@@ -28,7 +29,8 @@ vi.mock("@/lib/supabase/server", () => ({
 const captured: {
   modelMessages: ModelMessage[] | null;
   originalMessages: UIMessage[] | undefined;
-} = { modelMessages: null, originalMessages: undefined };
+  system: string | undefined;
+} = { modelMessages: null, originalMessages: undefined, system: undefined };
 
 /**
  * Giả lập ĐÚNG hai hàm chạm mạng, giữ nguyên phần còn lại của `ai` qua
@@ -39,8 +41,9 @@ vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return {
     ...actual,
-    streamText: (options: { messages: ModelMessage[] }) => {
+    streamText: (options: { messages: ModelMessage[]; system?: string }) => {
       captured.modelMessages = options.messages;
+      captured.system = options.system;
       return {
         consumeStream: () => {},
         toUIMessageStream: (streamOptions: { originalMessages?: UIMessage[] }) => {
@@ -54,6 +57,7 @@ vi.mock("ai", async (importOriginal) => {
 });
 
 const USER_A = "11111111-1111-1111-1111-111111111111";
+const USER_B = "22222222-2222-2222-2222-222222222222";
 
 /** Data URL base64 có đúng `bytes` byte gốc — xem history-window.test.ts. */
 function dataUrl(bytes: number): string {
@@ -93,6 +97,7 @@ beforeEach(async () => {
   await resetTables();
   captured.modelMessages = null;
   captured.originalMessages = undefined;
+  captured.system = undefined;
 });
 afterAll(async () => {
   await closeTestDb();
@@ -151,5 +156,58 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
 
     expect(captured.modelMessages!.length).toBeLessThanOrEqual(30);
     expect(captured.originalMessages).toHaveLength(60);
+  });
+});
+
+describe("POST /api/chat — lời dặn riêng", () => {
+  const sampleMessages = [
+    { id: "u1", role: "user", parts: [{ type: "text", text: "Xin chào" }] },
+  ];
+
+  it("chưa đặt lời dặn thì system prompt đúng bằng bản gốc", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+
+    await postChat(chatId, sampleMessages);
+
+    expect(captured.system).toBe(BASE_SYSTEM_PROMPT);
+  });
+
+  /**
+   * `user_settings` là bảng RIÊNG, nối vào bằng LEFT JOIN trong chính truy vấn
+   * kiểm quyền sở hữu. Bài test này là thứ duy nhất chứng minh mối nối đó tồn
+   * tại — một lỗi ở điều kiện JOIN sẽ không sai kiểu và không làm đỏ gì khác,
+   * nó chỉ lặng lẽ khiến lời dặn của mọi người không bao giờ có tác dụng.
+   */
+  it("đã đặt lời dặn thì nó tới được model, sau prompt gốc", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    await testDb
+      .insert(userSettings)
+      .values({ userId: USER_A, customInstructions: "Luôn trả lời bằng tiếng Anh." });
+
+    await postChat(chatId, sampleMessages);
+
+    expect(captured.system).toContain(BASE_SYSTEM_PROMPT);
+    expect(captured.system).toContain("Luôn trả lời bằng tiếng Anh.");
+    expect(captured.system!.trimEnd().endsWith("Luôn trả lời bằng tiếng Anh.")).toBe(true);
+  });
+
+  /**
+   * LEFT JOIN nối user_settings theo `chats.user_id`. Viết nhầm điều kiện đó
+   * thành một phép nối rộng hơn sẽ khiến lời dặn của người này rò sang cuộc trò
+   * chuyện của người kia — im lặng, và không ai phát hiện ra.
+   */
+  it("lời dặn của người khác KHÔNG rò sang", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    await testDb
+      .insert(userSettings)
+      .values({ userId: USER_B, customInstructions: "BÍ MẬT CỦA NGƯỜI KHÁC" });
+
+    await postChat(chatId, sampleMessages);
+
+    expect(captured.system).toBe(BASE_SYSTEM_PROMPT);
+    expect(captured.system).not.toContain("BÍ MẬT");
   });
 });

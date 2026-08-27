@@ -2,9 +2,10 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, KeyRound, Link2, Loader2, Trash2, UserX } from "lucide-react";
+import { ArrowLeft, KeyRound, Link2, Loader2, Sparkles, Trash2, UserX } from "lucide-react";
 import { changePassword } from "@/app/(auth)/actions";
-import { deleteAccount, deleteAllChatSessions } from "@/app/chat/actions";
+import { deleteAccount, deleteAllChatSessions, saveCustomInstructions } from "@/app/chat/actions";
+import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/system-prompt";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -20,9 +21,15 @@ interface AccountSettingsProps {
    * đúng", vì không có mật khẩu hiện tại nào cả.
    */
   hasPassword: boolean;
+  /** null = chưa đặt gì. Xem `normalizeCustomInstructions`. */
+  initialCustomInstructions: string | null;
 }
 
-export default function AccountSettings({ email, hasPassword }: AccountSettingsProps) {
+export default function AccountSettings({
+  email,
+  hasPassword,
+  initialCustomInstructions,
+}: AccountSettingsProps) {
   const { showToast } = useToast();
   // HAI transition riêng, không dùng chung một cái.
   //
@@ -35,6 +42,13 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  // Bản đã LƯU, giữ riêng khỏi nội dung đang gõ. Không có nó thì không biết
+  // được người dùng có thay đổi gì chưa, và nút Lưu sẽ luôn sáng — mời bấm một
+  // lượt ghi database không để làm gì.
+  const [savedInstructions, setSavedInstructions] = useState(initialCustomInstructions ?? "");
+  const [instructions, setInstructions] = useState(initialCustomInstructions ?? "");
+  const [isSavingInstructions, startInstructionsTransition] = useTransition();
 
   const [showPublicLinks, setShowPublicLinks] = useState(false);
   const [showDeleteAllConfirm, setShowDeleteAllConfirm] = useState(false);
@@ -53,6 +67,20 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
       setCurrentPassword("");
       setNewPassword("");
       showToast(result.message ?? "Đã đổi mật khẩu.");
+    });
+  };
+
+  const handleSaveInstructions = () => {
+    startInstructionsTransition(async () => {
+      // Dùng giá trị server TRẢ VỀ, không phải giá trị vừa gửi đi: server có
+      // cắt khoảng trắng và áp trần độ dài, nên hai thứ đó có thể khác nhau.
+      // Lấy bản của mình sẽ khiến nút Lưu mờ đi trong khi ô nhập vẫn đang hiện
+      // một nội dung không trùng với thứ đã lưu.
+      const { customInstructions } = await saveCustomInstructions(instructions);
+      const saved = customInstructions ?? "";
+      setSavedInstructions(saved);
+      setInstructions(saved);
+      showToast(saved ? "Đã lưu lời dặn riêng." : "Đã xoá lời dặn riêng.");
     });
   };
 
@@ -162,6 +190,43 @@ export default function AccountSettings({ email, hasPassword }: AccountSettingsP
               trong phần cài đặt tài khoản Google.
             </p>
           )}
+        </section>
+
+        {/* ── Lời dặn riêng ── */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+            <Sparkles className="h-4 w-4" /> Lời dặn riêng
+          </h2>
+          <p className="text-[14px] leading-relaxed" style={{ color: "var(--nc-sb-muted)" }}>
+            Những điều bạn muốn NovaChat luôn nhớ: cách xưng hô, ngôn ngữ trả lời, độ dài
+            mong muốn, lĩnh vực bạn đang làm. Áp dụng cho mọi cuộc trò chuyện, kể cả những
+            cuộc đã có sẵn.
+          </p>
+          <textarea
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            maxLength={MAX_CUSTOM_INSTRUCTIONS_LENGTH}
+            rows={5}
+            placeholder="Ví dụ: Hãy trả lời ngắn gọn, đi thẳng vào vấn đề. Tôi là sinh viên năm 3 ngành CNTT."
+            aria-label="Lời dặn riêng cho trợ lý"
+            className={`${inputClass} resize-y leading-relaxed`}
+            style={inputStyle}
+          />
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[13px] tabular-nums" style={{ color: "var(--nc-sb-muted)" }}>
+              {instructions.length}/{MAX_CUSTOM_INSTRUCTIONS_LENGTH}
+            </span>
+            <button
+              type="button"
+              onClick={handleSaveInstructions}
+              disabled={isSavingInstructions || instructions === savedInstructions}
+              className="flex items-center gap-2 rounded-full border px-5 py-2.5 text-[14px] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:bg-nc-popup-hover"
+              style={{ borderColor: "var(--nc-popup-border)" }}
+            >
+              {isSavingInstructions && <Loader2 className="h-4 w-4 animate-spin" />}
+              Lưu lời dặn
+            </button>
+          </div>
         </section>
 
         {/* ── Link công khai ── */}

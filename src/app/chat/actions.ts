@@ -11,6 +11,7 @@ import {
   type MessageFeedback,
   sharedChats,
   type SharedMessage,
+  userSettings,
 } from "@/db/schema";
 import { eq, and, desc, asc , isNotNull, ilike, sql } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
@@ -18,6 +19,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
+import { normalizeCustomInstructions } from "@/lib/system-prompt";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -511,4 +513,47 @@ export async function deleteSharedChat(shareId: string): Promise<void> {
 export async function deleteAllSharedChats(): Promise<void> {
   const user = await getRequiredUser();
   await db.delete(sharedChats).where(eq(sharedChats.userId, user.id));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Lời dặn riêng cho model
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** null = chưa đặt gì. Chuỗi rỗng không bao giờ được ghi xuống, xem bên dưới. */
+export async function getCustomInstructions(): Promise<string | null> {
+  const user = await getRequiredUser();
+
+  const [row] = await db
+    .select({ customInstructions: userSettings.customInstructions })
+    .from(userSettings)
+    .where(eq(userSettings.userId, user.id))
+    .limit(1);
+
+  return row?.customInstructions ?? null;
+}
+
+/**
+ * Lưu lời dặn riêng. Tạo hàng nếu chưa có, ghi đè nếu đã có.
+ *
+ * `normalizeCustomInstructions` chạy Ở ĐÂY chứ không chỉ ở client: đây là server
+ * action, tức một HTTP endpoint bình thường, nên trần độ dài của ô nhập chỉ là
+ * lời hứa của một caller tử tế. Cùng lý do mà `setMessageFeedback` kiểm lại
+ * `value` và `renameChatSession` cắt lại `title`.
+ *
+ * Xoá trắng ô nhập là một lần UPDATE về NULL, không phải xoá hàng — hàng còn
+ * lại chẳng tốn gì, mà xoá thì phải nghĩ thêm về việc tạo lại.
+ */
+export async function saveCustomInstructions(raw: string | null) {
+  const user = await getRequiredUser();
+  const customInstructions = normalizeCustomInstructions(raw);
+
+  await db
+    .insert(userSettings)
+    .values({ userId: user.id, customInstructions })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { customInstructions, updatedAt: new Date() },
+    });
+
+  return { success: true, customInstructions };
 }

@@ -120,6 +120,20 @@
       "when": 1787643110635,
       "tag": "0016_chats_user_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787819654357,
+      "tag": "0017_clear_caretaker",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1787819655357,
+      "tag": "0018_user_settings_fk_rls",
+      "breakpoints": true
     }
   ]
 }
