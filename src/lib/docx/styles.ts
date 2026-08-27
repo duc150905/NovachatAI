@@ -1,4 +1,5 @@
 import type { IStylesOptions } from "docx";
+import { DOCX_BODY_FONT, DOCX_MONO_FONT } from "./fonts";
 
 /**
  * Kiểu chữ và khoảng cách cho tệp .docx xuất ra.
@@ -25,16 +26,24 @@ export const DOCX_STYLES: IStylesOptions = {
   default: {
     document: {
       run: {
-        // Calibri 11pt là mặc định của chính Word, nên tệp mở ra trông như một
-        // tài liệu người ta tự tạo chứ không như thứ máy sinh. Google Docs
-        // không có Calibri nhưng thay thế êm, không vỡ chữ tiếng Việt.
-        font: "Calibri",
-        size: 22,
+        // Be Vietnam Pro 12pt — CÙNG bộ chữ và gần cùng cỡ với bản PDF, và
+        // được NHÚNG thẳng vào tệp (xem ./fonts.ts) nên máy nào mở cũng thấy
+        // như nhau.
+        //
+        // Trước đây là Calibri 11pt, chọn vì nó là mặc định của Word. Lý do đó
+        // nghe hợp lý nhưng kết quả thì không: Calibri có thân chữ thấp nên ở
+        // cùng 11pt nó trông nhỏ hơn hẳn bản PDF, và máy nào không có Calibri
+        // thì Word thay bằng thứ khác. Nguyên văn người dùng: "trong word nhìn
+        // nhỏ với font chữ nhìn xấu quá".
+        font: DOCX_BODY_FONT,
+        size: 24,
       },
       paragraph: {
-        // 1.15 dòng và 8pt dưới mỗi đoạn — cũng là mặc định của Word. Đây là
-        // thứ tạo ra toàn bộ khoảng thở mà bản xuất đầu tiên thiếu.
-        spacing: { line: 276, after: PT(8) },
+        // 1.4 dòng và 8pt dưới mỗi đoạn. Trước là 1.15 (mặc định của Word) —
+        // cùng lý do với cỡ chữ: bản PDF giãn 1.5 và đọc thoáng hơn hẳn. Không
+        // lấy đúng 1.5 vì Word tính giãn dòng gộp cả phần đệm của chính font,
+        // nên cùng một con số ở đây cho ra khoảng hở lớn hơn bên PDF.
+        spacing: { line: 336, after: PT(8) },
       },
     },
   },
@@ -46,7 +55,7 @@ export const DOCX_STYLES: IStylesOptions = {
       basedOn: "Normal",
       next: "Normal",
       quickFormat: true,
-      run: { size: 40, bold: true },
+      run: { size: 44, bold: true },
       paragraph: { spacing: { after: PT(4) } },
     },
     {
@@ -55,7 +64,7 @@ export const DOCX_STYLES: IStylesOptions = {
       basedOn: "Normal",
       next: "Normal",
       quickFormat: true,
-      run: { size: 30, bold: true },
+      run: { size: 34, bold: true },
       paragraph: { spacing: { before: PT(16), after: PT(6) } },
     },
     {
@@ -64,7 +73,7 @@ export const DOCX_STYLES: IStylesOptions = {
       basedOn: "Normal",
       next: "Normal",
       quickFormat: true,
-      run: { size: 26, bold: true },
+      run: { size: 30, bold: true },
       paragraph: { spacing: { before: PT(14), after: PT(6) } },
     },
     {
@@ -73,7 +82,7 @@ export const DOCX_STYLES: IStylesOptions = {
       basedOn: "Normal",
       next: "Normal",
       quickFormat: true,
-      run: { size: 24, bold: true },
+      run: { size: 26, bold: true },
       paragraph: { spacing: { before: PT(12), after: PT(4) } },
     },
     {
@@ -82,7 +91,7 @@ export const DOCX_STYLES: IStylesOptions = {
       basedOn: "Normal",
       next: "Normal",
       quickFormat: true,
-      run: { size: 22, bold: true },
+      run: { size: 24, bold: true },
       paragraph: { spacing: { before: PT(10), after: PT(4) } },
     },
     {
@@ -100,7 +109,7 @@ export const DOCX_STYLES: IStylesOptions = {
       name: "NovaChat code",
       basedOn: "Normal",
       next: "Normal",
-      run: { font: "Courier New", size: 20 },
+      run: { font: DOCX_MONO_FONT, size: 22 },
       // Khoảng cách dưới = 0 và dòng đơn: mỗi DÒNG mã là một đoạn văn riêng
       // (Word không có khái niệm khối code), nên nếu để 8pt mặc định thì cả
       // khối mã bị giãn đôi và không còn ra hình khối mã nữa.

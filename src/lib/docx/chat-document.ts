@@ -13,6 +13,7 @@ import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
+import { loadDocxFonts } from "./fonts";
 import { DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
 
 export type DocxMessage = {
@@ -172,6 +173,10 @@ export async function buildChatDocx({
 
   const doc = new Document({
     title,
+    // Nhúng font thân bài vào chính tệp, để máy nào mở cũng thấy đúng bộ chữ
+    // của bản PDF. Mảng rỗng (đọc tệp hỏng) thì Word lui về font mặc định —
+    // tệp xấu hơn nhưng vẫn tải được.
+    fonts: loadDocxFonts(),
     // Không khai style thì tệp sinh ra KHÔNG có lấy một thẻ <w:spacing> nào —
     // Word hiện đúng thứ tệp nói, và thứ tệp nói là "các đoạn dính liền nhau".
     styles: DOCX_STYLES,

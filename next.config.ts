@@ -38,6 +38,24 @@ const nextConfig: NextConfig = {
   //
   // Chỉ có tác dụng ở chế độ dev — production không có cơ chế chặn này, nên nó
   // không nới lỏng gì trên bản deploy.
+  /**
+   * Giữ `public/fonts` lại cho hai route xuất tài liệu.
+   *
+   * Cả bản PDF (`lib/pdf/fonts.ts`) lẫn bản Word (`lib/docx/fonts.ts`) đều ĐỌC
+   * TỆP FONT LÚC CHẠY bằng `fs.readFileSync`. Bộ dò phụ thuộc của Next chỉ lần
+   * theo lệnh `import`, nên nó không thấy những tệp này và có thể bỏ chúng lại
+   * khi đóng gói. Lúc đó bản PDF trả 500 cho mọi lượt xuất, còn bản Word thì
+   * âm thầm tụt về font mặc định.
+   *
+   * Khai ở đây từ trước khi deploy vì đây là hỏng hóc không hiện ra ở máy dev:
+   * `process.cwd()` lúc chạy `next dev` luôn là gốc dự án, nơi thư mục vẫn nằm
+   * nguyên đó.
+   */
+  outputFileTracingIncludes: {
+    "/api/chat/[chatId]/pdf": ["./public/fonts/**"],
+    "/api/chat/[chatId]/docx": ["./public/fonts/**"],
+  },
+
   allowedDevOrigins: ["192.168.*.*"],
 
   /**
