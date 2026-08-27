@@ -9,7 +9,7 @@ import {
   TextRun,
 } from "docx";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentUrlBytes } from "@/lib/attachments";
+import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
@@ -119,8 +119,16 @@ export async function buildChatDocx({
         continue;
       }
 
-      const bytes = attachmentUrlBytes(attachment.url);
-      const data = dataUrlToBuffer(attachment.url);
+      // Xem ghi chú cùng nội dung trong lib/pdf/chat-document.tsx: dạng
+      // Storage cần một lượt tải mạng, để bước 5 làm.
+      const source = attachmentSource(attachment);
+      if (source?.kind !== "data") {
+        children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
+        continue;
+      }
+
+      const bytes = attachmentBytes(attachment);
+      const data = dataUrlToBuffer(source.url);
 
       if (!data || embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
         children.push(noteParagraph(`[ảnh quá lớn, không nhúng: ${name}]`));

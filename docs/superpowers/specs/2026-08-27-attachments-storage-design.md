@@ -147,7 +147,19 @@ Những hàng `messages` đang có data URL vẫn phải đọc được. Hai đ
 đã hứa với người cầm link phải giữ nguyên, và data URL trong đó vẫn hiển thị
 được.
 
-## Thứ tự làm
+## Thứ tự làm — ĐÃ ĐẢO LẠI so với bản đầu
+
+Bản đầu xếp "đường đọc" rồi "đường ghi" rồi PDF/Word/share, và kết luận rằng từ
+bước 3 tới bước 6 không có điểm dừng an toàn nào. Ngồi làm mới thấy kết luận đó
+chỉ đúng vì THỨ TỰ, không phải vì bản chất.
+
+Chốt lại: **dạy mọi đường ĐỌC hiểu cả hai dạng trước, đổi đường GHI sau cùng.**
+Trong lúc chưa hàng nào có `path`, mỗi thay đổi ở đường đọc là một no-op có thể
+kiểm chứng — chạy được, test được, và dừng lại lúc nào cũng lành. Đổi đường ghi
+trở thành một cú bấm công tắc nhỏ, sau khi mọi thứ phía sau đã sẵn sàng đón nó.
+
+Làm ngược lại thì ngay khi đường ghi đổi, mọi đường đọc chưa kịp sửa đều hỏng
+cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên ở chỗ kia.
 
 1. `src/lib/storage-paths.ts` — dựng và kiểm đường dẫn, thuần, có test. Không
    đổi hành vi gì.
@@ -156,11 +168,13 @@ Những hàng `messages` đang có data URL vẫn phải đọc được. Hai đ
    rồi rollback: role `postgres` đủ quyền cho cả `insert storage.buckets` lẫn
    `create policy on storage.objects`, dù hai bảng đó thuộc
    `supabase_storage_admin`.
-3. Đường ĐỌC hiểu cả hai dạng (`path` và `url`), kèm signed URL do server sinh.
-4. Đường GHI: upload thay cho FileReader.
+3. `MessageAttachment` mang thêm `path` và `bytes`; `lib/attachment-source.ts`
+   quy hai dạng về một chỗ; MỌI đường đọc gọi nó. **XONG.**
+4. Signed URL từ server cho màn hình (ảnh dạng Storage hiện được).
 5. PDF và Word tải bytes từ Storage.
-6. Trang `/share` + hàm `security definer`.
-7. Script chuyển dữ liệu cũ.
+6. Trang `/share` ký URL qua policy `attachments_shared_select`.
+7. Đổi đường GHI sang upload — **cú bấm công tắc, làm sau cùng**.
+8. Script chuyển dữ liệu cũ.
 
-Bước 1 và 2 không đổi hành vi, nên dừng lại ở đó vẫn là một trạng thái lành.
-Từ bước 3 trở đi phải đi trọn tới bước 6 mới lành lại.
+Mọi bước từ 1 tới 6 đều KHÔNG đổi hành vi, vì chưa hàng nào có `path`. Dừng ở
+bất kỳ đâu trong khoảng đó đều lành. Bước 7 là chỗ duy nhất phải cẩn thận.

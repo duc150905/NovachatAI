@@ -64,6 +64,53 @@ describe("buildChatDocx", () => {
     expect(xml).toContain("xin chào");
   });
 
+
+  /**
+   * PNG 1x1 hợp lệ. Phải là ảnh THẬT chứ không phải base64 bừa: đường nhúng
+   * gọi `readImageSize` để đọc kích thước từ phần đầu tệp, nên một chuỗi rác
+   * sẽ rơi xuống nhánh "không nhúng được" và bài test bên dưới sẽ xanh vì lý do
+   * hoàn toàn sai.
+   */
+  const PNG_1X1 =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+  /**
+   * Hai bài dưới đây khoá lại lời hứa của bước 3 trong việc chuyển đính kèm
+   * sang Storage: đính kèm dạng CŨ phải nhúng y như trước, còn dạng MỚI thì
+   * lui về dòng chữ chứ không được làm vỡ tài liệu.
+   *
+   * Trước chúng, KHÔNG bài test nào đi qua nhánh nhúng ảnh của docx — bài duy
+   * nhất có đính kèm dùng tệp PDF, tức là luôn rẽ sang nhánh "không phải ảnh".
+   * Nghĩa là cả đường nhúng ảnh từng có thể hỏng mà suite vẫn xanh.
+   */
+  it("ảnh dạng data URL cũ vẫn được nhúng thật vào tài liệu", async () => {
+    const xml = await xmlOf([
+      message({ attachments: [{ mediaType: "image/png", filename: "anh.png", url: PNG_1X1 }] }),
+    ]);
+    // `<w:drawing>` chỉ xuất hiện khi có ảnh thật được đóng vào tài liệu.
+    expect(xml).toContain("<w:drawing>");
+    expect(xml).not.toContain("[tệp đính kèm: anh.png]");
+  });
+
+  it("ảnh dạng Storage lui về dòng chữ, không làm vỡ tài liệu", async () => {
+    const xml = await xmlOf([
+      message({
+        attachments: [
+          {
+            mediaType: "image/png",
+            filename: "anh.png",
+            path: "11111111-1111-1111-1111-111111111111/33333333-3333-3333-3333-333333333333/44444444-4444-4444-4444-444444444444.png",
+            bytes: 1024,
+          },
+        ],
+      }),
+    ]);
+    expect(xml).toContain("anh.png");
+    expect(xml).not.toContain("<w:drawing>");
+    // Phần còn lại của tin nhắn vẫn phải nguyên vẹn.
+    expect(xml).toContain("xin chào");
+  });
+
   it("KHÔNG chép emoji đi mất — khác bản PDF", async () => {
     const xml = await xmlOf([message({ content: "xong rồi 🎉" })]);
     expect(xml).toContain("🎉");
