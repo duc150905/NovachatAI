@@ -187,10 +187,14 @@ export async function deleteAllChatSessions() {
  * (identities, sessions, one_time_tokens, mfa_factors, webauthn…) đều
  * ON DELETE CASCADE, nên không sót lại gì trong schema auth.
  *
- * Vì sao cần tính năng này: `chats.user_id` KHÔNG có khoá ngoại tới
- * `auth.users` — hai schema khác nhau, Supabase quản lý riêng — nên xoá tài
- * khoản bằng dashboard sẽ để lại toàn bộ đoạn chat nằm đó vĩnh viễn, không ai
- * với tới được. Đúng 74 đoạn chat trong database này ra đời như vậy.
+ * Vì sao cần tính năng này: trước migration 0016, `chats.user_id` KHÔNG có
+ * khoá ngoại tới `auth.users`, nên xoá tài khoản bằng dashboard để lại toàn bộ
+ * đoạn chat nằm đó vĩnh viễn, không ai với tới được. Đúng 74 đoạn chat trong
+ * database này ra đời như vậy.
+ *
+ * Khoá ngoại đó GIỜ ĐÃ CÓ, nên dashboard không còn để lại rác nữa. Hàm này vẫn
+ * cần thiết: nó là đường DUY NHẤT để chính người dùng tự xoá tài khoản mình —
+ * dashboard là công cụ của chủ app, không phải của họ.
  *
  * Thứ tự có chủ đích: xoá dữ liệu app → đăng xuất → xoá bản ghi auth. Đăng
  * xuất TRƯỚC khi xoá user vì lúc đó phiên vẫn còn hợp lệ nên cookie mới được
