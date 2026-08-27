@@ -1,0 +1,139 @@
+import { isFileUIPart, type UIMessage } from "ai";
+import { attachmentUrlBytes } from "./attachments";
+
+/**
+ * Cắt bớt lịch sử TRƯỚC KHI gửi lên model.
+ *
+ * Vì sao cần: client gửi lại TOÀN BỘ cuộc trò chuyện ở mỗi lượt, kèm mọi tệp
+ * đính kèm cũ dưới dạng data URL base64. Nghĩa là một cuộc trò chuyện có ba tấm
+ * ảnh sẽ gửi lại đúng ba tấm ảnh đó ở lượt thứ tư, thứ năm, thứ hai mươi — dù
+ * người dùng từ lâu đã chuyển sang hỏi chuyện khác. Đo thực tế: TPM chạm
+ * 154K/250K trong khi phần chữ chiếm không đáng kể.
+ *
+ * HAI TRẦN RIÊNG, cố ý không gộp:
+ *
+ *   - Số tin nhắn  — giữ cho ngữ cảnh hội thoại không phình vô hạn.
+ *   - Dung lượng đính kèm — giữ cho payload không phình vô hạn.
+ *
+ * Gộp làm một (kiểu "giữ 10 tin nhắn cuối") thì sai ở cả hai đầu: mười tin nhắn
+ * toàn chữ là quá ít trí nhớ, còn mười tin nhắn toàn ảnh vẫn là 50MB. Chữ rẻ,
+ * ảnh đắt — nên đong bằng hai cái cân khác nhau.
+ *
+ * ĐÁNH ĐỔI ĐÃ BIẾT VÀ ĐÃ CHẤP NHẬN: model quên ngữ cảnh cũ. Đây là quyết định
+ * sản phẩm, không phải thiếu sót — thứ thay thế nó là tóm tắt lịch sử bằng một
+ * lượt gọi model nữa, mà lượt gọi đó lại tiêu đúng cái hạn mức đang cần cứu.
+ */
+
+/**
+ * Số tin nhắn tối đa gửi lên model — 15 lượt hỏi đáp.
+ *
+ * Không phải một con số đo được, mà là chỗ dừng giữa hai cái giá: ngắn hơn thì
+ * model quên giữa chừng một cuộc trò chuyện bình thường, dài hơn thì phần chữ
+ * bắt đầu đáng kể trong khi lợi ích thêm gần bằng không.
+ */
+export const MAX_HISTORY_MESSAGES = 30;
+
+/**
+ * Trần tổng dung lượng tệp đính kèm CŨ được gửi lại.
+ *
+ * Không liên quan tới `MAX_TOTAL_BYTES` (15MB) trong `attachments.ts`: cái đó
+ * chặn MỘT tin nhắn lúc nhận, cái này chặn phần lịch sử lúc gửi đi. Đặt thấp
+ * hơn hẳn vì đây là thứ bị trả giá lặp lại ở mỗi lượt.
+ */
+export const MAX_HISTORY_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+
+export type HistoryWindowOptions = {
+  maxMessages?: number;
+  maxAttachmentBytes?: number;
+};
+
+/**
+ * Lùi điểm bắt đầu tới tin nhắn `user` gần nhất.
+ *
+ * Gemini từ chối một lịch sử mở đầu bằng lượt của model. Cắt đúng bằng con số
+ * sẽ rơi vào giữa một lượt khoảng một nửa số lần, nên phải lùi — lùi chứ không
+ * tiến, để không bao giờ cắt nhiều hơn trần đã đặt.
+ */
+function startOfTurn(messages: UIMessage[], from: number): number {
+  for (let i = from; i < messages.length; i++) {
+    if (messages[i].role === "user") return i;
+  }
+  // Đuôi không có tin nhắn user nào (không nên xảy ra, nhưng dữ liệu cũ thì
+  // không hứa gì cả): cắt đúng con số còn hơn ném lỗi giữa một lượt chat.
+  return from;
+}
+
+function takeRecentTurns(messages: UIMessage[], maxMessages: number): UIMessage[] {
+  if (messages.length <= maxMessages) return messages;
+  return messages.slice(startOfTurn(messages, messages.length - maxMessages));
+}
+
+/** Bỏ phần tệp, để lại một dòng nói rõ đã bỏ — xem lý do ở chỗ gọi. */
+function stripAttachments(message: UIMessage, dropped: number): UIMessage {
+  return {
+    ...message,
+    parts: [
+      ...message.parts.filter((part) => !isFileUIPart(part)),
+      {
+        type: "text",
+        text: `[đã lược bỏ ${dropped} tệp đính kèm của lượt trước để tiết kiệm hạn mức]`,
+      },
+    ],
+  };
+}
+
+/**
+ * Duyệt từ MỚI VỀ CŨ, giữ tệp tới khi hết trần rồi bỏ tất cả phần còn lại.
+ *
+ * "Bỏ tất cả phần còn lại" chứ không phải "tiếp tục nhặt cái nào vừa": nhặt
+ * tiếp sẽ cho ra những cuộc trò chuyện mà một ảnh CŨ còn nguyên trong khi một
+ * ảnh MỚI hơn đã bị bỏ, chỉ vì cái cũ nhẹ hơn. Nhìn từ phía người dùng thì đó
+ * là lỗi, và nhìn từ phía model thì thứ tự trước sau không còn đáng tin.
+ */
+function windowAttachments(messages: UIMessage[], maxAttachmentBytes: number): UIMessage[] {
+  let remaining = maxAttachmentBytes;
+  let exhausted = false;
+  const out = [...messages];
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    const fileParts = message.parts.filter(isFileUIPart);
+    if (fileParts.length === 0) continue;
+
+    const bytes = fileParts.reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0);
+
+    // Tin nhắn mới nhất được miễn trừ: nó là lượt người dùng VỪA gửi, đã qua
+    // trần 15MB ở route, và bỏ tệp của nó là phá đúng việc họ vừa yêu cầu. Nó
+    // vẫn tiêu vào trần, nên một ảnh lớn vừa gửi sẽ đẩy hết ảnh cũ ra ngoài —
+    // đúng thứ tự ưu tiên mong muốn.
+    const isNewest = i === messages.length - 1;
+
+    if (!exhausted && (isNewest || bytes <= remaining)) {
+      remaining = Math.max(0, remaining - bytes);
+      continue;
+    }
+
+    exhausted = true;
+    out[i] = stripAttachments(message, fileParts.length);
+  }
+
+  return out;
+}
+
+/**
+ * Trả về một mảng MỚI — không bao giờ sửa mảng gọi tới.
+ *
+ * Quan trọng vì cùng một mảng đó còn được route dùng làm `originalMessages` cho
+ * `toUIMessageStream`, tức là thứ quay về màn hình người dùng. Sửa tại chỗ ở
+ * đây sẽ làm tin nhắn biến mất khỏi giao diện, và triệu chứng sẽ hiện ra rất xa
+ * chỗ gây ra nó.
+ */
+export function applyHistoryWindow(
+  messages: UIMessage[],
+  options: HistoryWindowOptions = {}
+): UIMessage[] {
+  return windowAttachments(
+    takeRecentTurns(messages, options.maxMessages ?? MAX_HISTORY_MESSAGES),
+    options.maxAttachmentBytes ?? MAX_HISTORY_ATTACHMENT_BYTES
+  );
+}

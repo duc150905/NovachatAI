@@ -20,6 +20,7 @@ import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { checkAndConsume } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
+import { applyHistoryWindow } from "@/lib/history-window";
 
 export const runtime = "nodejs";
 
@@ -239,7 +240,13 @@ export async function POST(req: Request) {
       }
     }
 
-    const modelMessages = await convertToModelMessages(sanitizedMessages);
+    // Cắt lịch sử TRƯỚC khi gửi lên model, và CHỈ cho model.
+    //
+    // `sanitizedMessages` (bản đầy đủ) vẫn phải đi nguyên vẹn xuống
+    // `originalMessages` bên dưới — đó là thứ quay về màn hình người dùng. Đưa
+    // bản đã cắt vào đó sẽ làm tin nhắn cũ biến mất khỏi giao diện ngay giữa
+    // lúc đang trò chuyện.
+    const modelMessages = await convertToModelMessages(applyHistoryWindow(sanitizedMessages));
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
       model: google(selectedModel.id),
