@@ -73,6 +73,22 @@ Lối ra: một **policy SELECT trên `storage.objects`** cho phép đọc objec
 `shared_chats` là bảng đã bật RLS, phép kiểm đó phải nằm trong một hàm
 `security definer`. Đây là lý do `chatId` bắt buộc phải có trong đường dẫn.
 
+### Kiểm `chat_id` KHÔNG đủ — phải kèm mốc thời gian
+
+Phát hiện lúc ngồi viết policy, bản đầu của tài liệu này thiếu.
+
+`shared_chats` là ảnh chụp **đông cứng**. Nếu policy chỉ hỏi "chatId này có được
+chia sẻ không", thì một tấm ảnh người dùng thêm vào **sau** khi đã gửi link đi
+cũng lập tức xem được qua chính cái link cũ — dù nó không hề nằm trong bản chụp
+mà người nhận được hứa. Rò rỉ, im lặng, không ai biết.
+
+Nên điều kiện là `shared_chats.created_at >= object.created_at`: chia sẻ lúc T1
+chỉ mở được tệp có trước T1.
+
+Và phải dùng `exists` trên **mọi** lần chia sẻ, không chỉ lần mới nhất: chia sẻ
+lúc T1, thêm ảnh lúc T2, chia sẻ lại lúc T3 — thì bản chụp T3 hợp lệ bao gồm cả
+ảnh T2, còn link T1 thì không.
+
 ## Hệ quả lan sang PDF và Word
 
 Hai bộ xuất đang đọc thẳng data URL để lấy bytes:
@@ -135,7 +151,11 @@ Những hàng `messages` đang có data URL vẫn phải đọc được. Hai đ
 
 1. `src/lib/storage-paths.ts` — dựng và kiểm đường dẫn, thuần, có test. Không
    đổi hành vi gì.
-2. SQL cấu hình bucket + policy, chạy tay, ghi vào `docs/`.
+2. SQL cấu hình bucket + policy, chạy tay, ghi vào `docs/`. **XONG** —
+   `docs/supabase-storage-setup.sql`. Đã kiểm bằng cách nạp trong transaction
+   rồi rollback: role `postgres` đủ quyền cho cả `insert storage.buckets` lẫn
+   `create policy on storage.objects`, dù hai bảng đó thuộc
+   `supabase_storage_admin`.
 3. Đường ĐỌC hiểu cả hai dạng (`path` và `url`), kèm signed URL do server sinh.
 4. Đường GHI: upload thay cho FileReader.
 5. PDF và Word tải bytes từ Storage.
