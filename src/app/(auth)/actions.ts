@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { authErrorMessage } from "@/lib/auth-errors";
 
 // Đăng nhập bằng Email/Password.
 // KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
@@ -24,7 +25,7 @@ export async function login(formData: FormData) {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   revalidatePath("/", "layout");
@@ -47,6 +48,14 @@ export async function signup(formData: FormData) {
     return { error: "Mật khẩu xác nhận không khớp." };
   }
 
+  // Cùng trần với `changePassword` và `updatePassword` bên dưới. Không có dòng
+  // này thì Supabase vẫn từ chối, nhưng từ chối bằng tiếng Anh và chỉ sau một
+  // vòng gọi mạng — trong khi hai đường đổi mật khẩu kia đã báo bằng tiếng Việt
+  // ngay tại chỗ. Cùng một luật mà ba đường nói ba kiểu là lỗi của app.
+  if (password.length < 6) {
+    return { error: "Mật khẩu phải có ít nhất 6 ký tự." };
+  }
+
   const origin = (await headers()).get("origin") || "http://localhost:3000";
 
   const { error, data } = await supabase.auth.signUp({
@@ -59,7 +68,7 @@ export async function signup(formData: FormData) {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   revalidatePath("/", "layout");
@@ -105,7 +114,7 @@ export async function signInWithOAuthAction(provider: "google", origin: string) 
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   if (data.url) {
@@ -174,7 +183,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
 
   const { error } = await supabase.auth.updateUser({ password: newPassword });
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   return { success: true, message: "Đã đổi mật khẩu." };
@@ -201,7 +210,7 @@ export async function updatePassword(password: string) {
   const { error } = await supabase.auth.updateUser({ password });
 
   if (error) {
-    return { error: error.message };
+    return { error: authErrorMessage(error) };
   }
 
   revalidatePath("/", "layout");

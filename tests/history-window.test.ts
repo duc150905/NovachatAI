@@ -1,0 +1,175 @@
+import { describe, it, expect } from "vitest";
+import type { UIMessage } from "ai";
+import { applyHistoryWindow } from "@/lib/history-window";
+
+/**
+ * Dựng một data URL base64 có ĐÚNG `bytes` byte gốc.
+ *
+ * Base64 mã hoá 3 byte thành 4 ký tự, nên độ dài chuỗi phải là bytes * 4/3 —
+ * cùng công thức mà `attachmentUrlBytes` dùng để suy ngược. Viết ra ở đây thay
+ * vì lấy một chuỗi bừa, để con số trong test là con số thật chứ không phải xấp
+ * xỉ, và một thay đổi ở công thức kia sẽ làm test này gãy chứ không trôi qua.
+ */
+function dataUrl(bytes: number): string {
+  return `data:image/png;base64,${"A".repeat((bytes * 4) / 3)}`;
+}
+
+function userText(id: string, text: string): UIMessage {
+  return { id, role: "user", parts: [{ type: "text", text }] };
+}
+
+function assistantText(id: string, text: string): UIMessage {
+  return { id, role: "assistant", parts: [{ type: "text", text }] };
+}
+
+function userWithImage(id: string, text: string, bytes: number): UIMessage {
+  return {
+    id,
+    role: "user",
+    parts: [
+      { type: "text", text },
+      { type: "file", mediaType: "image/png", filename: `${id}.png`, url: dataUrl(bytes) },
+    ],
+  };
+}
+
+/** Một cuộc trò chuyện xen kẽ user/assistant dài `turns` lượt. */
+function conversation(turns: number): UIMessage[] {
+  const messages: UIMessage[] = [];
+  for (let i = 0; i < turns; i++) {
+    messages.push(userText(`u${i}`, `câu hỏi ${i}`));
+    messages.push(assistantText(`a${i}`, `trả lời ${i}`));
+  }
+  return messages;
+}
+
+function fileCount(message: UIMessage): number {
+  return message.parts.filter((part) => part.type === "file").length;
+}
+
+function textOf(message: UIMessage): string {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join(" ");
+}
+
+describe("applyHistoryWindow — cắt theo số tin nhắn", () => {
+  it("cuộc trò chuyện ngắn hơn cửa sổ thì không đụng tới", () => {
+    const messages = conversation(3);
+    expect(applyHistoryWindow(messages, { maxMessages: 30 })).toEqual(messages);
+  });
+
+  it("chỉ giữ lại phần đuôi khi vượt cửa sổ", () => {
+    const messages = conversation(20); // 40 tin nhắn
+    const windowed = applyHistoryWindow(messages, { maxMessages: 10 });
+
+    expect(windowed.length).toBeLessThanOrEqual(10);
+    // Tin nhắn cuối LUÔN phải còn — đó là câu vừa gửi đi.
+    expect(windowed[windowed.length - 1].id).toBe("a19");
+  });
+
+  /**
+   * Gemini từ chối một lịch sử mở đầu bằng lượt của model ("First content
+   * should be with role 'user'"). Cắt đúng con số sẽ rơi vào giữa một lượt
+   * khoảng một nửa số lần, nên cửa sổ phải tự lùi tới tin nhắn user gần nhất.
+   */
+  it("cửa sổ luôn bắt đầu bằng một tin nhắn của người dùng", () => {
+    for (const maxMessages of [4, 5, 6, 7, 8, 9]) {
+      const windowed = applyHistoryWindow(conversation(20), { maxMessages });
+      expect(windowed[0].role).toBe("user");
+      expect(windowed.length).toBeLessThanOrEqual(maxMessages);
+    }
+  });
+});
+
+describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
+  it("giữ ảnh khi tổng còn nằm dưới trần", () => {
+    const messages = [
+      userWithImage("u0", "ảnh này là gì", 300),
+      assistantText("a0", "một con mèo"),
+      userText("u1", "còn con nào nữa không"),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000 });
+
+    expect(fileCount(windowed[0])).toBe(1);
+    expect(windowed).toEqual(messages);
+  });
+
+  /**
+   * Đây là lý do tồn tại của cả tệp này: ảnh cũ vẫn được gửi lại ở MỌI lượt
+   * chat, nên một cuộc trò chuyện có vài ảnh sẽ đẩy TPM lên trần trong khi
+   * người dùng chỉ đang hỏi những câu chữ.
+   */
+  it("bỏ ảnh cũ khi tổng vượt trần, tính từ mới về cũ", () => {
+    const messages = [
+      userWithImage("u0", "ảnh đầu", 600),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "ảnh giữa", 600),
+      assistantText("a1", "trả lời 1"),
+      userWithImage("u2", "ảnh mới", 600),
+    ];
+    // Trần chỉ đủ cho hai ảnh gần nhất.
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1200 });
+
+    expect(fileCount(windowed[4])).toBe(1); // mới nhất — giữ
+    expect(fileCount(windowed[2])).toBe(1); // vừa đủ trần — giữ
+    expect(fileCount(windowed[0])).toBe(0); // cũ nhất — bỏ
+  });
+
+  /**
+   * Tin nhắn VỪA GỬI đã qua trần 15MB/tin nhắn ở route rồi. Bỏ tệp của chính
+   * lượt đang hỏi là phá đúng việc người dùng vừa yêu cầu — họ đính ảnh vào để
+   * được trả lời về nó.
+   */
+  it("không bao giờ bỏ tệp của tin nhắn mới nhất, kể cả khi nó một mình vượt trần", () => {
+    const messages = [
+      userWithImage("u0", "ảnh cũ", 300),
+      assistantText("a0", "trả lời"),
+      userWithImage("u1", "ảnh vừa gửi", 9000),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000 });
+
+    expect(fileCount(windowed[2])).toBe(1);
+    // Và nó ăn hết trần, nên ảnh cũ phải đi.
+    expect(fileCount(windowed[0])).toBe(0);
+  });
+
+  /**
+   * Bỏ tệp mà không nói gì thì model thấy một câu hỏi trống nghĩa ("cái này là
+   * gì?") và sẽ bịa ra thứ nó chưa từng thấy. Một dòng ghi chú rẻ hơn nhiều so
+   * với một câu trả lời tự tin và sai.
+   */
+  it("để lại ghi chú thay cho tệp đã bỏ, không để tin nhắn rỗng", () => {
+    const messages = [
+      { id: "u0", role: "user", parts: [{ type: "file", mediaType: "image/png", url: dataUrl(9000) }] },
+      assistantText("a0", "trả lời"),
+      userText("u1", "câu hỏi mới"),
+    ] as UIMessage[];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 100 });
+
+    expect(fileCount(windowed[0])).toBe(0);
+    expect(windowed[0].parts.length).toBeGreaterThan(0);
+    expect(textOf(windowed[0])).toContain("lược bỏ");
+  });
+});
+
+describe("applyHistoryWindow — không đụng vào dữ liệu gọi tới", () => {
+  /**
+   * Mảng truyền vào cũng chính là mảng route trả về client qua
+   * `originalMessages`. Sửa tại chỗ ở đây nghĩa là tin nhắn biến mất khỏi màn
+   * hình người dùng — một lỗi sẽ hiện ra rất xa chỗ gây ra nó.
+   */
+  it("không sửa mảng gốc", () => {
+    const messages = [
+      userWithImage("u0", "ảnh cũ", 9000),
+      assistantText("a0", "trả lời"),
+      userText("u1", "câu mới"),
+    ];
+    const snapshot = structuredClone(messages);
+
+    applyHistoryWindow(messages, { maxMessages: 2, maxAttachmentBytes: 100 });
+
+    expect(messages).toEqual(snapshot);
+  });
+});

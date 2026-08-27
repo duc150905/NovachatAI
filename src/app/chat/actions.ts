@@ -11,6 +11,7 @@ import {
   type MessageFeedback,
   sharedChats,
   type SharedMessage,
+  userSettings,
 } from "@/db/schema";
 import { eq, and, desc, asc , isNotNull, ilike, sql } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
@@ -18,6 +19,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
+import { normalizeCustomInstructions } from "@/lib/system-prompt";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -185,10 +187,14 @@ export async function deleteAllChatSessions() {
  * (identities, sessions, one_time_tokens, mfa_factors, webauthn…) đều
  * ON DELETE CASCADE, nên không sót lại gì trong schema auth.
  *
- * Vì sao cần tính năng này: `chats.user_id` KHÔNG có khoá ngoại tới
- * `auth.users` — hai schema khác nhau, Supabase quản lý riêng — nên xoá tài
- * khoản bằng dashboard sẽ để lại toàn bộ đoạn chat nằm đó vĩnh viễn, không ai
- * với tới được. Đúng 74 đoạn chat trong database này ra đời như vậy.
+ * Vì sao cần tính năng này: trước migration 0016, `chats.user_id` KHÔNG có
+ * khoá ngoại tới `auth.users`, nên xoá tài khoản bằng dashboard để lại toàn bộ
+ * đoạn chat nằm đó vĩnh viễn, không ai với tới được. Đúng 74 đoạn chat trong
+ * database này ra đời như vậy.
+ *
+ * Khoá ngoại đó GIỜ ĐÃ CÓ, nên dashboard không còn để lại rác nữa. Hàm này vẫn
+ * cần thiết: nó là đường DUY NHẤT để chính người dùng tự xoá tài khoản mình —
+ * dashboard là công cụ của chủ app, không phải của họ.
  *
  * Thứ tự có chủ đích: xoá dữ liệu app → đăng xuất → xoá bản ghi auth. Đăng
  * xuất TRƯỚC khi xoá user vì lúc đó phiên vẫn còn hợp lệ nên cookie mới được
@@ -511,4 +517,47 @@ export async function deleteSharedChat(shareId: string): Promise<void> {
 export async function deleteAllSharedChats(): Promise<void> {
   const user = await getRequiredUser();
   await db.delete(sharedChats).where(eq(sharedChats.userId, user.id));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Lời dặn riêng cho model
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** null = chưa đặt gì. Chuỗi rỗng không bao giờ được ghi xuống, xem bên dưới. */
+export async function getCustomInstructions(): Promise<string | null> {
+  const user = await getRequiredUser();
+
+  const [row] = await db
+    .select({ customInstructions: userSettings.customInstructions })
+    .from(userSettings)
+    .where(eq(userSettings.userId, user.id))
+    .limit(1);
+
+  return row?.customInstructions ?? null;
+}
+
+/**
+ * Lưu lời dặn riêng. Tạo hàng nếu chưa có, ghi đè nếu đã có.
+ *
+ * `normalizeCustomInstructions` chạy Ở ĐÂY chứ không chỉ ở client: đây là server
+ * action, tức một HTTP endpoint bình thường, nên trần độ dài của ô nhập chỉ là
+ * lời hứa của một caller tử tế. Cùng lý do mà `setMessageFeedback` kiểm lại
+ * `value` và `renameChatSession` cắt lại `title`.
+ *
+ * Xoá trắng ô nhập là một lần UPDATE về NULL, không phải xoá hàng — hàng còn
+ * lại chẳng tốn gì, mà xoá thì phải nghĩ thêm về việc tạo lại.
+ */
+export async function saveCustomInstructions(raw: string | null) {
+  const user = await getRequiredUser();
+  const customInstructions = normalizeCustomInstructions(raw);
+
+  await db
+    .insert(userSettings)
+    .values({ userId: user.id, customInstructions })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { customInstructions, updatedAt: new Date() },
+    });
+
+  return { success: true, customInstructions };
 }

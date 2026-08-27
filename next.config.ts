@@ -39,6 +39,67 @@ const nextConfig: NextConfig = {
   // Chỉ có tác dụng ở chế độ dev — production không có cơ chế chặn này, nên nó
   // không nới lỏng gì trên bản deploy.
   allowedDevOrigins: ["192.168.*.*"],
+
+  /**
+   * Header bảo mật cho MỌI đường dẫn.
+   *
+   * Trang `/share/*` là lý do cấp bách nhất: nó công khai, không cần đăng nhập,
+   * và trước đây nhúng được vào iframe của bất kỳ ai — tức là dựng một trang
+   * giả bọc quanh nội dung thật của người dùng là chuyện dễ dàng.
+   *
+   * CSP ở đây CỐ Ý chưa có `script-src`. Next chèn script khởi động nội tuyến,
+   * nên một `script-src` đúng nghĩa phải đi kèm nonce sinh theo từng request
+   * (làm trong proxy.ts, không làm được ở tệp cấu hình tĩnh này). Đặt bừa một
+   * `script-src` mà không có nonce sẽ hoặc phải mở `unsafe-inline` — tức là
+   * không bảo vệ gì — hoặc làm trắng toàn bộ ứng dụng. Bốn chỉ thị dưới đây thì
+   * không đụng gì tới việc nạp script, nên chúng an toàn tuyệt đối và vẫn đóng
+   * được những cửa thật:
+   *
+   *   frame-ancestors  — không ai nhúng được app vào iframe (gồm cả /share)
+   *   base-uri         — chặn thẻ <base> bị chèn để đổi đích của mọi URL tương đối
+   *   form-action      — form chỉ gửi được về chính origin này
+   *   object-src       — không <object>/<embed>, những thứ không nơi nào cần
+   *
+   * Muốn CSP đầy đủ thì việc tiếp theo là sinh nonce trong proxy.ts rồi thêm
+   * `script-src 'self' 'nonce-...'`.
+   */
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value:
+              "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+          },
+          // Trùng vai trò với `frame-ancestors` ở trên nhưng vẫn giữ: trình
+          // duyệt cũ không hiểu CSP level 2 thì header này là thứ duy nhất còn
+          // chặn được.
+          { key: "X-Frame-Options", value: "DENY" },
+          // Chặn trình duyệt tự đoán kiểu tệp. Đáng kể ở đây vì app cho tải
+          // xuống tệp đính kèm do người dùng nạp lên.
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          // Ra ngoài thì chỉ gửi origin, và chỉ khi đích cũng là HTTPS. Không
+          // để đường dẫn — `/chat/<uuid>` là một mã đoạn chat, không phải thứ
+          // đáng gửi cho bên thứ ba.
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // App không dùng ba quyền này ở đâu cả. Khai báo để một script bị
+          // chèn vào cũng không xin được.
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+          },
+          // Trình duyệt BỎ QUA header này khi trang phục vụ qua HTTP, nên nó
+          // không ảnh hưởng gì tới localhost — chỉ có tác dụng sau khi deploy.
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=31536000; includeSubDomains",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

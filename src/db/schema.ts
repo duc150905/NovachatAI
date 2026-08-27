@@ -200,3 +200,22 @@ export const usageCounters = pgTable("usage_counters", {
    */
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Cài đặt riêng của từng người dùng. Một hàng cho mỗi tài khoản, tạo ra lần đầu
+ * khi họ lưu một thứ gì đó — KHÔNG tạo sẵn lúc đăng ký, để bảng này không phình
+ * theo số tài khoản chưa bao giờ mở trang cài đặt.
+ *
+ * `user_id` vừa là khoá chính vừa là khoá ngoại tới `auth.users` với ON DELETE
+ * CASCADE (thêm bằng tay ở migration 0018 — drizzle-kit không sinh được khoá
+ * ngoại xuyên schema). Không có nó thì xoá tài khoản qua dashboard Supabase sẽ
+ * để lại hàng mồ côi ở đây, đúng cái đã xảy ra với `chats` và tốn 25MB.
+ *
+ * `custom_instructions` để NULL nghĩa là chưa đặt gì. Chuỗi rỗng không bao giờ
+ * được ghi xuống — xem `normalizeCustomInstructions` trong lib/system-prompt.
+ */
+export const userSettings = pgTable("user_settings", {
+  userId: uuid("user_id").primaryKey(),
+  customInstructions: text("custom_instructions"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

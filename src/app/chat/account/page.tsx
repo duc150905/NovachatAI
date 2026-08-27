@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AccountSettings from "@/components/account/account-settings";
+import { getCustomInstructions } from "@/app/chat/actions";
 
 /**
  * Trang tài khoản.
@@ -35,5 +36,15 @@ export default async function AccountPage() {
    */
   const hasPassword = (user.identities ?? []).some((i) => i.provider === "email");
 
-  return <AccountSettings email={user.email} hasPassword={hasPassword} />;
+  // Đọc ở server thay vì để client gọi sau khi mount: ô nhập có sẵn nội dung
+  // ngay từ lần vẽ đầu, không nhấp nháy từ rỗng sang có chữ.
+  const customInstructions = await getCustomInstructions();
+
+  return (
+    <AccountSettings
+      email={user.email}
+      hasPassword={hasPassword}
+      initialCustomInstructions={customInstructions}
+    />
+  );
 }
