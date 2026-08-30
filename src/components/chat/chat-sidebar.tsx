@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect } from "react";
+import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import NovaLogo from "@/components/nova-logo";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -89,6 +89,13 @@ export default function ChatSidebar({
   const [hasMore, setHasMore] = useState<boolean>(initialHasMore);
   const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
 
+  /**
+   * Mốc đặt ở cuối danh sách. Nó lọt vào tầm nhìn nghĩa là người dùng đã cuộn
+   * tới đáy — lúc đó tải trang tiếp theo.
+   */
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
   const handleLoadMore = useCallback(async () => {
     const last = sessions[sessions.length - 1];
     if (!last || isLoadingMore) return;
@@ -112,6 +119,36 @@ export default function ChatSidebar({
       setIsLoadingMore(false);
     }
   }, [sessions, isLoadingMore, showToast]);
+
+  /**
+   * Cuộn tới đáy thì tự tải tiếp — không có nút "xem thêm".
+   *
+   * `root` là chính khung cuộn của danh sách, không phải cửa sổ trình duyệt:
+   * danh sách cuộn BÊN TRONG thanh bên, nên với `root` mặc định thì mốc này
+   * được coi là đã hiện ngay từ đầu và trang sau tải ngay lập tức.
+   *
+   * `rootMargin` dương để bắt đầu tải TRƯỚC khi người dùng chạm đáy thật —
+   * nếu đợi tới đúng đáy thì họ luôn nhìn thấy một khoảng trống rồi mới thấy
+   * nội dung.
+   *
+   * Không cần chặn gọi trùng ở đây: `handleLoadMore` đã tự bỏ qua khi đang
+   * tải. Và khi danh sách ngắn hơn khung nhìn, mốc hiện ngay — vòng lặp tự
+   * dừng vì `hasMore` thành false, đúng hành vi mong muốn: lấp đầy màn hình.
+   */
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasMore) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) void handleLoadMore();
+      },
+      { root: scrollRef.current, rootMargin: "200px" }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, handleLoadMore]);
   const [isPending, startTransition] = useTransition();
   const [creatingId, setCreatingId] = useState<boolean>(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -549,7 +586,7 @@ export default function ChatSidebar({
       )}
 
       {/* ── DANH SÁCH CHAT ── */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-2 pb-2">
         {!isCompact && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             {isSearchMode ? "Kết quả tìm kiếm" : "Gần đây"}
@@ -639,15 +676,17 @@ export default function ChatSidebar({
             ))}
 
             {hasMore && (
-              <button
-                type="button"
-                onClick={handleLoadMore}
-                disabled={isLoadingMore}
-                className="w-full rounded-lg px-3 py-2 text-[13px] transition-colors cursor-pointer hover:bg-nc-sidebar-hover disabled:cursor-not-allowed disabled:opacity-60"
+              // Mốc quan sát: cuộn tới đây là tải trang tiếp theo. Nó phải nằm
+              // TRONG danh sách chứ không phải ngoài khung cuộn, vì
+              // IntersectionObserver bên dưới lấy chính khung cuộn làm `root`.
+              <div
+                ref={loadMoreRef}
+                className="flex items-center justify-center gap-2 py-3 text-[13px]"
                 style={{ color: "var(--nc-sb-muted)" }}
               >
-                {isLoadingMore ? "Đang tải..." : "Xem thêm cuộc trò chuyện"}
-              </button>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Đang tải...</span>
+              </div>
             )}
           </div>
         )}
