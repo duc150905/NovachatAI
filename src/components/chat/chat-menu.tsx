@@ -8,6 +8,7 @@ import ChatFilesDialog from "./chat-files-dialog";
 import ShareChatDialog from "./share-chat-dialog";
 import RenameChatDialog from "./rename-chat-dialog";
 import ConfirmDialog from "./confirm-dialog";
+import { reportError } from "@/lib/report-error";
 import {
   MoreVertical,
   Pin,
@@ -197,7 +198,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
           // xuống của riêng nó, thông báo thứ hai chỉ là tiếng ồn.
           stopPending();
         } catch (err) {
-          console.error(`Export ${format} error:`, err);
+          reportError(`xuất tài liệu/${format}`, err);
           stopPending();
           showToast(failureMessage);
         } finally {

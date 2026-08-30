@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
+import { reportError } from "@/lib/report-error";
 import ConfirmDialog from "./confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
@@ -113,7 +114,7 @@ export default function ChatSidebar({
       });
       setHasMore(page.hasMore);
     } catch (error) {
-      console.error("Không tải thêm được cuộc trò chuyện:", error);
+      reportError("thanh bên/tải thêm", error);
       showToast("Không tải thêm được cuộc trò chuyện.");
     } finally {
       setIsLoadingMore(false);
@@ -268,7 +269,7 @@ export default function ChatSidebar({
         router.push(`/chat/${newId}`);
         router.refresh();
       } catch (err) {
-        console.error("Lỗi tạo chat:", err);
+        reportError("thanh bên/tạo đoạn chat", err);
       } finally {
         setCreatingId(false);
       }
@@ -291,7 +292,7 @@ export default function ChatSidebar({
           setSessions((prev) => prev.filter((s) => s.id !== chatId));
           if (activeChatId === chatId) router.push("/chat");
         } catch (err) {
-          console.error("Lỗi xóa chat:", err);
+          reportError("thanh bên/xoá đoạn chat", err);
         } finally {
           setDeletingId(null);
         }
@@ -315,7 +316,7 @@ export default function ChatSidebar({
         try {
           await renameChatSession(chatId, title);
         } catch (err) {
-          console.error("Lỗi đổi tên chat:", err);
+          reportError("thanh bên/đổi tên", err);
         }
       });
     },
@@ -329,7 +330,7 @@ export default function ChatSidebar({
       try {
         await togglePinChatSession(session.id, nextPinned);
       } catch (err) {
-        console.error("Lỗi ghim chat:", err);
+        reportError("thanh bên/ghim", err);
       }
     });
   }, []);
@@ -373,7 +374,7 @@ export default function ChatSidebar({
         const results = await searchChats(query);
         if (!cancelled) setSearchState({ query, results });
       } catch (err) {
-        console.error("Lỗi tìm kiếm:", err);
+        reportError("thanh bên/tìm kiếm", err);
         if (!cancelled) setSearchState({ query, results: [] });
       }
     }, 250);

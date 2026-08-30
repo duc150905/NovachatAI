@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { db } from "@/db";
 import { errorLog } from "@/db/schema";
+import { describeError } from "./error-message";
 
 /**
  * Ghi lỗi vào bảng `error_log` của chính app, thay cho một dịch vụ ngoài.
@@ -58,36 +59,6 @@ function redact(text: string): string {
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
   return text.slice(0, max - TRUNCATION_NOTE.length) + TRUNCATION_NOTE;
-}
-
-/**
- * Rút một câu mô tả từ THỨ ĐÃ ĐƯỢC NÉM RA, chứ không phải từ một Error.
- *
- * JavaScript cho ném bất cứ thứ gì, và trong app này chuyện đó có thật: chuỗi
- * ném từ code cũ, object lỗi trần của `postgres`, `undefined` từ một promise
- * bị reject không tham số. `String(object)` cho ra "[object Object]" — vô dụng
- * đúng lúc cần nhất — nên object được JSON hoá.
- */
-function describeError(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message.trim() || error.name || "Error";
-  }
-  if (typeof error === "string") {
-    return error.trim() || "Lỗi không rõ (chuỗi rỗng)";
-  }
-  if (error === null || error === undefined) {
-    return `Lỗi không rõ (${String(error)})`;
-  }
-  if (typeof error === "object") {
-    try {
-      return JSON.stringify(error) ?? String(error);
-    } catch {
-      // Object có vòng lặp tham chiếu, hoặc một getter tự ném. Vẫn phải trả về
-      // một cái gì đó: đây là hàm không được phép ném.
-      return String(error);
-    }
-  }
-  return String(error);
 }
 
 /**

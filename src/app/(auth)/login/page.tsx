@@ -10,6 +10,7 @@ import EmailStep from "@/components/auth/email-step";
 import PasswordStep from "@/components/auth/password-step";
 import { useVerificationChannel } from "@/hooks/use-verification-channel";
 import { X } from "lucide-react";
+import { reportError } from "@/lib/report-error";
 
 export default function LoginPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -112,7 +113,11 @@ export default function LoginPage() {
     try {
       await signInWithOAuthAction(provider, window.location.origin);
     } catch (err) {
-      console.error(`Lỗi đăng ký/đăng nhập qua ${provider}:`, err);
+      // Lúc này người dùng gần như chắc chắn CHƯA đăng nhập, nên server action
+      // sẽ bỏ qua bản báo cáo (xem src/app/actions.ts) và chỉ còn console.error.
+      // Vẫn gọi qua đây để chỉ có một đường ghi lỗi phía client, và để chỗ này
+      // tự hoạt động nếu sau này có trần theo IP cho người ẩn danh.
+      reportError("đăng nhập/OAuth", err, `provider=${provider}`);
     }
   };
 

@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import "./globals.css";
+import { reportError } from "@/lib/report-error";
 
 /**
  * Lớp bắt lỗi cuối cùng: dùng khi chính ROOT LAYOUT hỏng.
@@ -30,7 +31,11 @@ export default function GlobalError({
   unstable_retry: () => void;
 }) {
   useEffect(() => {
-    console.error("Lỗi root layout:", error);
+    reportError(
+      "ranh giới lỗi/root layout",
+      error,
+      error.digest ? `digest=${error.digest}` : undefined
+    );
   }, [error]);
 
   return (
