@@ -28,7 +28,18 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Required (see `.env.example`): `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL`, `GOOGLE_GENERATIVE_AI_API_KEY`. Optional: `NEXT_PUBLIC_SITE_URL` (Open Graph URLs; falls back to the Vercel domain, then localhost).
 - `GOOGLE_GENERATIVE_AI_API_KEY` is read by the AI SDK itself, so it never appears in `src/` — do not "clean it up" for being unreferenced.
 - Keep `.env.example` in sync with every env var actually read via `process.env` in `src/`, with one exception: variables the host injects. `VERCEL_PROJECT_PRODUCTION_URL` is read in `src/lib/site.ts` but must NOT be listed, because nobody sets it by hand — Vercel provides it and locally it is simply absent.
-- There is deliberately **no** `SUPABASE_SERVICE_ROLE_KEY`. It sat in `.env.example` unused for a long time; nothing in `src/` ever read it, and it is the most powerful credential the project could hold. If a future feature genuinely needs it, add it back then — and keep it server-only, never importable from a `"use client"` file.
+- `SUPABASE_SERVICE_ROLE_KEY` **exists in `.env.local`** and is read by exactly one thing: the one-off scripts in `scripts/`. Nothing in `src/` reads it and nothing in `src/` may — it bypasses RLS entirely, which is the whole reason the migration and sweep scripts can touch every user's files. It is deliberately absent from `.env.example`, because a normal contributor running the app never needs it.
+  This bullet used to say the project deliberately held no such key. That was false and it cost time: step 8 of the Storage work was first built as a server action to avoid a key that was sitting in `.env.local` all along. If you are about to design around the absence of a credential, check `.env.local` first.
+- `RESEND_API_KEY` is in `.env.local` and **nothing reads it** — not `src/`, not `scripts/`. It is left over from an email idea that was never built. Either wire it up or delete it; do not assume email works because the key is there.
+
+# Attachments live in Storage, not in the database
+
+- `messages.attachments` holds a `path` into the private `attachments` bucket, not the file. `MessageAttachment` still allows the old `url` (base64 data URL) shape and every reader must handle both — `src/lib/attachment-source.ts` is the single place that knows the rules, so never branch on `path ?? url` by hand.
+- The bucket and its RLS policies are **not** a drizzle migration: `ensureTestSchema` runs the migration folder against plain Postgres, which has no `storage` schema. They live in `docs/supabase-storage-setup.sql` and are applied by hand. Only `public` schema changes go through drizzle.
+- Display goes through `/api/attachments/[...path]`, which mints a short-lived signed URL per request. Do **not** embed signed URLs in page data — they expire, and a tab left open past the expiry shows only broken images.
+- That route deliberately does **not** check ownership. `createSignedUrl` refuses unless the caller may read the object, so the two policies decide: the owner for their own folder, and anyone (including logged-out share-page viewers) for a picture in a shared chat that predates the share. Adding an ownership check there breaks public sharing.
+- The model only sees pictures because `inlineStoredFileParts` fetches the bytes and rewrites the parts before `convertToModelMessages`. Remove that and attaching an image still "works" — the model just answers about an image it never received, and no test or type will notice.
+- Deleting a chat, all chats, or an account must delete the objects too (`removeStoredAttachments`). Nothing links `storage.objects` back to `chats`, so CASCADE does not cover this. `scripts/sweep-orphan-attachments.mjs` mops up files whose upload succeeded but whose message never landed.
 
 # Conventions
 
