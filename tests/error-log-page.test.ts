@@ -96,6 +96,24 @@ describe("getErrorLogEntries", () => {
     expect(group.unseen).toBe(1);
   });
 
+  it("trả occurredAt là Date THẬT, không phải chuỗi", async () => {
+    // Bài này sinh ra từ một lỗi thật trên giao diện: trang /chat/errors chết
+    // với "group.occurredAt.toISOString is not a function". `db.execute` với
+    // SQL thô KHÔNG đi qua phần ánh xạ kiểu của drizzle, nên timestamptz về
+    // dạng chuỗi — còn kiểu generic tôi tự khai lại nói là Date, và tsc tin
+    // lời khai đó. Kiểu tự khai không phải bằng chứng; chỉ chạy thật mới là.
+    // Mốc thời gian cụ thể, không phải "bất kỳ": `new Date(chuỗi)` với định
+    // dạng Postgres trả về ("2026-08-30 15:15:26.299331+00", có dấu cách thay
+    // vì T) có thể ra Invalid Date — mà Invalid Date VẪN là instanceof Date.
+    const luc = new Date("2026-08-30T15:15:26.000Z");
+    await seedError({ occurredAt: luc });
+
+    const [group] = await (await actions()).getErrorLogEntries();
+
+    expect(group.occurredAt).toBeInstanceOf(Date);
+    expect(group.occurredAt.getTime()).toBe(luc.getTime());
+  });
+
   it("dọn hàng cũ hơn 30 ngày ngay lúc mở trang", async () => {
     // Không có cron nào chạy trên bản triển khai này. Nếu chính lượt mở trang
     // không dọn thì bảng chỉ có lớn lên, mãi mãi.
@@ -154,5 +172,26 @@ describe("markErrorsSeen", () => {
 
     currentUserId = OWNER;
     expect(await (await actions()).countUnseenErrors()).toBe(1);
+  });
+});
+
+describe("trang /chat/errors dựng được", () => {
+  it("dựng xong với dữ liệu thật, không ném", async () => {
+    // Bài test tầng dữ liệu ở trên KHÔNG bắt được lỗi đã làm trang trắng:
+    // chúng chỉ so fingerprint và số đếm, không bài nào gọi
+    // `occurredAt.toISOString()` — đúng thứ trang gọi. Gọi thẳng component ở
+    // đây thì phần `.map()` dựng JSX chạy thật, kể cả phần định dạng ngày giờ.
+    await seedError();
+    await seedError({ fingerprint: "bbbb", context: "export/pdf", stack: "Error: x\n  at y" });
+
+    const { default: ErrorLogPage } = await import("@/app/chat/errors/page");
+
+    await expect(ErrorLogPage()).resolves.toBeTruthy();
+  });
+
+  it("dựng được cả khi chưa có lỗi nào", async () => {
+    const { default: ErrorLogPage } = await import("@/app/chat/errors/page");
+
+    await expect(ErrorLogPage()).resolves.toBeTruthy();
   });
 });

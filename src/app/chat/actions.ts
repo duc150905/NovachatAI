@@ -769,12 +769,23 @@ export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
   // Viết thẳng SQL vì DISTINCT ON và hàm cửa sổ là thứ query builder không
   // diễn đạt nổi. Gom nhóm PHẢI nằm trong database: kéo hết hàng về rồi gom
   // bằng JavaScript nghĩa là đúng lúc bảng đầy lỗi nhất thì trang nặng nhất.
+  // Thời điểm lấy về dưới dạng SỐ MILI GIÂY, không phải timestamptz, và đó là
+  // điều dễ sai nhất ở đây.
+  //
+  // `db.execute` với SQL thô không đi qua phần ánh xạ kiểu của drizzle, nên
+  // timestamptz về nguyên dạng chuỗi của Postgres — "2026-08-30 15:15:26+00",
+  // dấu cách thay vì T và offset "+00" thiếu phút. Khai đại kiểu generic là
+  // Date thì tsc tin ngay, và trang chết lúc chạy thật ở
+  // `occurredAt.toISOString()`; đã xảy ra đúng như vậy một lần. Vá bằng
+  // `new Date(chuỗi)` thì còn tệ hơn: chuỗi đó cho ra Invalid Date, mà Invalid
+  // Date VẪN qua được `instanceof Date`, nên lỗi chỉ dời sang chỗ khác.
+  // Đổi ở tầng SQL là hết đường sai: float8 luôn về JavaScript như một số.
   const rows = await db.execute<{
     fingerprint: string;
     context: string;
     message: string;
     stack: string | null;
-    occurred_at: Date;
+    occurred_ms: number;
     total: number;
     unseen: number;
   }>(sql`
@@ -784,13 +795,13 @@ export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
         context,
         message,
         stack,
-        occurred_at,
+        (extract(epoch from occurred_at) * 1000)::float8 as occurred_ms,
         count(*) over (partition by fingerprint)::int as total,
         count(*) filter (where seen = false) over (partition by fingerprint)::int as unseen
       from error_log
       order by fingerprint, occurred_at desc
     ) nhom
-    order by occurred_at desc
+    order by occurred_ms desc
     limit ${ERROR_LOG_PAGE_SIZE}
   `);
 
@@ -799,7 +810,7 @@ export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
     context: row.context,
     message: row.message,
     stack: row.stack,
-    occurredAt: row.occurred_at,
+    occurredAt: new Date(row.occurred_ms),
     total: row.total,
     unseen: row.unseen,
   }));
