@@ -181,7 +181,16 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    được. Trần 10MB giờ khai một nơi (`lib/attachment-bytes.ts`) và dùng chung
    cho cả ngân sách tải lẫn mức nhúng; trước đó hai bộ xuất mỗi bên một hằng
    riêng. Đo dung lượng bằng chính độ dài Buffer, không tin `attachment.bytes`.
-6. Trang `/share` ký URL qua policy `attachments_shared_select`.
+6. Trang `/share` ký URL qua policy `attachments_shared_select`. **XONG**, và
+   đơn giản hơn dự tính: route `/api/attachments` KHÔNG kiểm quyền sở hữu nữa,
+   nó chỉ kiểm HÌNH DẠNG đường dẫn rồi để `createSignedUrl` hỏi policy. "Ký
+   được" và "được phép xem" là cùng một câu trả lời, nên trang share dùng
+   chung đúng một địa chỉ với khung chat, không cần đường riêng.
+
+   Đã kiểm end-to-end thật (ẩn danh, không phiên đăng nhập): trang share dựng
+   đúng thẻ `<img src="/api/attachments/...">`; ảnh có TRƯỚC lúc chia sẻ được
+   ký (307); ảnh thêm SAU lúc chia sẻ bị từ chối (404); xoá link chia sẻ thì
+   ảnh vừa xem được khoá lại ngay (404).
 7. Đổi đường GHI sang upload — **cú bấm công tắc, làm sau cùng**.
 8. Script chuyển dữ liệu cũ.
 

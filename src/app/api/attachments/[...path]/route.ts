@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { ATTACHMENTS_BUCKET, isPathOwnedBy } from "@/lib/storage-paths";
+import { ATTACHMENTS_BUCKET, parseAttachmentPath } from "@/lib/storage-paths";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,47 +15,54 @@ export const dynamic = "force-dynamic";
  * sống lâu lọt vào lịch sử duyệt web và log. Địa chỉ này thì ổn định; mỗi lượt
  * tải ảnh ký lại một URL mới.
  *
- * BA LỚP CHẶN, CỐ Ý CHỒNG NHAU:
+ * AI ĐƯỢC XEM THÌ ĐỂ POLICY QUYẾT ĐỊNH, ROUTE KHÔNG TỰ PHÁN XỬ.
  *
- *   1. Phải đăng nhập.
- *   2. `isPathOwnedBy` — đường dẫn phải nằm trong thư mục của chính người gọi.
- *   3. Policy `attachments_owner_select` trên `storage.objects` (xem
- *      docs/supabase-storage-setup.sql) — Supabase từ chối ký nếu người gọi
- *      không có quyền đọc object.
+ * `createSignedUrl` chỉ ký khi người gọi có quyền SELECT trên object đó, nên
+ * "ký được" và "được phép xem" là cùng một câu trả lời. Hai policy trong
+ * docs/supabase-storage-setup.sql chia nhau việc:
  *
- * Lớp 3 mới là lớp thi hành thật; lớp 2 là phòng vệ theo chiều sâu, và nó có
- * giá trị riêng: nó chặn TRƯỚC khi chạm mạng, nên một vòng lặp dò đường dẫn
- * không biến thành hàng nghìn lượt gọi Storage.
+ *   attachments_owner_select   — chủ sở hữu, mọi tệp trong thư mục của mình
+ *   attachments_shared_select  — BẤT KỲ AI, kể cả chưa đăng nhập, với ảnh thuộc
+ *                                một cuộc trò chuyện đã chia sẻ công khai và có
+ *                                trước thời điểm chia sẻ
  *
- * Đây cũng chính là lớp đứng vào chỗ mà `isSafeAttachmentUrl` vừa rời đi. Trước
- * khi có Storage, server KHÔNG BAO GIỜ đi lấy một địa chỉ do client đưa; giờ nó
- * có, nên phép kiểm quyền sở hữu phải gánh vai trò chống SSRF.
+ * Vì thế route KHÔNG kiểm quyền sở hữu nữa. Kiểm ở đây sẽ phá đúng tính năng
+ * chia sẻ: người xem một link công khai theo định nghĩa là không sở hữu tấm ảnh
+ * họ đang xem, và phần lớn còn chưa đăng nhập.
+ *
+ * PHÉP KIỂM DUY NHẤT CÒN LẠI Ở ĐÂY LÀ VỀ HÌNH DẠNG: đường dẫn phải đúng khuôn
+ * `<uuid>/<uuid>/<uuid>.<ext>`. Đó là thứ đứng vào chỗ `isSafeAttachmentUrl` để
+ * lại — trước khi có Storage, server không bao giờ đi lấy một địa chỉ do client
+ * chọn; giờ nó có, và chính phép kiểm hình dạng này bảo đảm địa chỉ ấy không
+ * thể trỏ ra ngoài bucket. Nó chạy TRƯỚC khi chạm mạng, nên rác không tốn một
+ * lượt gọi Storage nào.
+ *
+ * Cái giá đã biết: một đường dẫn đúng khuôn nhưng không có quyền vẫn tốn một
+ * lượt gọi Storage để nhận lời từ chối. Chấp nhận được — đường dẫn mang ba uuid
+ * nên đoán trúng là chuyện không xảy ra, và không có cách nào biết một tệp có
+ * được chia sẻ hay không mà không hỏi.
  */
 export async function GET(
   _request: Request,
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path: segments } = await params;
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return new Response("Unauthorized", { status: 401 });
-  }
 
   // `segments` đã được Next giải mã phần trăm, nên ghép lại là ra đúng đường
   // dẫn thật trong bucket.
   const path = segments.join("/");
 
-  // 404 chứ KHÔNG phải 403. 403 là một lời xác nhận rằng tệp đó có thật, và
-  // biến route này thành công cụ dò xem ai có những tệp nào. Cùng lẽ với trang
-  // /share trả 404 cho link đã xoá.
-  if (!isPathOwnedBy(path, user.id)) {
+  // Chặn TRƯỚC khi chạm mạng. Mọi dạng `..`, đường dẫn tuyệt đối, tên object
+  // không phải uuid đều rụng ở đây — xem parseAttachmentPath.
+  if (parseAttachmentPath(path) === null) {
     return new Response("Not found", { status: 404 });
   }
+
+  // KHÔNG kiểm phiên đăng nhập. Người xem một link chia sẻ công khai thường
+  // không có phiên nào cả, và policy `attachments_shared_select` sinh ra để
+  // phục vụ đúng họ. Client này mang theo cookie nếu có, nên Supabase tự biết
+  // người gọi là `authenticated` hay `anon`.
+  const supabase = await createClient();
 
   /**
    * 60 giây: chỉ đủ để trình duyệt đi nốt lần chuyển hướng này.
@@ -68,9 +75,10 @@ export async function GET(
     .createSignedUrl(path, 60);
 
   if (error || !data) {
-    // Ghi log nguyên văn, trả về câu chung chung: thông báo của Storage phân
-    // biệt "không có tệp" với "không có quyền", và đó đúng là thứ không nên
-    // nói cho người đang dò.
+    // Đây là chỗ RLS lên tiếng: không có quyền thì Supabase không ký, và lối
+    // ra duy nhất là 404. Ghi log nguyên văn, trả về câu chung chung — thông
+    // báo của Storage phân biệt "không có tệp" với "không có quyền", và đó
+    // đúng là thứ không nên nói cho người đang dò.
     console.error("Không ký được URL cho tệp đính kèm:", { path, error });
     return new Response("Not found", { status: 404 });
   }
