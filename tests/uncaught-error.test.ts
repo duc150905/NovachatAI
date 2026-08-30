@@ -1,0 +1,178 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import {
+  installUncaughtErrorReporting,
+  MAX_REPORTS_PER_PAGE,
+} from "@/lib/uncaught-error";
+
+/**
+ * Lỗi KHÔNG ai bắt — ném từ một event handler, hay một promise bị từ chối mà
+ * không có `.catch`. Chúng không đi qua ranh giới lỗi của React, nên trước khi
+ * có file này chúng rơi vào hư không hoàn toàn.
+ *
+ * Không cần jsdom: `installUncaughtErrorReporting` nhận vào bất cứ thứ gì có
+ * addEventListener/removeEventListener, nên ở đây đưa cho nó một cái giả nhỏ
+ * xíu và bắn sự kiện thật vào. Đó cũng là lý do hàm nhận `target` làm tham số
+ * thay vì đọc thẳng `window`.
+ */
+
+// Cùng kiểu mà `window` thật đưa cho listener. Sự kiện bắn ra dưới đây là
+// object trần — đúng những trường mà mã sản phẩm đọc tới, không hơn.
+type Handler = (event: Event) => void;
+
+function fakeWindow() {
+  const handlers = new Map<string, Handler[]>();
+  return {
+    addEventListener(type: string, handler: Handler) {
+      handlers.set(type, [...(handlers.get(type) ?? []), handler]);
+    },
+    removeEventListener(type: string, handler: Handler) {
+      handlers.set(type, (handlers.get(type) ?? []).filter((h) => h !== handler));
+    },
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const handler of handlers.get(type) ?? []) handler(event as unknown as Event);
+    },
+    count(type: string) {
+      return (handlers.get(type) ?? []).length;
+    },
+  };
+}
+
+type Report = { context: string; error: unknown; detail?: string };
+
+function setup() {
+  const win = fakeWindow();
+  const reports: Report[] = [];
+  const stop = installUncaughtErrorReporting(win, (context, error, detail) =>
+    reports.push({ context, error, detail })
+  );
+  return { win, reports, stop };
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("lỗi không ai bắt", () => {
+  it("báo lại lỗi ném ra ngoài mọi khối catch", async () => {
+    const { win, reports } = setup();
+    const error = new Error("useRef is not defined");
+
+    win.dispatch("error", { message: error.message, error });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0].error).toBe(error);
+  });
+
+  it("kèm chỗ xảy ra vào phần chi tiết", async () => {
+    const { win, reports } = setup();
+
+    win.dispatch("error", {
+      message: "hỏng",
+      error: new Error("hỏng"),
+      filename: "http://localhost:3000/_next/static/chunks/app.js",
+      lineno: 42,
+      colno: 7,
+    });
+
+    expect(reports[0].detail).toContain("app.js");
+    expect(reports[0].detail).toContain("42");
+  });
+
+  it("báo cả promise bị từ chối mà không ai bắt", async () => {
+    const { win, reports } = setup();
+    const reason = new Error("fetch hỏng");
+
+    win.dispatch("unhandledrejection", { reason });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0].error).toBe(reason);
+  });
+
+  it("nhận cả promise bị từ chối bằng thứ không phải Error", async () => {
+    const { win, reports } = setup();
+
+    win.dispatch("unhandledrejection", { reason: "chuỗi trần" });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0].error).toBe("chuỗi trần");
+  });
+});
+
+describe("những thứ CỐ Ý không báo", () => {
+  it("bỏ qua sự kiện error không mang theo thông tin nào", async () => {
+    // Dạng này chính là sự kiện của một tài nguyên tải hỏng (<img>, <script>):
+    // không `error`, không `message`. Một hàng log rỗng thì tệ hơn không có.
+    //
+    // Lưu ý phạm vi: sự kiện của tài nguyên KHÔNG nổi bọt lên window, nên với
+    // listener không bật capture nó vốn đã không tới đây. Bài test này canh
+    // nhánh "không có thông tin", không phải canh một bộ lọc theo target —
+    // bộ lọc đó từng tồn tại và đã bị bỏ vì phá nó đi không test nào đỏ.
+    const { win, reports } = setup();
+
+    win.dispatch("error", { target: { tagName: "IMG" } });
+
+    expect(reports).toHaveLength(0);
+  });
+
+  it('bỏ qua "Script error." từ script khác origin', async () => {
+    // Trình duyệt giấu sạch thông tin của script khác origin và chỉ để lại
+    // đúng chuỗi này. Một hàng log không nói được gì thì tệ hơn là không có.
+    const { win, reports } = setup();
+
+    win.dispatch("error", { message: "Script error.", target: undefined });
+
+    expect(reports).toHaveLength(0);
+  });
+});
+
+describe("chặn bơm rác", () => {
+  it("chỉ báo MỘT lần cho cùng một lỗi lặp lại", async () => {
+    const { win, reports } = setup();
+
+    for (let i = 0; i < 5; i++) {
+      win.dispatch("error", { message: "hỏng", error: new Error("hỏng") });
+    }
+
+    expect(reports).toHaveLength(1);
+  });
+
+  it("có trần cho mỗi lần tải trang, kể cả khi mọi lỗi đều khác nhau", async () => {
+    // Một vòng lặp render hỏng bắn lỗi liên tục. Không có trần thì mỗi người
+    // dùng gặp nó bơm hàng nghìn hàng, và mỗi hàng là một vòng gọi mạng.
+    const { win, reports } = setup();
+
+    for (let i = 0; i < MAX_REPORTS_PER_PAGE + 20; i++) {
+      win.dispatch("error", { message: `hỏng ${i}`, error: new Error(`hỏng ${i}`) });
+    }
+
+    expect(reports).toHaveLength(MAX_REPORTS_PER_PAGE);
+  });
+});
+
+describe("không được tự gây thêm lỗi", () => {
+  it("gỡ cả hai listener khi dọn dẹp", async () => {
+    const { win, stop } = setup();
+
+    stop();
+
+    expect(win.count("error")).toBe(0);
+    expect(win.count("unhandledrejection")).toBe(0);
+  });
+
+  it("KHÔNG ném ra ngoài kể cả khi việc báo lỗi tự hỏng", async () => {
+    // Handler này chạy trong vòng lặp sự kiện của trình duyệt. Ném ở đây là
+    // sinh ra đúng loại lỗi mà nó vừa được lắp vào để bắt.
+    const win = fakeWindow();
+    installUncaughtErrorReporting(win, () => {
+      throw new Error("chính việc báo lỗi cũng hỏng");
+    });
+
+    expect(() =>
+      win.dispatch("error", { message: "hỏng", error: new Error("hỏng") })
+    ).not.toThrow();
+  });
+});
