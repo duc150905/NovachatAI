@@ -2,13 +2,7 @@
 
 import React, { useCallback, useRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import {
-  SendHorizontal,
-  Square,
-  Plus,
-  Mic,
-  Paperclip,
-} from "lucide-react";
+import { Loader2, Mic, Paperclip, Plus, SendHorizontal, Square } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
 import { useToast } from "@/components/ui/toast";
 import { ACCENT } from "@/lib/brand";
@@ -60,6 +54,8 @@ interface ChatInputProps {
   onInputChange: (value: string) => void;
   handleSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
   isLoading: boolean;
+  /** Tệp đang bay lên Storage — khác hẳn 'model đang trả lời'. */
+  isUploading?: boolean;
   stop: () => void;
   className?: string;
   style?: React.CSSProperties;
@@ -84,6 +80,7 @@ export default function ChatInput({
   onInputChange,
   handleSubmit,
   isLoading,
+  isUploading = false,
   stop,
   className = "",
   style,
@@ -119,6 +116,7 @@ export default function ChatInput({
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      if (isUploading) return;
       if (trimmedInput || isLoading) formRef.current?.requestSubmit();
     }
   };
@@ -374,7 +372,7 @@ export default function ChatInput({
       <AttachmentPreview files={pendingFiles} onRemove={onRemoveFile} />
 
       <div className="mb-1.5 flex items-center px-1">
-        <ModelPicker value={tier} onChange={onTierChange} disabled={isLoading} />
+        <ModelPicker value={tier} onChange={onTierChange} disabled={isLoading || isUploading} />
       </div>
 
       {/* Single-row input container */}
@@ -466,7 +464,20 @@ export default function ChatInput({
 
         {/* Send / Stop */}
         <div className="flex-shrink-0 pb-0.5">
-          {isLoading ? (
+          {isUploading ? (
+            // Đang nạp tệp: KHÔNG phải nút Dừng. Chưa có luồng nào để dừng, nên
+            // một nút Dừng ở đây là nút bấm không ăn. Hiện vòng quay và khoá lại.
+            <button
+              type="button"
+              disabled
+              aria-label="Đang tải tệp lên"
+              title="Đang tải tệp lên..."
+              className="w-10 h-10 flex items-center justify-center rounded-full cursor-not-allowed"
+              style={{ backgroundColor: "var(--nc-sidebar-hover)", color: "var(--nc-sidebar-muted)" }}
+            >
+              <Loader2 className="h-4 w-4 animate-spin" />
+            </button>
+          ) : isLoading ? (
             <button
               type="button"
               onClick={stop}

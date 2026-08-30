@@ -62,6 +62,24 @@ export async function ensureTestSchema() {
     -- Bản tối giản của auth.users: chỉ cần cột id để migration 0016 gắn được
     -- khoá ngoại. Postgres thuần không có schema auth như Supabase.
     CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+
+    -- Bản TỐI GIẢN của storage.objects: chỉ đủ cho phép tra dung lượng trong
+    -- storedObjectSizes. Nó KHÔNG chứng minh bất cứ điều gì về Storage thật —
+    -- không có policy, không có tệp, không có trigger. Chỉ có đúng ba cột mà
+    -- câu SELECT kia đọc tới, để một truy vấn hợp lệ không nổ giữa test.
+    --
+    -- (Không dùng dấu backtick trong khối này: cả câu SQL nằm trong một template
+    -- literal của JS, nên một dấu backtick sẽ đóng chuỗi sớm và cả tệp helper
+    -- không parse được.)
+    --
+    -- Phần quyền xem thì đã được kiểm ở nơi khác và bằng cách khác: bằng HTTP
+    -- thật, ẩn danh, trên chính project Supabase (xem commit của bước 6).
+    CREATE SCHEMA IF NOT EXISTS storage;
+    CREATE TABLE IF NOT EXISTS storage.objects (
+      bucket_id text,
+      name text,
+      metadata jsonb
+    );
   `);
 
   await migrate(testDb, { migrationsFolder: "supabase/migrations" });
@@ -104,7 +122,7 @@ async function seedTestUsers() {
  */
 export async function resetTables() {
   await testDb.execute(
-    sql`TRUNCATE TABLE "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE storage.objects, "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
   );
 }
 

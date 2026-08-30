@@ -5,7 +5,7 @@ import { sharedChats } from "@/db/schema";
 import MarkdownContent from "@/components/chat/markdown-content";
 import type { Metadata } from "next";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentSource } from "@/lib/attachment-source";
+import { attachmentHref } from "@/lib/attachment-source";
 
 // Trang công khai KHÔNG được lập chỉ mục. Gửi link cho một người không có nghĩa
 // là muốn cả thế giới tra ra — ChatGPT từng để hàng nghìn đoạn chat riêng tư bị
@@ -87,24 +87,29 @@ export default async function SharedChatPage({
 /**
  * Ảnh hiện thẳng, tệp khác hiện tên.
  *
- * Đính kèm tồn tại ở HAI dạng (xem MessageAttachment): data URL cũ nằm thẳng
- * trong bản chụp, và đường dẫn Storage. Bản chụp `shared_chats` CỐ Ý không
- * được chuyển đổi — nội dung đã hứa với người cầm link phải giữ nguyên — nên
- * những link cũ vẫn luôn là data URL và vẫn hiện được y như trước.
+ * Đính kèm tồn tại ở HAI dạng (xem MessageAttachment), và trang này không cần
+ * biết đang cầm dạng nào: `attachmentHref` quy cả hai về một địa chỉ. Data URL
+ * hiện thẳng; đường dẫn Storage thành `/api/attachments/...`, và route đó ký
+ * được cho cả người CHƯA ĐĂNG NHẬP nhờ policy `attachments_shared_select`.
  *
- * Dạng `stored` rơi xuống nhánh hiện tên bên dưới cho tới khi bước 6 dựng
- * signed URL qua policy `attachments_shared_select`.
+ * Người xem trang này không có phiên đăng nhập, nên toàn bộ quyền xem nằm ở
+ * policy đó: nó chỉ mở những ảnh thuộc một cuộc trò chuyện đã chia sẻ VÀ có
+ * trước thời điểm chia sẻ. Ảnh thêm vào sau khi link đã gửi đi thì không lọt
+ * qua — xem docs/supabase-storage-setup.sql.
+ *
+ * Bản chụp `shared_chats` CỐ Ý không được chuyển đổi sang Storage, nên những
+ * link cũ vẫn luôn là data URL và vẫn hiện y như trước.
  */
 function AttachmentPreview({ file }: { file: MessageAttachment }) {
-  const source = attachmentSource(file);
+  const href = attachmentHref(file);
 
-  if (source?.kind === "data" && file.mediaType.startsWith("image/")) {
+  if (href && file.mediaType.startsWith("image/")) {
     return (
-      // Dùng <img> chứ không phải next/image: nguồn là data URL nằm sẵn trong
-      // database, không phải tệp mà bộ tối ưu ảnh của Next có thể xử lý.
+      // Dùng <img> chứ không phải next/image: nguồn có thể là data URL nằm sẵn
+      // trong database, không phải tệp mà bộ tối ưu ảnh của Next xử lý được.
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={source.url}
+        src={href}
         alt={file.filename ?? "Ảnh đính kèm"}
         className="max-h-64 rounded-xl border"
         style={{ borderColor: "var(--nc-divider)" }}

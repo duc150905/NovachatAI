@@ -22,6 +22,10 @@ import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
 import { buildSystemPrompt } from "@/lib/system-prompt";
+import { pathFromAttachmentHref } from "@/lib/attachment-source";
+import { isPathOwnedBy } from "@/lib/storage-paths";
+import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
+import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 
 export const runtime = "nodejs";
 
@@ -98,14 +102,61 @@ Trợ lý: ${assistantText.slice(0, 500)}`,
   }
 }
 
-function getMessageAttachments(message: UIMessage): MessageAttachment[] | null {
-  const fileParts = message.parts.filter(isFileUIPart).filter((part) => isSafeAttachmentUrl(part.url));
-  if (fileParts.length === 0) return null;
-  return fileParts.map((part) => ({
-    mediaType: part.mediaType,
-    filename: part.filename,
-    url: part.url,
-  }));
+/**
+ * Đường dẫn Storage mà tin nhắn này trỏ tới, ĐÃ LỌC theo quyền sở hữu.
+ *
+ * `isPathOwnedBy` ở đây không phải thừa dù policy đã canh Storage: giá trị này
+ * đi thẳng vào cột `attachments`, nên nếu bỏ qua, một request tự ghép tay có
+ * thể ghi đường dẫn của người khác vào tin nhắn của mình. Sau đó chính chủ xoá
+ * ảnh đi thì hàng ấy trỏ vào hư không — mà tệ hơn là nó chưa bao giờ nên tồn tại.
+ */
+function ownedStoragePaths(message: UIMessage, userId: string): string[] {
+  const paths: string[] = [];
+  for (const part of message.parts) {
+    if (!isFileUIPart(part)) continue;
+    const path = pathFromAttachmentHref(part.url);
+    if (path && isPathOwnedBy(path, userId) && !paths.includes(path)) {
+      paths.push(path);
+    }
+  }
+  return paths;
+}
+
+/**
+ * Đính kèm để GHI XUỐNG DATABASE, hiểu cả hai dạng.
+ *
+ * Dạng cũ (data URL) lưu nguyên chuỗi như trước. Dạng mới lưu `path` kèm
+ * `bytes` — và `bytes` lấy từ metadata của chính object, KHÔNG lấy từ thứ
+ * client gửi lên: cả trần 15MB lẫn cửa sổ lịch sử đều cộng dồn con số đó, nên
+ * để người gửi tự khai là mở toang cả hai.
+ */
+function getMessageAttachments(
+  message: UIMessage,
+  userId: string,
+  sizes: Map<string, number>
+): MessageAttachment[] | null {
+  const out: MessageAttachment[] = [];
+
+  for (const part of message.parts) {
+    if (!isFileUIPart(part)) continue;
+
+    if (isSafeAttachmentUrl(part.url)) {
+      out.push({ mediaType: part.mediaType, filename: part.filename, url: part.url });
+      continue;
+    }
+
+    const path = pathFromAttachmentHref(part.url);
+    if (path && isPathOwnedBy(path, userId)) {
+      out.push({
+        mediaType: part.mediaType,
+        filename: part.filename,
+        path,
+        bytes: sizes.get(path) ?? 0,
+      });
+    }
+  }
+
+  return out.length === 0 ? null : out;
 }
 
 export async function POST(req: Request) {
@@ -194,9 +245,17 @@ export async function POST(req: Request) {
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
     // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
+    // Giữ lại file part khi nó là data URL hợp lệ HOẶC là một địa chỉ
+    // /api/attachments trỏ tới thư mục của chính người gửi. Mọi thứ khác bị
+    // loại — đây vẫn là chốt chặn không cho một URL lạ đi tiếp vào hệ thống.
     const sanitizedMessages = messages.map((message) => ({
       ...message,
-      parts: message.parts.filter((part) => !isFileUIPart(part) || isSafeAttachmentUrl(part.url)),
+      parts: message.parts.filter((part) => {
+        if (!isFileUIPart(part)) return true;
+        if (isSafeAttachmentUrl(part.url)) return true;
+        const path = pathFromAttachmentHref(part.url);
+        return path !== null && isPathOwnedBy(path, user.id);
+      }),
     }));
 
     // Chỉ kiểm tra tin nhắn vừa gửi lên, KHÔNG kiểm tra cả cuộc trò chuyện: client gửi
@@ -204,10 +263,16 @@ export async function POST(req: Request) {
     // liệu cũ — một tin nhắn lưu từ trước mà vượt trần sẽ chặn cứng mọi lượt chat sau
     // đó, trong khi không có cách nào gỡ tệp khỏi tin nhắn cũ.
     const incoming = [...sanitizedMessages].reverse().find((message) => message.role === "user");
+    // Dung lượng object trên Storage đọc từ metadata, KHÔNG tải nội dung về:
+    // tải mười tệp 5MB rồi mới từ chối là đúng thứ cái trần này sinh ra để tránh.
+    const incomingPaths = incoming ? ownedStoragePaths(incoming, user.id) : [];
+    const incomingSizes = await storedObjectSizes(incomingPaths);
+
     const incomingBytes = incoming
-      ? incoming.parts
-          .filter(isFileUIPart)
-          .reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0)
+      ? incoming.parts.filter(isFileUIPart).reduce((sum, part) => {
+          const path = pathFromAttachmentHref(part.url);
+          return sum + (path ? incomingSizes.get(path) ?? 0 : attachmentUrlBytes(part.url));
+        }, 0)
       : 0;
     if (incomingBytes > MAX_TOTAL_BYTES) {
       return new Response("ATTACHMENTS_TOO_LARGE", { status: 413 });
@@ -236,7 +301,7 @@ export async function POST(req: Request) {
     // (retry) không tạo ra bản ghi trùng.
     if (incoming) {
       const incomingText = getMessageText(incoming);
-      const incomingAttachments = getMessageAttachments(incoming);
+      const incomingAttachments = getMessageAttachments(incoming, user.id, incomingSizes);
       if (incomingText || incomingAttachments) {
         await db
           .insert(dbMessages)
@@ -257,7 +322,17 @@ export async function POST(req: Request) {
     // `originalMessages` bên dưới — đó là thứ quay về màn hình người dùng. Đưa
     // bản đã cắt vào đó sẽ làm tin nhắn cũ biến mất khỏi giao diện ngay giữa
     // lúc đang trò chuyện.
-    const modelMessages = await convertToModelMessages(applyHistoryWindow(sanitizedMessages));
+    // Nạp bytes thật vào TRƯỚC khi đưa cho model, và SAU cửa sổ lịch sử: cửa
+    // sổ đã bỏ bớt ảnh cũ nên chỉ những tấm thật sự đi lên mới tốn lượt tải.
+    // Thiếu bước này, ảnh nạp lên Storage sẽ tới model dưới dạng một địa chỉ
+    // /api/attachments mà nó không mở được — tức là người dùng đính ảnh vào để
+    // hỏi và nhận về một câu trả lời bịa.
+    const modelMessages = await convertToModelMessages(
+      await inlineStoredFileParts(
+        applyHistoryWindow(sanitizedMessages),
+        MAX_HISTORY_ATTACHMENT_BYTES
+      )
+    );
     // Gọi AI Stream (streamText) & Cấu hình
     const result = streamText({
       model: google(selectedModel.id),
@@ -343,7 +418,7 @@ export async function POST(req: Request) {
           await cooldownWrite;
           try {
             const responseText = getMessageText(responseMessage);
-            const responseAttachments = getMessageAttachments(responseMessage);
+            const responseAttachments = getMessageAttachments(responseMessage, user.id, new Map());
             if (responseText || responseAttachments) {
               await db
                 .insert(dbMessages)

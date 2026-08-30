@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { attachmentSource } from "@/lib/attachment-source";
-import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } from "ai";
+import { attachmentHref } from "@/lib/attachment-source";
+import { uploadAttachments } from "@/lib/upload-attachment";
+import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import type { MessageAttachment, MessageFeedback } from "@/db/schema";
@@ -138,14 +139,6 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
   const [tier, handleTierChange] = useModelTier();
 
   // chuyển File sang định dạng AI SDK hiểu
-  const fileToFileUIPart = (file: File): Promise<FileUIPart> =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve({ type: "file", mediaType: file.type, filename: file.name, url: reader.result as string });
-      reader.onerror = () => reject(reader.error);
-      reader.readAsDataURL(file);
-    });
-
   const initialUIMessages = useMemo<UIMessage[]>(
     () =>
       initialMessages
@@ -159,19 +152,25 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           metadata: m.model ? { model: m.model } : undefined,
           parts: [
             { type: "text" as const, text: m.content },
-            // CHỈ lấy đính kèm còn ở dạng data URL. Dạng Storage cần một
-            // signed URL do server sinh, mà chỗ này chạy ở client — nên nó bị
-            // bỏ qua cho tới khi bước 4 truyền URL đã ký xuống cùng tin nhắn.
-            // Hôm nay chưa hàng nào có `path`, nên bộ lọc này không bỏ gì cả.
+            // Quy CẢ HAI dạng về một địa chỉ dùng được: data URL giữ nguyên,
+            // đường dẫn Storage thành `/api/attachments/...` (route tự ký URL
+            // ngắn hạn ở mỗi lượt tải).
+            //
+            // Địa chỉ đó sẽ quay lại server ở lượt chat kế tiếp, và
+            // `isSafeAttachmentUrl` trong api/chat/route.ts sẽ loại nó ra —
+            // ĐÚNG như mong muốn hiện tại. Nó chỉ có nghĩa là model chưa nhìn
+            // thấy ảnh dạng Storage; bước 5 lo phần đó bằng cách tải bytes ở
+            // phía server. Không có mất mát dữ liệu: hàng tin nhắn đã nằm sẵn
+            // trong database từ trước.
             ...(m.attachments ?? []).flatMap((att) => {
-              const source = attachmentSource(att);
-              if (source?.kind !== "data") return [];
+              const href = attachmentHref(att);
+              if (!href) return [];
               return [
                 {
                   type: "file" as const,
                   mediaType: att.mediaType,
                   filename: att.filename,
-                  url: source.url,
+                  url: href,
                 },
               ];
             }),
@@ -399,6 +398,15 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [showToast]
   );
 
+  /**
+   * Tệp đang bay lên Storage.
+   *
+   * GIỮ RIÊNG, không gộp vào `isLoading`. Gộp thì nút gửi biến thành nút Dừng
+   * trong lúc nạp tệp — mà `stop()` của AI SDK lúc đó không có luồng nào để
+   * dừng, nên người dùng bấm vào và không có gì xảy ra.
+   */
+  const [isUploading, setIsUploading] = useState(false);
+
   const isLoading = status === "submitted" || status === "streaming";
   //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
   const submitText = useCallback(
@@ -408,13 +416,28 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
       // thay vì set state rồi gọi lại, vì hàm này đã "chụp" lại `pendingFiles`
       // từ lúc được tạo — set state xong gọi ngay vẫn đọc phải mảng cũ.
       const filesToSend = filesOverride ?? pendingFiles;
-      if ((!trimmedText && filesToSend.length === 0) || isLoading) return;
-
-      setInput("");
-      if (!filesOverride) setPendingFiles([]);
+      if ((!trimmedText && filesToSend.length === 0) || isLoading || isUploading) return;
 
       if (filesToSend.length > 0) {
-        const parts = await Promise.all(filesToSend.map(fileToFileUIPart));
+        // Nạp tệp lên TRƯỚC khi dọn ô nhập. Dọn trước rồi nạp hỏng là người
+        // dùng mất cả câu vừa gõ lẫn tệp vừa chọn, và không có gì lấy lại được.
+        setIsUploading(true);
+        let parts;
+        try {
+          parts = await uploadAttachments(filesToSend, chatId);
+        } catch (error) {
+          console.error("Không nạp được tệp đính kèm:", error);
+          showToast(
+            error instanceof Error ? error.message : "Không tải lên được tệp đính kèm."
+          );
+          return;
+        } finally {
+          setIsUploading(false);
+        }
+
+        setInput("");
+        if (!filesOverride) setPendingFiles([]);
+
         // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
         // phải bỏ hẳn trường text ra.
         if (trimmedText) {
@@ -422,11 +445,14 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         } else {
           sendMessage({ files: parts }, { body: { tier: getModelTier() } });
         }
-      } else {
-        sendMessage({ text: trimmedText }, { body: { tier: getModelTier() } });
+        return;
       }
+
+      setInput("");
+      if (!filesOverride) setPendingFiles([]);
+      sendMessage({ text: trimmedText }, { body: { tier: getModelTier() } });
     },
-    [isLoading, pendingFiles, sendMessage]
+    [isLoading, isUploading, pendingFiles, sendMessage, chatId, showToast]
   );
 
   // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
@@ -498,6 +524,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         submitText(input);
       }}
       isLoading={isLoading}
+      isUploading={isUploading}
       stop={stop}
       pendingFiles={pendingFiles}
       onFilesSelect={(files) => setPendingFiles((prev) => [...prev, ...files])}

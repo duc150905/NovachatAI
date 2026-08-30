@@ -9,7 +9,7 @@ import {
   TextRun,
 } from "docx";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
+import { attachmentBuffer, MAX_EMBEDDED_IMAGE_BYTES } from "@/lib/attachment-bytes";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
@@ -28,7 +28,8 @@ export type DocxMessage = {
  * Toàn bộ `attachments` đã nằm trong bộ nhớ trước khi hàm này chạy; trần cho
  * bước đọc là MAX_EXPORTED_MESSAGES trong route. Giữ đúng con số của bản PDF.
  */
-const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
+// Trần dung lượng ảnh nhúng nay khai ở @/lib/attachment-bytes, dùng chung với
+// bản PDF và với ngân sách tải về — xem lý do ở đó.
 
 // Giữ đúng danh sách của bản PDF để hai tệp xuất ra khớp nhau về việc ảnh nào
 // được nhúng và ảnh nào chỉ còn lại tên.
@@ -57,17 +58,6 @@ function formatDate(date: Date) {
   }).format(date);
 }
 
-/** data URL → Buffer. Trả về null nếu chuỗi không đúng dạng. */
-function dataUrlToBuffer(url: string): Buffer | null {
-  const comma = url.indexOf(",");
-  if (!url.startsWith("data:") || comma === -1) return null;
-  try {
-    return Buffer.from(url.slice(comma + 1), "base64");
-  } catch {
-    return null;
-  }
-}
-
 function noteParagraph(text: string, centered = false): Paragraph {
   return new Paragraph({
     ...(centered ? { alignment: AlignmentType.CENTER } : {}),
@@ -80,11 +70,14 @@ export async function buildChatDocx({
   createdAt,
   messages,
   truncated,
+  storedBytes = new Map(),
 }: {
   title: string;
   createdAt: Date;
   messages: DocxMessage[];
   truncated: boolean;
+  /** Bytes của ảnh trên Storage, tải sẵn bởi route. Rỗng là hợp lệ. */
+  storedBytes?: Map<string, Buffer>;
 }): Promise<Buffer> {
   // Bộ đếm sống ở phạm vi TÀI LIỆU, không phải từng tin nhắn: hai tin nhắn cùng
   // cấp instance sẽ làm danh sách của tin nhắn sau đếm tiếp tin nhắn trước.
@@ -120,23 +113,17 @@ export async function buildChatDocx({
         continue;
       }
 
-      // Xem ghi chú cùng nội dung trong lib/pdf/chat-document.tsx: dạng
-      // Storage cần một lượt tải mạng, để bước 5 làm.
-      const source = attachmentSource(attachment);
-      if (source?.kind !== "data") {
-        children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
-        continue;
-      }
+      // Bytes tải sẵn từ trước — xem ghi chú cùng nội dung trong
+      // lib/pdf/chat-document.tsx.
+      const data = attachmentBuffer(attachment, storedBytes);
 
-      const bytes = attachmentBytes(attachment);
-      const data = dataUrlToBuffer(source.url);
-
-      if (!data || embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
+      // Đo bằng chính độ dài Buffer, không tin `attachment.bytes`.
+      if (!data || embeddedBytes + data.length > MAX_EMBEDDED_IMAGE_BYTES) {
         children.push(noteParagraph(`[ảnh quá lớn, không nhúng: ${name}]`));
         continue;
       }
 
-      embeddedBytes += bytes;
+      embeddedBytes += data.length;
       children.push(
         new Paragraph({
           children: [

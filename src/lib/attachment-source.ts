@@ -49,6 +49,74 @@ export function attachmentSource(attachment: MessageAttachment): AttachmentSourc
 }
 
 /**
+ * Đường dẫn dùng được cho `<img src>` hoặc `<a href>`, hoặc null.
+ *
+ * Dạng cũ trả về chính data URL — chữ đã nằm sẵn trong tay, không có lý do đi
+ * vòng qua server.
+ *
+ * Dạng Storage trả về địa chỉ của CHÍNH APP, KHÔNG phải một signed URL.
+ *
+ * Đây là điểm mấu chốt. Ký sẵn một URL rồi nhúng vào dữ liệu gửi xuống trang
+ * thì nó mang theo một hạn dùng: tab mở quá hạn sẽ hiện toàn ảnh vỡ, và người
+ * dùng không có cách nào biết vì sao ngoài việc tải lại trang. Kéo dài hạn ra
+ * cũng không cứu được — chỉ dời cái hỏng đi xa hơn, đổi lại là một URL sống lâu
+ * lọt ra ngoài lịch sử duyệt web và log.
+ *
+ * Địa chỉ này thì ổn định. Mỗi lần trình duyệt tải ảnh, route ký lại một URL
+ * ngắn hạn mới và chuyển hướng sang đó.
+ */
+export function attachmentHref(attachment: MessageAttachment): string | null {
+  const source = attachmentSource(attachment);
+  if (source === null) return null;
+  if (source.kind === "data") return source.url;
+
+  // Mã hoá TỪNG ĐOẠN, không mã hoá cả chuỗi: `encodeURIComponent` trên toàn
+  // đường dẫn sẽ biến dấu `/` thành `%2F` và route động `[...path]` không còn
+  // tách ra được ba đoạn nữa. Đường dẫn app sinh ra hôm nay chỉ có uuid và dấu
+  // chấm, nhưng dựa vào điều đó là dựa vào một luật nằm ở tệp khác.
+  const encoded = source.path.split("/").map(encodeURIComponent).join("/");
+  return `${ATTACHMENT_HREF_PREFIX}${encoded}`;
+}
+
+/** Tiền tố của mọi địa chỉ do `attachmentHref` sinh ra. */
+const ATTACHMENT_HREF_PREFIX = "/api/attachments/";
+
+/**
+ * Phép NGHỊCH của `attachmentHref`: lấy lại đường dẫn Storage từ địa chỉ.
+ *
+ * Server cần nó vì client gửi lên một địa chỉ, còn thứ phải ghi vào database là
+ * đường dẫn. Hai hàm này phải luôn khớp nhau — lệch một chút là tệp vừa nạp lên
+ * được lưu với một đường dẫn không trỏ tới đâu cả, và ảnh biến mất ngay lần mở
+ * lại đầu tiên.
+ *
+ * Đây là đường dữ liệu ĐI TỪ CLIENT LÊN, nên mọi thứ vào đây đều là thứ người
+ * ta có thể tự gõ. Sai khuôn thì trả null, không cố đoán — và `..` phải rụng
+ * ngay tại đây chứ không dựa vào chỗ gọi nhớ kiểm lại, vì giá trị này đi thẳng
+ * vào cột `attachments`.
+ */
+export function pathFromAttachmentHref(href: string): string | null {
+  if (!href.startsWith(ATTACHMENT_HREF_PREFIX)) return null;
+
+  const encoded = href.slice(ATTACHMENT_HREF_PREFIX.length);
+  if (!encoded) return null;
+
+  let path: string;
+  try {
+    // Giải mã TỪNG ĐOẠN, đối xứng với cách `attachmentHref` mã hoá. Giải mã cả
+    // chuỗi một lần sẽ biến `%2F` thành `/` và tạo ra thêm đoạn — tức là một
+    // đường dẫn khác hẳn thứ client thật sự gửi.
+    path = encoded.split("/").map(decodeURIComponent).join("/");
+  } catch {
+    // Chuỗi phần trăm hỏng (vd `%zz`) làm decodeURIComponent ném lỗi.
+    return null;
+  }
+
+  // parseAttachmentPath là nơi luật hình dạng sống. Gọi lại nó ở đây thay vì
+  // tự kiểm, để không bao giờ có hai bộ luật lệch nhau.
+  return parseAttachmentPath(path) === null ? null : path;
+}
+
+/**
  * Dung lượng byte, dùng cho trần 15MB ở route và cho cửa sổ lịch sử.
  *
  * Dạng cũ suy ngược được từ chính chuỗi base64 (4 ký tự = 3 byte). Dạng mới thì

@@ -19,6 +19,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
+import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
 import { normalizeCustomInstructions } from "@/lib/system-prompt";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
@@ -155,6 +156,50 @@ export async function getChatAttachments(chatId: string): Promise<MessageAttachm
   return rows.flatMap((row) => row.attachments ?? []);
 }
 
+
+/**
+ * Xoá tệp trên Storage thuộc về một người — cả tài khoản, hoặc một đoạn chat.
+ *
+ * VÌ SAO PHẢI LÀ CODE: trước khi đính kèm chuyển sang Storage, tệp nằm ngay
+ * trong cột `attachments` nên ON DELETE CASCADE dọn hết. Giờ tệp nằm NGOÀI
+ * database và không có khoá ngoại nào từ `storage.objects` về `chats` để dựng —
+ * nên nếu chỗ này quên, tệp nằm lại trong bucket vĩnh viễn.
+ *
+ * Đây đúng hình dạng của lỗi dự án đã trả giá một lần: trước migration 0016,
+ * xoá tài khoản qua dashboard để lại 74 đoạn chat và 25MB không ai với tới.
+ * Lần đó khoá ngoại đóng được, lần này không.
+ *
+ * So bằng `split_part` chứ KHÔNG bằng `LIKE 'prefix%'`: `LIKE` coi `_` là ký tự
+ * đại diện. Uuid không chứa `_` nên hôm nay hai cách cho cùng kết quả — nhưng
+ * đó là dựa vào hình dạng của dữ liệu, không phải vào câu truy vấn.
+ *
+ * TRẢ VỀ LẶNG LẼ KHI HỎNG. Dọn tệp là việc phụ; nó hỏng thì thao tác xoá mà
+ * người dùng vừa bấm VẪN phải hoàn tất. Bấm xoá rồi thấy đoạn chat còn nguyên
+ * là hỏng nặng hơn nhiều so với vài tệp mồ côi — mà những tệp đó thì
+ * `scripts/sweep-orphan-attachments.mjs` quét được.
+ */
+async function removeStoredAttachments(userId: string, chatId?: string): Promise<void> {
+  try {
+    const rows = await db.execute<{ name: string }>(sql`
+      select name from storage.objects
+      where bucket_id = ${ATTACHMENTS_BUCKET}
+        and split_part(name, '/', 1) = ${userId}
+        ${chatId ? sql`and split_part(name, '/', 2) = ${chatId}` : sql``}
+    `);
+
+    const names = rows.map((row) => row.name);
+    if (names.length === 0) return;
+
+    const supabase = await createClient();
+    const { error } = await supabase.storage.from(ATTACHMENTS_BUCKET).remove(names);
+    if (error) {
+      console.error("Không xoá được tệp đính kèm trên Storage:", { userId, chatId, error });
+    }
+  } catch (error) {
+    console.error("Lỗi khi dọn tệp đính kèm:", { userId, chatId, error });
+  }
+}
+
 // 4. Xóa một phiên chat (sẽ tự động cascade xóa hết tin nhắn liên quan)
 /**
  * Xoá TOÀN BỘ đoạn chat của người dùng hiện tại.
@@ -172,6 +217,9 @@ export async function deleteAllChatSessions() {
     .delete(chats)
     .where(eq(chats.userId, user.id))
     .returning({ id: chats.id });
+
+  // Cả thư mục của người này — mọi đoạn chat vừa biến mất.
+  await removeStoredAttachments(user.id);
 
   revalidatePath("/chat");
   return { count: deleted.length };
@@ -207,6 +255,11 @@ export async function deleteAccount() {
   // khoá ngoại của chính chúng.
   await db.delete(chats).where(eq(chats.userId, user.id));
 
+  // Dọn tệp TRƯỚC khi đăng xuất: `removeStoredAttachments` gọi Storage bằng
+  // chính phiên này, và sau signOut thì phiên đó không còn qua được policy
+  // `attachments_owner_delete` nữa.
+  await removeStoredAttachments(user.id);
+
   const supabase = await createClient();
   await supabase.auth.signOut();
 
@@ -219,9 +272,19 @@ export async function deleteAccount() {
 export async function deleteChatSession(chatId: string) {
   const user = await getRequiredUser();
 
-  await db
+  // Xoá hàng TRƯỚC, dọn tệp SAU. Làm ngược lại thì một lỗi ở bước xoá hàng sẽ
+  // để lại một đoạn chat còn nguyên nhưng ảnh đã bay mất — tệ hơn hẳn vài tệp
+  // mồ côi, thứ quét lại được.
+  const deleted = await db
     .delete(chats)
-    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)));
+    .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
+    .returning({ id: chats.id });
+
+  // Chỉ dọn khi thật sự vừa xoá một đoạn chat CỦA MÌNH — không có dòng này thì
+  // truyền chatId của người khác vào sẽ xoá tệp của họ.
+  if (deleted.length > 0) {
+    await removeStoredAttachments(user.id, chatId);
+  }
 
   revalidatePath("/chat");
   // Không dùng redirect() ở đây — client-side sẽ xử lý điều hướng
