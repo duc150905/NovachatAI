@@ -1,6 +1,9 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
 import type { MessageAttachment } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
-import { attachmentSource } from "./attachment-source";
+import { isFileUIPart, type UIMessage } from "ai";
+import { attachmentSource, pathFromAttachmentHref } from "./attachment-source";
 import { ATTACHMENTS_BUCKET } from "./storage-paths";
 
 /**
@@ -104,6 +107,41 @@ export async function downloadStoredAttachments(
 }
 
 /**
+ * Dung lượng thật của các object, đọc từ metadata — KHÔNG tải nội dung về.
+ *
+ * Dùng cho trần 15MB mỗi tin nhắn trong api/chat/route.ts. Ở đó phải biết dung
+ * lượng TRƯỚC khi quyết định nhận hay từ chối, mà tải về rồi mới từ chối thì
+ * đúng là thứ cái trần ấy sinh ra để tránh: mười tệp 5MB là 50MB đi qua mạng
+ * chỉ để bị vứt đi.
+ *
+ * Đọc qua Drizzle (vai `postgres`, BYPASSRLS) nên nó KHÔNG tự kiểm quyền. Chỗ
+ * gọi phải lọc `isPathOwnedBy` trước — xem api/chat/route.ts.
+ *
+ * Không tin `attachment.bytes` do client gửi lên: con số đó nằm trong tay người
+ * gửi, và cả trần lẫn cửa sổ lịch sử đều dựa vào nó.
+ */
+export async function storedObjectSizes(paths: string[]): Promise<Map<string, number>> {
+  const sizes = new Map<string, number>();
+  if (paths.length === 0) return sizes;
+
+  const rows = await db.execute<{ name: string; size: string | number | null }>(sql`
+    select name, metadata->>'size' as size
+    from storage.objects
+    where bucket_id = ${ATTACHMENTS_BUCKET}
+      and name in (${sql.join(
+        paths.map((path) => sql`${path}`),
+        sql`, `
+      )})
+  `);
+
+  for (const row of rows) {
+    const size = Number(row.size);
+    if (Number.isFinite(size)) sizes.set(row.name, size);
+  }
+  return sizes;
+}
+
+/**
  * Bytes của MỘT tệp đính kèm, quy cả hai dạng về cùng một thứ.
  *
  * null nghĩa là không dùng được — hoặc data URL hỏng, hoặc tệp Storage chưa tải
@@ -118,4 +156,70 @@ export function attachmentBuffer(
   if (source === null) return null;
   if (source.kind === "stored") return storedBytes.get(source.path) ?? null;
   return dataUrlToBuffer(source.url);
+}
+
+/**
+ * Đổi mọi file part dạng Storage thành data URL, để model NHÌN THẤY được ảnh.
+ *
+ * VÌ SAO CẦN: sau khi đường ghi chuyển sang upload, file part mà client gửi lên
+ * mang địa chỉ `/api/attachments/...`. Gemini không đi theo địa chỉ đó — nó là
+ * đường dẫn tương đối của app, và kể cả tuyệt đối thì cũng không mang theo
+ * phiên đăng nhập để qua được policy. Không có bước này, mọi ảnh vừa nạp lên
+ * đều bị `isSafeAttachmentUrl` loại khỏi phần gửi cho model, và người dùng đính
+ * ảnh vào để hỏi thì nhận về một câu trả lời bịa.
+ *
+ * Chạy SAU cửa sổ lịch sử, không phải trước: cửa sổ đã bỏ bớt ảnh cũ, nên chỉ
+ * những tấm thật sự đi lên model mới tốn một lượt tải.
+ *
+ * Tệp tải không về thì file part bị BỎ HẲN, chứ không để lại một địa chỉ mà
+ * model không mở được. Ít nhất câu hỏi vẫn tới nơi, chỉ thiếu ảnh.
+ */
+export async function inlineStoredFileParts(
+  messages: UIMessage[],
+  budgetBytes: number
+): Promise<UIMessage[]> {
+  const referenced: MessageAttachment[] = [];
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (!isFileUIPart(part)) continue;
+      const path = pathFromAttachmentHref(part.url);
+      if (path) referenced.push({ mediaType: part.mediaType, path });
+    }
+  }
+
+  if (referenced.length === 0) return messages;
+
+  const bytes = await downloadStoredAttachments(referenced, budgetBytes);
+
+  return messages.map((message) => {
+    // Dựng mảng tường minh thay vì flatMap: kiểu `parts` là một union rất rộng,
+    // và flatMap trả về union CỦA CÁC MẢNG, thứ TypeScript không thu gọn lại
+    // được. Vòng lặp với một biến đã khai kiểu thì không gặp chuyện đó.
+    const parts: UIMessage["parts"] = [];
+
+    for (const part of message.parts) {
+      if (!isFileUIPart(part)) {
+        parts.push(part);
+        continue;
+      }
+
+      const path = pathFromAttachmentHref(part.url);
+      if (!path) {
+        parts.push(part);
+        continue;
+      }
+
+      const buffer = bytes.get(path);
+      // Tải không về thì BỎ HẲN file part, không giữ lại một địa chỉ model
+      // không mở được.
+      if (!buffer) continue;
+
+      parts.push({
+        ...part,
+        url: `data:${part.mediaType};base64,${buffer.toString("base64")}`,
+      });
+    }
+
+    return { ...message, parts };
+  });
 }

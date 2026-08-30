@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, userSettings } from "@/db/schema";
+import { chats, messages as dbMessages, userSettings } from "@/db/schema";
+import { eq, sql as drizzleSql } from "drizzle-orm";
 import { BASE_SYSTEM_PROMPT } from "@/lib/system-prompt";
 import type { ModelMessage, UIMessage } from "ai";
 
@@ -17,10 +18,22 @@ import type { ModelMessage, UIMessage } from "ai";
 
 let currentUserId = "";
 
+/** Nội dung giả của các object trên Storage, khoá theo đường dẫn. */
+const storageFiles = new Map<string, Buffer>();
+
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
       getUser: async () => ({ data: { user: { id: currentUserId } }, error: null }),
+    },
+    storage: {
+      from: () => ({
+        download: async (path: string) => {
+          const buf = storageFiles.get(path);
+          if (!buf) return { data: null, error: new Error("not found") };
+          return { data: new Blob([new Uint8Array(buf)]), error: null };
+        },
+      }),
     },
   }),
 }));
@@ -98,6 +111,7 @@ beforeEach(async () => {
   captured.modelMessages = null;
   captured.originalMessages = undefined;
   captured.system = undefined;
+  storageFiles.clear();
 });
 afterAll(async () => {
   await closeTestDb();
@@ -209,5 +223,117 @@ describe("POST /api/chat — lời dặn riêng", () => {
 
     expect(captured.system).toBe(BASE_SYSTEM_PROMPT);
     expect(captured.system).not.toContain("BÍ MẬT");
+  });
+});
+
+describe("POST /api/chat — đính kèm trên Storage", () => {
+  const CHAT_UUID = "77777777-7777-7777-7777-777777777777";
+  const OBJ = "88888888-8888-8888-8888-888888888888.png";
+  const PNG = Buffer.from("gia-lam-anh-png");
+
+  /** Gieo một object vào bảng storage.objects tối giản của test. */
+  async function seedObject(path: string, size: number) {
+    await testDb.execute(
+      sqlRaw(path, size)
+    );
+    storageFiles.set(path, PNG);
+  }
+
+  function sqlRaw(path: string, size: number) {
+    return drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+      values ('attachments', ${path}, ${JSON.stringify({ size })}::jsonb)`;
+  }
+
+  function messageWithHref(href: string) {
+    return [
+      {
+        id: "u-store",
+        role: "user",
+        parts: [
+          { type: "text", text: "ảnh này là gì" },
+          { type: "file", mediaType: "image/png", filename: "a.png", url: href },
+        ],
+      },
+    ];
+  }
+
+  /**
+   * Đường đi đầy đủ của bước 7: client gửi lên một ĐỊA CHỈ, database phải lưu
+   * một ĐƯỜNG DẪN kèm dung lượng thật.
+   *
+   * `bytes` lấy từ metadata của object chứ không từ thứ client gửi — cả trần
+   * 15MB lẫn cửa sổ lịch sử đều cộng dồn con số đó.
+   */
+  it("lưu đính kèm dạng Storage với path và bytes đọc từ metadata", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    const path = `${USER_A}/${CHAT_UUID}/${OBJ}`;
+    await seedObject(path, 4242);
+
+    const res = await postChat(chatId, messageWithHref(`/api/attachments/${path}`));
+    expect(res.status).toBe(200);
+
+    const [row] = await testDb
+      .select({ attachments: dbMessages.attachments })
+      .from(dbMessages)
+      .where(eq(dbMessages.id, "u-store"));
+
+    expect(row.attachments).toEqual([
+      { mediaType: "image/png", filename: "a.png", path, bytes: 4242 },
+    ]);
+  });
+
+  /**
+   * Model phải nhận BYTES, không phải địa chỉ. Gemini không đi theo
+   * `/api/attachments/...` — đó là đường dẫn tương đối của app, và kể cả tuyệt
+   * đối thì cũng không mang theo phiên đăng nhập để qua policy.
+   *
+   * Thiếu bài test này, hỏng sẽ hiện ra dưới dạng "model trả lời bịa về tấm
+   * ảnh" — thứ không có gì tự động bắt được.
+   */
+  it("model nhận được bytes đã nạp sẵn, không phải địa chỉ /api/attachments", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    const path = `${USER_A}/${CHAT_UUID}/${OBJ}`;
+    await seedObject(path, 15);
+
+    await postChat(chatId, messageWithHref(`/api/attachments/${path}`));
+
+    const serialized = JSON.stringify(captured.modelMessages);
+    expect(serialized).not.toContain("/api/attachments");
+    expect(serialized).toContain(PNG.toString("base64"));
+  });
+
+  /**
+   * Đường dẫn của NGƯỜI KHÁC phải rụng hoàn toàn: không vào database, không lên
+   * model. Policy của Storage đã chặn việc ĐỌC, nhưng cột `attachments` thì
+   * Drizzle ghi bằng vai `postgres` (BYPASSRLS) — không có phép kiểm nào ở tầng
+   * app thì một request tự ghép tay ghi được đường dẫn của người khác vào tin
+   * nhắn của mình.
+   *
+   * LƯU Ý CHO NGƯỜI SỬA SAU: route có HAI phép kiểm quyền sở hữu — một ở bước
+   * sanitize, một trong `getMessageAttachments` — và MỖI CÁI TỰ NÓ ĐỦ. Đã đo:
+   * xoá riêng lẻ từng cái thì bài test này vẫn xanh; chỉ khi xoá cả hai nó mới
+   * đỏ (và khi đó đường dẫn người khác thật sự được ghi xuống).
+   *
+   * Nghĩa là đừng dùng "suite vẫn xanh" làm bằng chứng rằng một trong hai là
+   * thừa. Chúng là dự phòng chiều sâu, cố ý chồng nhau.
+   */
+  it("đường dẫn của người khác không được lưu và không lên model", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    const foreign = `${USER_B}/${CHAT_UUID}/${OBJ}`;
+    await seedObject(foreign, 999);
+
+    const res = await postChat(chatId, messageWithHref(`/api/attachments/${foreign}`));
+    expect(res.status).toBe(200);
+
+    const [row] = await testDb
+      .select({ attachments: dbMessages.attachments })
+      .from(dbMessages)
+      .where(eq(dbMessages.id, "u-store"));
+
+    expect(row.attachments).toBeNull();
+    expect(JSON.stringify(captured.modelMessages)).not.toContain(OBJ);
   });
 });

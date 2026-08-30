@@ -75,7 +75,45 @@ export function attachmentHref(attachment: MessageAttachment): string | null {
   // tách ra được ba đoạn nữa. Đường dẫn app sinh ra hôm nay chỉ có uuid và dấu
   // chấm, nhưng dựa vào điều đó là dựa vào một luật nằm ở tệp khác.
   const encoded = source.path.split("/").map(encodeURIComponent).join("/");
-  return `/api/attachments/${encoded}`;
+  return `${ATTACHMENT_HREF_PREFIX}${encoded}`;
+}
+
+/** Tiền tố của mọi địa chỉ do `attachmentHref` sinh ra. */
+const ATTACHMENT_HREF_PREFIX = "/api/attachments/";
+
+/**
+ * Phép NGHỊCH của `attachmentHref`: lấy lại đường dẫn Storage từ địa chỉ.
+ *
+ * Server cần nó vì client gửi lên một địa chỉ, còn thứ phải ghi vào database là
+ * đường dẫn. Hai hàm này phải luôn khớp nhau — lệch một chút là tệp vừa nạp lên
+ * được lưu với một đường dẫn không trỏ tới đâu cả, và ảnh biến mất ngay lần mở
+ * lại đầu tiên.
+ *
+ * Đây là đường dữ liệu ĐI TỪ CLIENT LÊN, nên mọi thứ vào đây đều là thứ người
+ * ta có thể tự gõ. Sai khuôn thì trả null, không cố đoán — và `..` phải rụng
+ * ngay tại đây chứ không dựa vào chỗ gọi nhớ kiểm lại, vì giá trị này đi thẳng
+ * vào cột `attachments`.
+ */
+export function pathFromAttachmentHref(href: string): string | null {
+  if (!href.startsWith(ATTACHMENT_HREF_PREFIX)) return null;
+
+  const encoded = href.slice(ATTACHMENT_HREF_PREFIX.length);
+  if (!encoded) return null;
+
+  let path: string;
+  try {
+    // Giải mã TỪNG ĐOẠN, đối xứng với cách `attachmentHref` mã hoá. Giải mã cả
+    // chuỗi một lần sẽ biến `%2F` thành `/` và tạo ra thêm đoạn — tức là một
+    // đường dẫn khác hẳn thứ client thật sự gửi.
+    path = encoded.split("/").map(decodeURIComponent).join("/");
+  } catch {
+    // Chuỗi phần trăm hỏng (vd `%zz`) làm decodeURIComponent ném lỗi.
+    return null;
+  }
+
+  // parseAttachmentPath là nơi luật hình dạng sống. Gọi lại nó ở đây thay vì
+  // tự kiểm, để không bao giờ có hai bộ luật lệch nhau.
+  return parseAttachmentPath(path) === null ? null : path;
 }
 
 /**

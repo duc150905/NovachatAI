@@ -191,7 +191,18 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    đúng thẻ `<img src="/api/attachments/...">`; ảnh có TRƯỚC lúc chia sẻ được
    ký (307); ảnh thêm SAU lúc chia sẻ bị từ chối (404); xoá link chia sẻ thì
    ảnh vừa xem được khoá lại ngay (404).
-7. Đổi đường GHI sang upload — **cú bấm công tắc, làm sau cùng**.
+7. Đổi đường GHI sang upload — **cú bấm công tắc**. Tách đôi vì nó lớn hơn tên
+   gọi:
+   - **7a XONG.** Server nhận, lưu (`path` + `bytes` đọc từ metadata của object,
+     KHÔNG tin con số client gửi), và **nạp bytes vào cho model**. Phần cuối là
+     thứ spec không nêu mà thiếu thì cả tính năng vô nghĩa: file part mang địa
+     chỉ `/api/attachments/...` sẽ bị `isSafeAttachmentUrl` loại, nên model
+     không nhìn thấy ảnh vừa gửi và sẽ trả lời bịa về nó.
+   - **7b**: đổi client từ FileReader sang upload. Chưa làm.
+
+   Ghi chú: route có HAI phép kiểm quyền sở hữu (sanitize và
+   `getMessageAttachments`), và mỗi cái tự nó đủ — đã đo bằng cách phá từng cái
+   một. Đừng dùng "suite vẫn xanh" làm bằng chứng rằng một trong hai là thừa.
 8. Script chuyển dữ liệu cũ.
 
 Mọi bước từ 1 tới 6 đều KHÔNG đổi hành vi, vì chưa hàng nào có `path`. Dừng ở
