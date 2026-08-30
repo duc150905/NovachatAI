@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { Loader2 } from "lucide-react";
 import NovaLogo from "@/components/nova-logo";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
@@ -17,6 +18,13 @@ interface ChatMessagesProps {
   onRegenerate: (messageId: string) => void;
   onEdit: (messageId: string, text: string) => void;
   feedback: Record<string, { value: MessageFeedback; reason: string | null }>;
+  /** Còn tin nhắn cũ hơn hay không. */
+  hasOlder?: boolean;
+  isLoadingOlder?: boolean;
+  /** Lượt tải trước hỏng — hiện nút thử lại thay vì một khoảng trắng câm. */
+  olderError?: boolean;
+  /** `true` = tải trọn cuộc trò chuyện trong một lượt. */
+  onLoadOlder?: (all?: boolean) => void;
   onFeedback: (messageId: string, value: MessageFeedback | null, reason?: string) => void;
 }
 
@@ -28,6 +36,10 @@ export default function ChatMessages({
   onRegenerate,
   onEdit,
   feedback,
+  hasOlder = false,
+  isLoadingOlder = false,
+  olderError = false,
+  onLoadOlder,
   onFeedback,
 }: ChatMessagesProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -40,9 +52,94 @@ export default function ChatMessages({
 
   const hasMessages = messages.length > 0;
 
+  /**
+   * Chụp vị trí cuộn RỒI mới xin tin nhắn cũ.
+   *
+   * Phải chụp ở đây chứ không phải ở component cha: cha không cầm khung cuộn,
+   * và tới lúc `setMessages` chạy xong thì `scrollHeight` đã đổi rồi.
+   */
+  /**
+   * Ảnh chụp vị trí cuộn ngay TRƯỚC khi chèn tin nhắn cũ vào đầu danh sách.
+   *
+   * Chèn vào đầu làm nội dung cao thêm, và nếu không bù lại thì chỗ người dùng
+   * đang đọc bị đẩy tụt xuống đúng bằng phần vừa thêm — cảm giác như trang tự
+   * nhảy đi mất.
+   */
+  const prependSnapshotRef = useRef<{ scrollHeight: number; scrollTop: number } | null>(null);
+
+  /** Lần đổi `messages.length` này đến TỪ việc chèn đầu, không phải tin mới. */
+  const justPrependedRef = useRef(false);
+
+  /** Mốc ở ĐẦU danh sách — lọt vào tầm nhìn nghĩa là đã cuộn lên hết. */
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  const requestOlder = useCallback(
+    (all = false) => {
+      if (!onLoadOlder || isLoadingOlder) return;
+      const container = scrollContainerRef.current;
+      if (container) {
+        prependSnapshotRef.current = {
+          scrollHeight: container.scrollHeight,
+          scrollTop: container.scrollTop,
+        };
+      }
+      onLoadOlder(all);
+    },
+    [onLoadOlder, isLoadingOlder]
+  );
+
+  /**
+   * Cuộn tới đầu danh sách thì tự tải phần cũ hơn.
+   *
+   * Đây là tầng TIỆN LỢI. Nó hỏng thì người dùng vẫn còn nút "tải toàn bộ" bên
+   * dưới — cố ý không để tầng này thành đường duy nhất, vì đó chính là chỗ
+   * Gemini kẹt người dùng lại giữa cuộc trò chuyện của họ.
+   */
+  useEffect(() => {
+    const target = topSentinelRef.current;
+    if (!target || !hasOlder || olderError) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) requestOlder();
+      },
+      { root: scrollContainerRef.current, rootMargin: "300px" }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasOlder, olderError, requestOlder]);
+
+
+
+  /**
+   * Bù lại vị trí cuộn NGAY trong pha layout, trước khi trình duyệt vẽ.
+   *
+   * Dùng `useLayoutEffect` chứ không phải `useEffect`: với `useEffect` thì
+   * trình duyệt kịp vẽ một khung hình ở vị trí sai rồi mới nhảy về — đúng cái
+   * giật mà cả đoạn này sinh ra để tránh.
+   */
+  useLayoutEffect(() => {
+    const snapshot = prependSnapshotRef.current;
+    const container = scrollContainerRef.current;
+    if (!snapshot || !container) return;
+
+    prependSnapshotRef.current = null;
+    justPrependedRef.current = true;
+    container.scrollTop = snapshot.scrollTop + (container.scrollHeight - snapshot.scrollHeight);
+  }, [messages.length]);
+
   // Vừa có tin nhắn mới (người dùng gửi, hoặc AI bắt đầu trả lời) thì luôn kéo
   // về đáy, kể cả khi trước đó người dùng đã cuộn lên đọc lại.
+  //
+  // TRỪ khi số tin nhắn đổi vì vừa CHÈN THÊM PHẦN CŨ. Không có nhánh này thì
+  // cuộn lên tải tin cũ sẽ lập tức bị kéo ngược xuống đáy — tức là tính năng tự
+  // phá chính nó. `useLayoutEffect` ở trên chạy trước effect này, nên cờ đã
+  // được đặt sẵn khi tới đây.
   useEffect(() => {
+    if (justPrependedRef.current) {
+      justPrependedRef.current = false;
+      return;
+    }
     stickToBottomRef.current = true;
   }, [messages.length]);
 
@@ -230,6 +327,48 @@ export default function ChatMessages({
       style={{ borderBottom: "1px solid var(--nc-divider)" }}
     >
       <div ref={contentRef} className="w-full pb-4">
+        {hasOlder && (
+          <div
+            ref={topSentinelRef}
+            className="mx-auto flex w-full max-w-3xl flex-col items-center gap-2 px-4 py-4"
+          >
+            {olderError ? (
+              // Tải hỏng thì nói ra và cho bấm lại. Một khoảng trắng câm là
+              // đúng thứ khiến người dùng tưởng mình vừa mất dữ liệu.
+              <>
+                <p className="text-[13px]" style={{ color: "var(--nc-sb-muted)" }}>
+                  Không tải được tin nhắn cũ.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => requestOlder()}
+                  className="rounded-full border px-4 py-1.5 text-[13px] transition cursor-pointer hover:bg-nc-popup-hover"
+                  style={{ borderColor: "var(--nc-popup-border)" }}
+                >
+                  Thử lại
+                </button>
+              </>
+            ) : isLoadingOlder ? (
+              <div role="status">
+                <Loader2 className="h-4 w-4 animate-spin" style={{ color: "var(--nc-sb-muted)" }} />
+                <span className="sr-only">Đang tải tin nhắn cũ hơn</span>
+              </div>
+            ) : (
+              // ĐƯỜNG THOÁT, luôn có mặt khi còn tin cũ. Phần cuộn-tự-tải ở
+              // trên chỉ là tiện lợi; nút này là lời bảo đảm rằng không ai bị
+              // kẹt giữa cuộc trò chuyện của chính mình.
+              <button
+                type="button"
+                onClick={() => requestOlder(true)}
+                className="rounded-full border px-4 py-1.5 text-[13px] transition cursor-pointer hover:bg-nc-popup-hover"
+                style={{ borderColor: "var(--nc-popup-border)", color: "var(--nc-sb-muted)" }}
+              >
+                Tải toàn bộ cuộc trò chuyện
+              </button>
+            )}
+          </div>
+        )}
+
         {messages.map((msg, index) => {
           const isLast = index === messages.length - 1;
           if (index === pendingIndex) return null;

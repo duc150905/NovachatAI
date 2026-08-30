@@ -13,14 +13,18 @@ import {
   type SharedMessage,
   userSettings,
 } from "@/db/schema";
-import { eq, and, desc, asc , isNotNull, ilike, sql } from "drizzle-orm";
+import { eq, and, desc, asc, lt, isNotNull, ilike, sql } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
 import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
-import { CHAT_SESSIONS_PAGE_SIZE, type ChatSessionCursor } from "@/lib/chat-paging";
+import {
+  CHAT_MESSAGES_PAGE_SIZE,
+  CHAT_SESSIONS_PAGE_SIZE,
+  type ChatSessionCursor,
+} from "@/lib/chat-paging";
 import { normalizeCustomInstructions } from "@/lib/system-prompt";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
@@ -144,7 +148,23 @@ export async function togglePinChatSession(chatId: string, pinned: boolean) {
 }
 
 // 3. Lấy tất cả tin nhắn trong một phiên chat
-export async function getChatMessages(chatId: string) {
+/**
+ * Một trang tin nhắn, luôn xếp CŨ TRƯỚC MỚI SAU.
+ *
+ * Trang ĐẦU là phần ĐUÔI của cuộc trò chuyện — người mở lại muốn đọc tiếp chỗ
+ * đang dở, không muốn đọc lại từ đầu. `before` lùi về quá khứ để lấy phần cũ
+ * hơn, và phần đó cũng trả về theo thứ tự xuôi vì giao diện chèn nguyên khối
+ * vào đầu danh sách.
+ *
+ * `limit: 0` nghĩa là LẤY TẤT CẢ. Đó là đường thoát mà nút "tải toàn bộ cuộc
+ * trò chuyện" dùng tới, và là lý do cái trần này không bao giờ giam ai lại:
+ * diễn đàn của Gemini đầy người kẹt ở giữa một cuộc trò chuyện của chính họ,
+ * không có cách nào tới được phần đầu. Đừng bỏ nhánh này đi cho gọn.
+ */
+export async function getChatMessages(
+  chatId: string,
+  options?: { limit?: number; before?: Date }
+) {
   const user = await getRequiredUser();
 
   // Kiểm tra quyền sở hữu phiên chat trước khi lấy tin nhắn
@@ -158,11 +178,35 @@ export async function getChatMessages(chatId: string) {
     throw new Error("Không tìm thấy cuộc trò chuyện hoặc không có quyền truy cập");
   }
 
-  return await db
+  const limit = options?.limit ?? CHAT_MESSAGES_PAGE_SIZE;
+  const before = options?.before;
+
+  if (limit === 0) {
+    const all = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.chatId, chatId))
+      .orderBy(asc(messages.createdAt));
+    return { messages: all, hasMore: false };
+  }
+
+  // Xếp NGƯỢC để lấy phần đuôi, rồi lật lại trước khi trả về. Lấy dư một hàng
+  // để biết còn tin cũ hơn hay không, khỏi tốn thêm một câu COUNT.
+  const newestFirst = await db
     .select()
     .from(messages)
-    .where(eq(messages.chatId, chatId))
-    .orderBy(asc(messages.createdAt));
+    .where(
+      before
+        ? and(eq(messages.chatId, chatId), lt(messages.createdAt, before))
+        : eq(messages.chatId, chatId)
+    )
+    .orderBy(desc(messages.createdAt))
+    .limit(limit + 1);
+
+  const hasMore = newestFirst.length > limit;
+  const page = hasMore ? newestFirst.slice(0, limit) : newestFirst;
+
+  return { messages: page.reverse(), hasMore };
 }
 
 /**

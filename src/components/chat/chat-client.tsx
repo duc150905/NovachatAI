@@ -9,7 +9,7 @@ import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import type { MessageAttachment, MessageFeedback } from "@/db/schema";
-import { setMessageFeedback } from "@/app/chat/actions";
+import { getChatMessages, setMessageFeedback } from "@/app/chat/actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
@@ -37,6 +37,8 @@ interface DBMessage {
 interface ChatClientProps {
   chatId: string;
   initialMessages: DBMessage[];
+  /** Còn tin nhắn cũ hơn trang đầu hay không. */
+  initialHasMore: boolean;
 }
 
 type ChatUIRole = UIMessage["role"];
@@ -85,7 +87,49 @@ function computeTruncateAfterMessageId(
   return index > 0 ? messages[index - 1].id : undefined;
 }
 
-export default function ChatClient({ chatId, initialMessages }: ChatClientProps) {
+
+/**
+ * Một hàng trong database thành một tin nhắn mà AI SDK hiểu.
+ *
+ * Ở phạm vi module, KHÔNG nằm trong component: cùng phép đổi này dùng cho tin
+ * nhắn tải lúc mở trang và cho tin nhắn cũ tải thêm khi cuộn lên. Hai bản chép
+ * riêng sẽ lệch nhau ngay lần đầu ai đó sửa một bên — và triệu chứng sẽ là ảnh
+ * hoặc nhãn model chỉ hỏng ở phần cuộn lên.
+ */
+function toUIMessage(m: DBMessage): UIMessage {
+  return {
+    id: m.id,
+    role: m.role as UIMessage["role"],
+    // Cùng hình dạng với metadata mà server gắn lúc stream, nên
+    // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn này
+    // đến từ luồng hay từ database.
+    metadata: m.model ? { model: m.model } : undefined,
+    parts: [
+      { type: "text" as const, text: m.content },
+      // Quy CẢ HAI dạng đính kèm về một địa chỉ dùng được: data URL giữ nguyên,
+      // đường dẫn Storage thành `/api/attachments/...` (route tự ký URL ngắn
+      // hạn ở mỗi lượt tải).
+      ...(m.attachments ?? []).flatMap((att) => {
+        const href = attachmentHref(att);
+        if (!href) return [];
+        return [
+          {
+            type: "file" as const,
+            mediaType: att.mediaType,
+            filename: att.filename,
+            url: href,
+          },
+        ];
+      }),
+    ],
+  };
+}
+
+export default function ChatClient({
+  chatId,
+  initialMessages,
+  initialHasMore,
+}: ChatClientProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const promptParam = searchParams.get("prompt");
@@ -140,42 +184,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
 
   // chuyển File sang định dạng AI SDK hiểu
   const initialUIMessages = useMemo<UIMessage[]>(
-    () =>
-      initialMessages
-        .filter(isChatUIMessage)
-        .map((m) => ({
-          id: m.id,
-          role: m.role,
-          // Cùng hình dạng với metadata mà server gắn lúc stream, nên
-          // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn
-          // này đến từ luồng hay từ database.
-          metadata: m.model ? { model: m.model } : undefined,
-          parts: [
-            { type: "text" as const, text: m.content },
-            // Quy CẢ HAI dạng về một địa chỉ dùng được: data URL giữ nguyên,
-            // đường dẫn Storage thành `/api/attachments/...` (route tự ký URL
-            // ngắn hạn ở mỗi lượt tải).
-            //
-            // Địa chỉ đó sẽ quay lại server ở lượt chat kế tiếp, và
-            // `isSafeAttachmentUrl` trong api/chat/route.ts sẽ loại nó ra —
-            // ĐÚNG như mong muốn hiện tại. Nó chỉ có nghĩa là model chưa nhìn
-            // thấy ảnh dạng Storage; bước 5 lo phần đó bằng cách tải bytes ở
-            // phía server. Không có mất mát dữ liệu: hàng tin nhắn đã nằm sẵn
-            // trong database từ trước.
-            ...(m.attachments ?? []).flatMap((att) => {
-              const href = attachmentHref(att);
-              if (!href) return [];
-              return [
-                {
-                  type: "file" as const,
-                  mediaType: att.mediaType,
-                  filename: att.filename,
-                  url: href,
-                },
-              ];
-            }),
-          ],
-        })),
+    () => initialMessages.filter(isChatUIMessage).map(toUIMessage),
     [initialMessages]
   );
 
@@ -215,7 +224,7 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
     [chatId]
   );
   //Xử lí gọi api gửi và nhận dữ liệu,quản lí state messages,cập nhật lại server component 
-  const { messages, sendMessage, regenerate, status, stop, error } = useChat({
+  const { messages, setMessages, sendMessage, regenerate, status, stop, error } = useChat({
     id: chatId,
     transport,
     messages: initialUIMessages,
@@ -406,6 +415,97 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
    * dừng, nên người dùng bấm vào và không có gì xảy ra.
    */
   const [isUploading, setIsUploading] = useState(false);
+
+  /**
+   * Còn tin nhắn cũ hơn những gì đang hiện hay không.
+   *
+   * Đặt lại theo `chatId`: chuyển sang đoạn chat khác mà giữ cờ cũ sẽ khiến một
+   * cuộc trò chuyện ngắn vẫn mọc ra lời mời tải thêm, hoặc tệ hơn, một cuộc dài
+   * lại giấu mất phần cũ.
+   */
+  const [hasOlder, setHasOlder] = useState<boolean>(initialHasMore);
+  const [isLoadingOlder, setIsLoadingOlder] = useState<boolean>(false);
+  const [olderError, setOlderError] = useState<boolean>(false);
+
+  /**
+   * Mốc lùi: `createdAt` của tin nhắn CŨ NHẤT đang hiện.
+   *
+   * Phải giữ riêng vì `UIMessage` của AI SDK KHÔNG mang `createdAt` — không có
+   * nó thì không tính được mốc để hỏi phần cũ hơn. An toàn với việc sửa và tạo
+   * lại tin nhắn: những thao tác đó chỉ đụng phần ĐUÔI, còn mốc này chỉ đi lùi
+   * về quá khứ mỗi lần chèn thêm.
+   *
+   * Là STATE chứ không phải ref: nó được đặt lại ngay trong lúc render khi đổi
+   * đoạn chat, và ghi vào một ref lúc render là điều React cấm — ref không kích
+   * hoạt vẽ lại nên giá trị đọc ra sẽ là của lần render trước.
+   */
+  const [oldestCreatedAt, setOldestCreatedAt] = useState<Date | null>(
+    initialMessages[0]?.createdAt ?? null
+  );
+
+  /**
+   * Đặt lại khi ĐỔI đoạn chat.
+   *
+   * Chỉnh state ngay trong lúc render thay vì trong một effect: React thấy
+   * state đổi trước khi kịp vẽ nên nó bỏ kết quả dở dang và tính lại, không có
+   * khung hình nào lọt ra ngoài. Làm bằng effect thì đoạn chat mới hiện đúng
+   * một khung hình với cờ của đoạn cũ — và eslint chặn đúng vì lý do đó.
+   *
+   * So theo `chatId` chứ không theo `initialHasMore`: router refresh chạy sau
+   * mỗi tin nhắn và dựng lại props, nên bám vào giá trị sẽ đặt lại cờ giữa lúc
+   * người dùng đang đọc phần cũ vừa tải về.
+   */
+  const [renderedChatId, setRenderedChatId] = useState(chatId);
+  if (chatId !== renderedChatId) {
+    setRenderedChatId(chatId);
+    setHasOlder(initialHasMore);
+    setOlderError(false);
+    setOldestCreatedAt(initialMessages[0]?.createdAt ?? null);
+  }
+
+  /**
+   * Chèn thêm tin nhắn cũ vào ĐẦU danh sách.
+   *
+   * `all = true` là ĐƯỜNG THOÁT: tải trọn cuộc trò chuyện trong một lượt. Nó
+   * tồn tại vì phần cuộn-tải-dần có thể hỏng, và khi nó hỏng thì người dùng
+   * không được kẹt giữa cuộc trò chuyện của chính mình. Đó đúng là điều đang
+   * xảy ra trên Gemini — diễn đàn của họ đầy người cuộn lên tới một điểm rồi
+   * không đi tiếp được, và câu duy nhất họ nhận được là "hãy tải lại trang".
+   */
+  const loadOlderMessages = useCallback(
+    async (all = false) => {
+      if (isLoadingOlder) return;
+      if (!all && !oldestCreatedAt) return;
+
+      setIsLoadingOlder(true);
+      setOlderError(false);
+      try {
+        const page = all
+          ? await getChatMessages(chatId, { limit: 0 })
+          : await getChatMessages(chatId, { before: oldestCreatedAt! });
+
+        if (page.messages.length > 0) {
+          setOldestCreatedAt(page.messages[0].createdAt);
+        }
+
+        const older = page.messages.filter(isChatUIMessage).map(toUIMessage);
+        setMessages((current) => {
+          // Lọc trùng theo id: lượt "tải toàn bộ" trả về cả những tin đang hiện.
+          const seen = new Set(current.map((m) => m.id));
+          return [...older.filter((m) => !seen.has(m.id)), ...current];
+        });
+        setHasOlder(page.hasMore);
+      } catch (error) {
+        console.error("Không tải được tin nhắn cũ:", error);
+        // KHÔNG nuốt lỗi. Một khoảng trắng câm là đúng thứ khiến người dùng
+        // tưởng mình vừa mất dữ liệu; giao diện sẽ hiện nút thử lại.
+        setOlderError(true);
+      } finally {
+        setIsLoadingOlder(false);
+      }
+    },
+    [chatId, isLoadingOlder, oldestCreatedAt, setMessages]
+  );
 
   const isLoading = status === "submitted" || status === "streaming";
   //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
@@ -598,6 +698,10 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
         onEdit={handleEditMessage}
         feedback={feedback}
         onFeedback={handleFeedback}
+        hasOlder={hasOlder}
+        isLoadingOlder={isLoadingOlder}
+        olderError={olderError}
+        onLoadOlder={loadOlderMessages}
       />
 
       {/* CHỈ hiện ở đáy màn hình khi ĐÃ CÓ tin nhắn */}
