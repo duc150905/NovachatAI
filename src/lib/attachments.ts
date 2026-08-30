@@ -12,6 +12,9 @@ export const ACCEPTED_FILE_TYPES = [
   "image/png",
   "image/webp",
   "application/pdf",
+  // Word: KHÔNG gửi thẳng cho model — server bóc chữ ra trước (lib/docx-text.ts).
+  // Tài liệu Gemini chỉ ghi PDF và text/plain là kiểu tài liệu được hỗ trợ.
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "text/plain",
   "text/markdown",
   "text/csv",

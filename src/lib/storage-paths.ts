@@ -34,6 +34,7 @@ const EXTENSIONS: Record<AcceptedFileType, string> = {
   "image/png": "png",
   "image/webp": "webp",
   "application/pdf": "pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
   "text/plain": "txt",
   "text/markdown": "md",
   "text/csv": "csv",

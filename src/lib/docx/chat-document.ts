@@ -124,14 +124,22 @@ export async function buildChatDocx({
     for (const attachment of message.attachments ?? []) {
       const name = attachment.filename ?? "tệp đính kèm";
 
-      // TỆP VĂN BẢN: đưa thẳng nội dung vào tài liệu.
+      // QUYẾT ĐỊNH ĐI THEO BYTES ĐÃ CHUẨN BỊ, KHÔNG THEO KIỂU GHI TRONG HÀNG.
       //
-      // Khác ảnh (phải nhúng) và khác PDF (không nhét được vào một tệp khác):
-      // nội dung ở đây vốn đã là chữ. Chỉ ghi mỗi cái tên là tự tạo một lỗ
-      // thủng ở đúng chỗ người dùng từng đính kèm gì đó.
-      if (INLINABLE_TEXT_TYPES.includes(attachment.mediaType)) {
-        const prepared = attachmentBuffer(attachment, storedBytes);
-        const decoded = prepared ? decodeTextAttachment(prepared.data) : null;
+      // Bước chuẩn bị đổi webp thành PNG và đổi .docx thành chữ, nên kiểu của
+      // bytes khác hẳn kiểu trong hàng. Rẽ nhánh theo hàng là bắt hai chỗ phải
+      // khớp nhau bằng tay — đúng cái đã hỏng hai lần: webp bị loại trước khi
+      // kịp đổi, rồi .docx bị loại trước khi kịp bóc chữ.
+      const prepared = attachmentBuffer(attachment, storedBytes);
+      if (!prepared) {
+        children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
+        continue;
+      }
+
+      if (INLINABLE_TEXT_TYPES.includes(prepared.mediaType)) {
+        // Nội dung vốn đã là chữ — chỉ ghi mỗi cái tên là tự tạo một lỗ thủng
+        // ở đúng chỗ có nội dung.
+        const decoded = decodeTextAttachment(prepared.data);
 
         // Không giải mã được (tải hỏng, hoặc nhị phân bị khai nhầm kiểu) thì
         // lui về đúng dòng chỉ-ghi-tên như trước.
@@ -154,17 +162,13 @@ export async function buildChatDocx({
         continue;
       }
 
-      if (!RENDERABLE_MEDIA_TYPES.includes(attachment.mediaType)) {
+      if (!RENDERABLE_MEDIA_TYPES.includes(prepared.mediaType)) {
         children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
         continue;
       }
 
-      // Bytes tải sẵn từ trước — xem ghi chú cùng nội dung trong
-      // lib/pdf/chat-document.tsx.
-      const prepared = attachmentBuffer(attachment, storedBytes);
-
       // Đo bằng chính độ dài Buffer, không tin `attachment.bytes`.
-      if (!prepared || embeddedBytes + prepared.data.length > MAX_EMBEDDED_IMAGE_BYTES) {
+      if (embeddedBytes + prepared.data.length > MAX_EMBEDDED_IMAGE_BYTES) {
         children.push(noteParagraph(`[ảnh quá lớn, không nhúng: ${name}]`));
         continue;
       }

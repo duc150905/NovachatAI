@@ -5,7 +5,11 @@ import { ChatDocument, decideAttachments } from "@/lib/pdf/chat-document";
 import { registerPdfFonts } from "@/lib/pdf/fonts";
 import { buildChatDocx } from "@/lib/docx/chat-document";
 import { bufferXml } from "./helpers/docx";
-import { MAX_INLINED_TEXT_CHARS, type PreparedAttachment } from "@/lib/attachment-bytes";
+import {
+  DOCX_MEDIA_TYPE,
+  MAX_INLINED_TEXT_CHARS,
+  type PreparedAttachment,
+} from "@/lib/attachment-bytes";
 import type { MessageAttachment } from "@/db/schema";
 
 /**
@@ -157,5 +161,28 @@ describe("PDF: nội dung tệp văn bản", () => {
   it("vẫn dựng ra được tệp PDF hợp lệ", async () => {
     const buffer = await pdf(textAttachment, prepared(NOTE));
     expect(buffer.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("Word đính kèm: nội dung vào được bản xuất", () => {
+  /**
+   * Người dùng đính một tệp .docx rồi xuất cuộc trò chuyện ra Word/PDF. Nếu bản
+   * xuất chỉ ghi cái tên thì bản ghi có một lỗ thủng đúng chỗ có nội dung —
+   * cùng vấn đề đã sửa cho txt/md/csv, chỉ khác là phải bóc chữ trước.
+   */
+  it("bản Word chứa nội dung tệp .docx đính kèm", async () => {
+    const { Document, Packer, Paragraph } = await import("docx");
+    const inner = await Packer.toBuffer(
+      new Document({ sections: [{ children: [new Paragraph("Noi dung ben trong file Word")] }] })
+    );
+
+    const xml = await docx(
+      [{ mediaType: DOCX_MEDIA_TYPE, filename: "bao-cao.docx", path: PATH, bytes: 100 }],
+      new Map([[PATH, { data: Buffer.from("Noi dung ben trong file Word", "utf8"), mediaType: "text/plain" }]])
+    );
+
+    expect(xml).toContain("Noi dung ben trong file Word");
+    expect(xml).not.toContain("[tệp đính kèm: bao-cao.docx]");
+    expect(inner.length).toBeGreaterThan(0);
   });
 });
