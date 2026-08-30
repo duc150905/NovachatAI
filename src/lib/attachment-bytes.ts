@@ -162,8 +162,17 @@ async function prepareForEmbedding(
  * vậy policy `attachments_owner_select` vẫn là thứ quyết định, và bản xuất
  * không thể nhúng tấm ảnh mà chính người đó không có quyền xem.
  *
- * Đổi định dạng NGAY TẠI ĐÂY, không để bộ dựng làm: cả hai bộ dựng đều đồng bộ,
- * mà `sharp` thì không.
+ * TRẢ VỀ BYTES THÔ — không lọc, không đổi định dạng.
+ *
+ * Đây là bài học đã trả giá. Trước đây hàm này tự gọi `prepareForEmbedding`,
+ * tức là nó trả lời câu hỏi "nhúng vào tài liệu được không". Nhưng nó còn được
+ * dùng cho đường nạp bytes lên MODEL, mà ở đó câu hỏi hoàn toàn khác: Gemini
+ * đọc PDF được, còn Word thì không. Hệ quả là mọi tệp PDF bị lặng lẽ loại khỏi
+ * phần gửi cho model — người dùng đính một file rồi hỏi "tóm tắt giúp" và nhận
+ * về câu trả lời không hề nhắc tới nó.
+ *
+ * Việc lọc và đổi định dạng giờ nằm ở `prepareAttachmentsForDocument`, đúng
+ * chỗ nó thuộc về. Đừng gộp lại.
  */
 export async function downloadStoredAttachments(
   attachments: MessageAttachment[],
@@ -200,15 +209,8 @@ export async function downloadStoredAttachments(
     }
 
     const raw = Buffer.from(await data.arrayBuffer());
-    const prepared = await prepareForEmbedding(raw, wanted.get(path) ?? "");
-    // Không nhúng được (định dạng lạ, hoặc sharp hỏng) thì bỏ hẳn — bộ dựng sẽ
-    // rơi vào nhánh chữ thay thế.
-    if (!prepared) continue;
-
-    result.set(path, prepared);
-    // Cộng dồn theo dung lượng SAU khi đổi: đó mới là thứ thật sự đi vào tài
-    // liệu, và PNG thường lớn hơn webp khá nhiều.
-    total += prepared.data.length;
+    result.set(path, { data: raw, mediaType: wanted.get(path) ?? "" });
+    total += raw.length;
   }
 
   return result;
@@ -340,4 +342,34 @@ export async function inlineStoredFileParts(
 
     return { ...message, parts };
   });
+}
+
+/**
+ * Tải bytes RỒI chuẩn bị chúng cho một tài liệu — dùng cho hai bộ xuất.
+ *
+ * Tách khỏi `downloadStoredAttachments` vì hai đường có hai định nghĩa khác
+ * nhau về "dùng được":
+ *
+ *   model     — Gemini đọc được PDF, webp, ảnh, văn bản. Cứ đưa bytes thô.
+ *   tài liệu  — react-pdf và docx chỉ đọc PNG/JPEG; webp phải đổi, PDF thì
+ *               không có cách nào nhét vào.
+ *
+ * Gộp hai thứ này làm một là lỗi đã xảy ra một lần rồi, và biểu hiện của nó
+ * không nằm ở chỗ bị sửa: file PDF biến mất khỏi phần gửi cho model.
+ */
+export async function prepareAttachmentsForDocument(
+  attachments: MessageAttachment[],
+  budgetBytes: number
+): Promise<Map<string, PreparedAttachment>> {
+  const raw = await downloadStoredAttachments(attachments, budgetBytes);
+  const prepared = new Map<string, PreparedAttachment>();
+
+  for (const [path, entry] of raw) {
+    const ready = await prepareForEmbedding(entry.data, entry.mediaType);
+    // Không đưa vào tài liệu được thì bỏ hẳn — bộ dựng sẽ rơi vào nhánh chữ
+    // thay thế vốn đã có sẵn.
+    if (ready) prepared.set(path, ready);
+  }
+
+  return prepared;
 }
