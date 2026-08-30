@@ -5,6 +5,7 @@ import type { MessageAttachment } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { isFileUIPart, type UIMessage } from "ai";
 import { attachmentSource, pathFromAttachmentHref } from "./attachment-source";
+import { extractDocxImages, extractDocxText } from "./docx-text";
 import { ATTACHMENTS_BUCKET } from "./storage-paths";
 
 /**
@@ -80,6 +81,73 @@ const EMBEDDABLE_DIRECTLY = ["image/png", "image/jpeg"];
  */
 export const INLINABLE_TEXT_TYPES = ["text/plain", "text/markdown", "text/csv"];
 
+/** Kiểu MIME của tệp Word — dài và không đáng gõ lại ở bốn chỗ. */
+export const DOCX_MEDIA_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/**
+ * Chuẩn bị bytes cho MODEL.
+ *
+ * Khác `prepareForEmbedding` (dành cho tài liệu xuất ra) ở đúng một chỗ, và đó
+ * là chỗ đã từng làm hỏng mọi thứ: "dùng được" ở đây rộng hơn nhiều. Gemini đọc
+ * PDF, ảnh, webp, văn bản — cứ đưa bytes thô.
+ *
+ * Riêng `.docx` thì KHÔNG đưa thẳng: tài liệu Gemini chỉ ghi `application/pdf`
+ * và `text/plain` là kiểu tài liệu được hỗ trợ, còn khả năng đọc DOCX chỉ tồn
+ * tại như hành vi không được tài liệu hoá. Nên server bóc chữ ra rồi gửi dưới
+ * dạng `text/plain` — đi đúng con đường có cam kết.
+ *
+ * Bóc không được thì trả null và file part bị bỏ hẳn: để lại một tệp model
+ * không đọc nổi còn tệ hơn, vì nó sẽ trả lời như thể đã đọc.
+ */
+export async function prepareForModel(
+  data: Buffer,
+  mediaType: string
+): Promise<PreparedAttachment | null> {
+  if (mediaType !== DOCX_MEDIA_TYPE) return { data, mediaType };
+
+  const text = await extractDocxText(data);
+  if (text === null) return null;
+  return { data: Buffer.from(text, "utf8"), mediaType: "text/plain" };
+}
+
+/**
+ * Trần dung lượng ảnh lấy ra từ MỘT tệp Word để gửi lên model.
+ *
+ * Bucket đã chặn mỗi tệp ở 5MB nên đây chỉ là lưới đỡ; nó tồn tại để một tài
+ * liệu nhồi hàng chục ảnh không nuốt trọn hạn mức token của cả lượt chat.
+ */
+const MAX_DOCX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Một tệp Word nở ra thành NHIỀU phần cho model: chữ, rồi các ảnh bên trong.
+ *
+ * VÌ SAO KHÔNG CHỈ LÀ CHỮ: một tài liệu Word có thể không có chữ nào. Người
+ * dùng thật gửi lên một tệp 843 KB mà `document.xml` chỉ 7.996 byte, không một
+ * `<w:t>`, và năm `<w:drawing>` — toàn bộ nội dung là năm tấm JPEG dán vào.
+ * Bóc chữ ra được đúng "[ảnh][ảnh][ảnh][ảnh][ảnh]", và model trả lời "bạn chưa
+ * đính kèm tệp Word nào".
+ *
+ * Gemini đọc ảnh được, nên đưa ảnh lên là cách duy nhất để nó đọc được loại
+ * tài liệu ấy. Dấu `[ảnh]` trong phần chữ nhờ vậy cũng có nghĩa hơn: nó chỉ
+ * đúng chỗ tấm ảnh đứng, và tấm ảnh thì model đang cầm.
+ */
+export async function prepareDocxForModel(
+  data: Buffer
+): Promise<{ text: string | null; images: PreparedAttachment[] }> {
+  const text = await extractDocxText(data);
+
+  const images: PreparedAttachment[] = [];
+  let total = 0;
+  for (const image of await extractDocxImages(data)) {
+    if (total + image.data.length > MAX_DOCX_IMAGE_BYTES) break;
+    total += image.data.length;
+    images.push(image);
+  }
+
+  return { text, images };
+}
+
 /**
  * Trần số ký tự đưa vào tài liệu cho MỘT tệp văn bản.
  *
@@ -130,6 +198,13 @@ async function prepareForEmbedding(
   // Tệp văn bản đi qua nguyên vẹn: bytes CHÍNH LÀ nội dung, không phải đổi gì.
   if (INLINABLE_TEXT_TYPES.includes(mediaType)) {
     return { data, mediaType };
+  }
+
+  // Word: bóc chữ rồi đi tiếp như một tệp văn bản, nên bản xuất chứa nội dung
+  // thật chứ không chỉ cái tên.
+  if (mediaType === DOCX_MEDIA_TYPE) {
+    const text = await extractDocxText(data);
+    return text === null ? null : { data: Buffer.from(text, "utf8"), mediaType: "text/plain" };
   }
 
   if (mediaType !== "image/webp") return null;
@@ -270,7 +345,8 @@ export function attachmentBuffer(
   // chỉ nhúng được nếu vốn đã ở định dạng nhúng thẳng. Sau bước chuyển đổi dữ
   // liệu cũ thì `messages` không còn hàng nào ở dạng này, nhưng luật vẫn phải
   // đúng: kiểu ghi trong hàng chính là kiểu của bytes.
-  if (!EMBEDDABLE_DIRECTLY.includes(attachment.mediaType)) return null;
+  const passthrough = [...EMBEDDABLE_DIRECTLY, ...INLINABLE_TEXT_TYPES];
+  if (!passthrough.includes(attachment.mediaType)) return null;
   const data = dataUrlToBuffer(source.url);
   return data === null ? null : { data, mediaType: attachment.mediaType };
 }
@@ -308,7 +384,8 @@ export async function inlineStoredFileParts(
 
   const bytes = await downloadStoredAttachments(referenced, budgetBytes);
 
-  return messages.map((message) => {
+  return Promise.all(
+    messages.map(async (message) => {
     // Dựng mảng tường minh thay vì flatMap: kiểu `parts` là một union rất rộng,
     // và flatMap trả về union CỦA CÁC MẢNG, thứ TypeScript không thu gọn lại
     // được. Vòng lặp với một biến đã khai kiểu thì không gặp chuyện đó.
@@ -326,9 +403,40 @@ export async function inlineStoredFileParts(
         continue;
       }
 
-      const prepared = bytes.get(path);
+      const raw = bytes.get(path);
       // Tải không về thì BỎ HẲN file part, không giữ lại một địa chỉ model
       // không mở được.
+      if (!raw) continue;
+
+      // Word nở ra thành nhiều phần: chữ, rồi từng tấm ảnh bên trong. Đây là
+      // chỗ DUY NHẤT một file part sinh ra nhiều part, và nó cần thiết vì một
+      // tài liệu Word có thể hoàn toàn không có chữ.
+      if (raw.mediaType === DOCX_MEDIA_TYPE) {
+        const { text, images } = await prepareDocxForModel(raw.data);
+        if (text === null) continue;
+
+        // Chỉ gửi phần chữ khi nó thật sự có nội dung: một chuỗi toàn dấu
+        // "[ảnh]" không nói gì cả, và chính nó là thứ khiến model kết luận
+        // rằng chẳng có tệp nào được đính kèm.
+        if (text.replace(/\[ảnh\]/g, "").trim().length > 0) {
+          parts.push({
+            ...part,
+            mediaType: "text/plain",
+            url: `data:text/plain;base64,${Buffer.from(text, "utf8").toString("base64")}`,
+          });
+        }
+
+        for (const image of images) {
+          parts.push({
+            ...part,
+            mediaType: image.mediaType,
+            url: `data:${image.mediaType};base64,${image.data.toString("base64")}`,
+          });
+        }
+        continue;
+      }
+
+      const prepared = await prepareForModel(raw.data, raw.mediaType);
       if (!prepared) continue;
 
       parts.push({
@@ -340,8 +448,9 @@ export async function inlineStoredFileParts(
       });
     }
 
-    return { ...message, parts };
-  });
+      return { ...message, parts };
+    })
+  );
 }
 
 /**

@@ -88,14 +88,20 @@ export function decideAttachments(
       // TỆP VĂN BẢN trước ảnh: nội dung ở đây vốn đã là chữ, nên chỉ ghi mỗi
       // cái tên là tự tạo một lỗ thủng ở đúng chỗ người dùng từng đính kèm gì
       // đó. Khác PDF đính kèm — thứ không có cách nào nhét vào một PDF khác.
-      if (INLINABLE_TEXT_TYPES.includes(attachment.mediaType)) {
-        const preparedText = attachmentBuffer(attachment, storedBytes);
-        const decoded = preparedText ? decodeTextAttachment(preparedText.data) : null;
+      // QUYẾT ĐỊNH ĐI THEO BYTES ĐÃ CHUẨN BỊ — xem ghi chú cùng nội dung trong
+      // lib/docx/chat-document.ts.
+      const prepared = attachmentBuffer(attachment, storedBytes);
+      if (!prepared) {
+        return { kind: "unsupported", name };
+      }
+
+      if (INLINABLE_TEXT_TYPES.includes(prepared.mediaType)) {
+        const decoded = decodeTextAttachment(prepared.data);
         if (!decoded) return { kind: "unsupported", name };
         return { kind: "text", name, text: decoded.text, truncated: decoded.truncated };
       }
 
-      if (!RENDERABLE_MEDIA_TYPES.includes(attachment.mediaType)) {
+      if (!RENDERABLE_MEDIA_TYPES.includes(prepared.mediaType)) {
         return { kind: "unsupported", name };
       }
 
@@ -105,11 +111,6 @@ export function decideAttachments(
       //
       // null = data URL hỏng, hoặc tệp Storage tải không về (lỗi mạng, hoặc đã
       // chạm trần lúc tải). Cả hai đều rơi vào đúng nhánh chữ đã có sẵn.
-      const prepared = attachmentBuffer(attachment, storedBytes);
-      if (!prepared) {
-        return { kind: "unsupported", name };
-      }
-
       // Đo bằng chính độ dài Buffer, không tin `attachment.bytes` — trường đó
       // do lượt ghi trước điền vào và thiếu ở mọi hàng dữ liệu cũ.
       if (embeddedBytes + prepared.data.length > MAX_EMBEDDED_IMAGE_BYTES) {

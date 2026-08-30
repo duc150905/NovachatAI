@@ -347,6 +347,106 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
     expect(serialized).toContain(Buffer.from("%PDF-1.4").toString("base64"));
   });
 
+
+  /**
+   * Cửa sổ lịch sử phải BỎ tệp cũ khi vượt trần — kiểm ở tầng route, vì lỗi đã
+   * xảy ra nằm đúng ở mối nối: `applyHistoryWindow` đúng, `storedObjectSizes`
+   * đúng, nhưng route không truyền dung lượng sang nên cửa sổ tính mỗi tệp
+   * bằng độ dài địa chỉ (~99 byte) và không bỏ gì cả.
+   *
+   * Biểu hiện với người dùng: đính tệp mới, hỏi "tóm tắt file này", model trả
+   * lời về một tệp cũ hoàn toàn khác.
+   */
+  it("tệp cũ vượt trần bị bỏ, chỉ tệp vừa gửi tới được model", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+
+    const oldPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-0000-4000-8000-000000000001.pdf`;
+    const newPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-0000-4000-8000-000000000002.pdf`;
+
+    // Tệp cũ 4,5MB — một mình đã vượt trần lịch sử 4MB, nên nó phải rụng. Tệp
+    // mới thì nhỏ và được miễn trừ vì là lượt vừa gửi.
+    for (const [path, size, body] of [
+      [oldPath, 4_500_000, "PDF-CU"],
+      [newPath, 20, "PDF-MOI"],
+    ] as const) {
+      await testDb.execute(
+        drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+          values ('attachments', ${path}, ${JSON.stringify({ size })}::jsonb)`
+      );
+      storageFiles.set(path, Buffer.from(body));
+    }
+
+    const filePart = (path: string, name: string) => ({
+      type: "file",
+      mediaType: "application/pdf",
+      filename: name,
+      url: `/api/attachments/${path}`,
+    });
+
+    await postChat(chatId, [
+      { id: "u-old", role: "user", parts: [{ type: "text", text: "tệp cũ" }, filePart(oldPath, "cu.pdf")] },
+      { id: "a-old", role: "assistant", parts: [{ type: "text", text: "ok" }] },
+      { id: "u-new", role: "user", parts: [{ type: "text", text: "tệp mới" }, filePart(newPath, "moi.pdf")] },
+    ]);
+
+    const serialized = JSON.stringify(captured.modelMessages);
+    expect(serialized).toContain(Buffer.from("PDF-MOI").toString("base64"));
+    expect(serialized).not.toContain(Buffer.from("PDF-CU").toString("base64"));
+  });
+
+
+  /**
+   * Một tệp Word có thể KHÔNG CÓ CHỮ NÀO — chỉ toàn ảnh dán vào, kiểu bản scan.
+   * Người dùng thật gặp đúng ca đó: tệp 843 KB, năm tấm JPEG, không một ký tự.
+   * Model nhận được chuỗi "[ảnh][ảnh][ảnh][ảnh][ảnh]" và trả lời "bạn chưa đính
+   * kèm tệp Word nào".
+   *
+   * Ảnh bên trong phải đi lên model — Gemini đọc ảnh được, và đó là cách duy
+   * nhất để nó đọc được loại tài liệu này.
+   */
+  it("Word toàn ảnh: ảnh bên trong tới được model", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("word/document.xml", "<w:document><w:body><w:p/></w:body></w:document>");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    zip.folder("word/media")!.file("image1.jpeg", jpeg);
+    const docx = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+
+    const path = `${USER_A}/${CHAT_UUID}/bbbbbbbb-0000-4000-8000-000000000001.docx`;
+    await testDb.execute(
+      drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+        values ('attachments', ${path}, ${JSON.stringify({ size: docx.length })}::jsonb)`
+    );
+    storageFiles.set(path, docx);
+
+    await postChat(chatId, [
+      {
+        id: "u-docx-img",
+        role: "user",
+        parts: [
+          { type: "text", text: "phân tích file word này" },
+          {
+            type: "file",
+            mediaType:
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            filename: "scan.docx",
+            url: `/api/attachments/${path}`,
+          },
+        ],
+      },
+    ]);
+
+    const serialized = JSON.stringify(captured.modelMessages);
+    expect(serialized).toContain(jpeg.toString("base64"));
+    // KHÔNG gửi phần chữ rỗng: một chuỗi toàn dấu [ảnh] chính là thứ khiến
+    // model kết luận rằng chẳng có tệp nào cả.
+    expect(serialized).not.toContain(Buffer.from("[ảnh]", "utf8").toString("base64"));
+  });
+
   /**
    * Đường dẫn của NGƯỜI KHÁC phải rụng hoàn toàn: không vào database, không lên
    * model. Policy của Storage đã chặn việc ĐỌC, nhưng cột `attachments` thì

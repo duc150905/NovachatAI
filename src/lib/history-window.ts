@@ -1,5 +1,6 @@
 import { isFileUIPart, type UIMessage } from "ai";
 import { attachmentUrlBytes } from "./attachments";
+import { pathFromAttachmentHref } from "./attachment-source";
 
 /**
  * Cắt bớt lịch sử TRƯỚC KHI gửi lên model.
@@ -45,6 +46,20 @@ export const MAX_HISTORY_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 export type HistoryWindowOptions = {
   maxMessages?: number;
   maxAttachmentBytes?: number;
+  /**
+   * Dung lượng THẬT của các object trên Storage, theo đường dẫn.
+   *
+   * BẮT BUỘC phải truyền vào khi lịch sử có đính kèm dạng Storage. Không có nó,
+   * `attachmentUrlBytes` sẽ tính dung lượng bằng cách cắt chuỗi sau dấu phẩy
+   * của một data URL — mà `/api/attachments/...` không có dấu phẩy, nên nó trả
+   * về độ dài của chính địa chỉ, khoảng 99 byte, cho cả một tệp 3MB.
+   *
+   * Đó là một lỗi ĐÃ XẢY RA và hoàn toàn im lặng: trần không bao giờ chạm tới,
+   * không ảnh nào bị bỏ, và mọi tệp trong cuộc trò chuyện được gửi lên model ở
+   * mọi lượt — đúng thứ tệp này sinh ra để chặn. Người dùng thấy nó dưới dạng
+   * "đính tệp mới, hỏi tóm tắt, model trả lời về một tệp cũ khác".
+   */
+  attachmentSizes?: Map<string, number>;
 };
 
 /**
@@ -90,7 +105,24 @@ function stripAttachments(message: UIMessage, dropped: number): UIMessage {
  * ảnh MỚI hơn đã bị bỏ, chỉ vì cái cũ nhẹ hơn. Nhìn từ phía người dùng thì đó
  * là lỗi, và nhìn từ phía model thì thứ tự trước sau không còn đáng tin.
  */
-function windowAttachments(messages: UIMessage[], maxAttachmentBytes: number): UIMessage[] {
+/**
+ * Dung lượng của một tệp đính kèm trong lịch sử.
+ *
+ * Dạng Storage tra từ bảng `storage.objects` (chỗ gọi truyền vào); dạng data
+ * URL cũ thì suy ngược từ chính chuỗi base64. Không biết thì trả 0 — object
+ * không có trong bảng thì cũng không tải về được, nên nó không tiêu tốn gì.
+ */
+function partBytes(url: string, sizes: Map<string, number>): number {
+  const path = pathFromAttachmentHref(url);
+  if (path !== null) return sizes.get(path) ?? 0;
+  return attachmentUrlBytes(url);
+}
+
+function windowAttachments(
+  messages: UIMessage[],
+  maxAttachmentBytes: number,
+  sizes: Map<string, number>
+): UIMessage[] {
   let remaining = maxAttachmentBytes;
   let exhausted = false;
   const out = [...messages];
@@ -100,7 +132,7 @@ function windowAttachments(messages: UIMessage[], maxAttachmentBytes: number): U
     const fileParts = message.parts.filter(isFileUIPart);
     if (fileParts.length === 0) continue;
 
-    const bytes = fileParts.reduce((sum, part) => sum + attachmentUrlBytes(part.url), 0);
+    const bytes = fileParts.reduce((sum, part) => sum + partBytes(part.url, sizes), 0);
 
     // Tin nhắn mới nhất được miễn trừ: nó là lượt người dùng VỪA gửi, đã qua
     // trần 15MB ở route, và bỏ tệp của nó là phá đúng việc họ vừa yêu cầu. Nó
@@ -134,6 +166,7 @@ export function applyHistoryWindow(
 ): UIMessage[] {
   return windowAttachments(
     takeRecentTurns(messages, options.maxMessages ?? MAX_HISTORY_MESSAGES),
-    options.maxAttachmentBytes ?? MAX_HISTORY_ATTACHMENT_BYTES
+    options.maxAttachmentBytes ?? MAX_HISTORY_ATTACHMENT_BYTES,
+    options.attachmentSizes ?? new Map()
   );
 }
