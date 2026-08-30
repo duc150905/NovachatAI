@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { sharedChats } from "@/db/schema";
 import MarkdownContent from "@/components/chat/markdown-content";
 import type { Metadata } from "next";
+import type { MessageAttachment } from "@/db/schema";
+import { attachmentSource } from "@/lib/attachment-source";
 
 // Trang công khai KHÔNG được lập chỉ mục. Gửi link cho một người không có nghĩa
 // là muốn cả thế giới tra ra — ChatGPT từng để hàng nghìn đoạn chat riêng tư bị
@@ -83,22 +85,26 @@ export default async function SharedChatPage({
 }
 
 /**
- * Ảnh hiện thẳng, tệp khác hiện tên. Tệp đính kèm trong app này lưu dạng data
- * URL ngay trong database (xem src/lib/attachments.ts), nên trang công khai
- * hiện được chúng mà không cần quyền truy cập kho lưu trữ nào.
+ * Ảnh hiện thẳng, tệp khác hiện tên.
+ *
+ * Đính kèm tồn tại ở HAI dạng (xem MessageAttachment): data URL cũ nằm thẳng
+ * trong bản chụp, và đường dẫn Storage. Bản chụp `shared_chats` CỐ Ý không
+ * được chuyển đổi — nội dung đã hứa với người cầm link phải giữ nguyên — nên
+ * những link cũ vẫn luôn là data URL và vẫn hiện được y như trước.
+ *
+ * Dạng `stored` rơi xuống nhánh hiện tên bên dưới cho tới khi bước 6 dựng
+ * signed URL qua policy `attachments_shared_select`.
  */
-function AttachmentPreview({
-  file,
-}: {
-  file: { mediaType: string; filename?: string; url: string };
-}) {
-  if (file.mediaType.startsWith("image/")) {
+function AttachmentPreview({ file }: { file: MessageAttachment }) {
+  const source = attachmentSource(file);
+
+  if (source?.kind === "data" && file.mediaType.startsWith("image/")) {
     return (
       // Dùng <img> chứ không phải next/image: nguồn là data URL nằm sẵn trong
       // database, không phải tệp mà bộ tối ưu ảnh của Next có thể xử lý.
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={file.url}
+        src={source.url}
         alt={file.filename ?? "Ảnh đính kèm"}
         className="max-h-64 rounded-xl border"
         style={{ borderColor: "var(--nc-divider)" }}

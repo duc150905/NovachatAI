@@ -9,10 +9,11 @@ import {
   TextRun,
 } from "docx";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentUrlBytes } from "@/lib/attachments";
+import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
+import { loadDocxFonts } from "./fonts";
 import { DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
 
 export type DocxMessage = {
@@ -119,8 +120,16 @@ export async function buildChatDocx({
         continue;
       }
 
-      const bytes = attachmentUrlBytes(attachment.url);
-      const data = dataUrlToBuffer(attachment.url);
+      // Xem ghi chú cùng nội dung trong lib/pdf/chat-document.tsx: dạng
+      // Storage cần một lượt tải mạng, để bước 5 làm.
+      const source = attachmentSource(attachment);
+      if (source?.kind !== "data") {
+        children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
+        continue;
+      }
+
+      const bytes = attachmentBytes(attachment);
+      const data = dataUrlToBuffer(source.url);
 
       if (!data || embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
         children.push(noteParagraph(`[ảnh quá lớn, không nhúng: ${name}]`));
@@ -164,6 +173,10 @@ export async function buildChatDocx({
 
   const doc = new Document({
     title,
+    // Nhúng font thân bài vào chính tệp, để máy nào mở cũng thấy đúng bộ chữ
+    // của bản PDF. Mảng rỗng (đọc tệp hỏng) thì Word lui về font mặc định —
+    // tệp xấu hơn nhưng vẫn tải được.
+    fonts: loadDocxFonts(),
     // Không khai style thì tệp sinh ra KHÔNG có lấy một thẻ <w:spacing> nào —
     // Word hiện đúng thứ tệp nói, và thứ tệp nói là "các đoạn dính liền nhau".
     styles: DOCX_STYLES,

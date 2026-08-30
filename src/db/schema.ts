@@ -20,10 +20,27 @@ export const chats = pgTable(
   ]
 );
 
+/**
+ * Một tệp đính kèm, ở MỘT TRONG HAI dạng.
+ *
+ * `url` là dạng CŨ: data URL base64 nằm thẳng trong cột jsonb. `path` là dạng
+ * MỚI: đường dẫn tới object trong bucket `attachments` (xem lib/storage-paths).
+ *
+ * Cả hai đều optional và đó là CỐ Ý — không thể chuyển hết dữ liệu cũ trong một
+ * nhịp, nên hai dạng phải sống song song. Đúng một trong hai có mặt; dùng
+ * `attachmentSource()` thay vì đọc thẳng hai trường này, để chỗ gọi không phải
+ * tự nhớ luật đó.
+ *
+ * `bytes` chỉ cần cho dạng mới: với data URL thì dung lượng suy ngược được từ
+ * chính chuỗi base64, còn với đường dẫn thì không có gì để suy — mà cả trần
+ * 15MB trong route lẫn cửa sổ lịch sử đều cần con số đó.
+ */
 export type MessageAttachment = {
   mediaType: string;
   filename?: string;
-  url: string;
+  url?: string;
+  path?: string;
+  bytes?: number;
 };
 
 // Một nguồn duy nhất cho hai giá trị hợp lệ. Bản thân mảng này chỉ được đọc ở

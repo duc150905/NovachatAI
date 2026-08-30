@@ -1,6 +1,6 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentUrlBytes } from "@/lib/attachments";
+import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
 import { pdfStyles } from "./styles";
 import { renderMarkdown } from "./markdown-to-pdf";
 import { stripEmoji } from "./strip-emoji";
@@ -65,13 +65,21 @@ function decideAttachments(messages: PdfMessage[]): AttachmentDecision[][] {
         return { kind: "unsupported", name };
       }
 
-      const bytes = attachmentUrlBytes(attachment.url);
+      // Dạng Storage chưa nhúng được: lấy bytes về là một lượt tải mạng,
+      // mà hàm này thuần và đồng bộ. Bước 5 đổi nó thành tải trước rồi truyền
+      // bytes vào đây. Tới lúc đó nhánh này vẫn là đường lui khi tải hỏng.
+      const source = attachmentSource(attachment);
+      if (source?.kind !== "data") {
+        return { kind: "unsupported", name };
+      }
+
+      const bytes = attachmentBytes(attachment);
       if (embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
         return { kind: "over-cap", name };
       }
 
       embeddedBytes += bytes;
-      return { kind: "image", url: attachment.url };
+      return { kind: "image", url: source.url };
     })
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { MessageFeedback } from "@/db/schema";
 import { getModelDisplayName } from "@/lib/models";
+import { attachmentSource } from "@/lib/attachment-source";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
 import { useToast } from "@/components/ui/toast";
@@ -272,19 +273,41 @@ function ChatMessage({
                   onScroll={updateScrollState}
                   className="flex flex-nowrap gap-2 overflow-x-auto"
                 >
-                  {message.attachments.map((att, i) =>
-                    att.mediaType.startsWith("image/") ? (
+                  {message.attachments.map((att, i) => {
+                    // `url` giờ là optional, và TypeScript KHÔNG bắt được chỗ
+                    // này: `<img src={undefined}>` là hợp lệ với trình biên
+                    // dịch, nó chỉ vẽ ra một tấm ảnh vỡ. Phải tự nhớ.
+                    const source = attachmentSource(att);
+                    if (source?.kind !== "data") {
+                      return (
+                        <div
+                          key={i}
+                          className="flex items-center gap-2 rounded-xl px-3 py-2 border flex-shrink-0 opacity-60"
+                          style={{
+                            borderColor: "var(--nc-user-msg-border)",
+                            backgroundColor: "var(--nc-code-bg)",
+                            color: "var(--nc-msg-text)",
+                          }}
+                        >
+                          <span className="text-[13px]">
+                            {att.filename || "Tệp đính kèm"}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    return att.mediaType.startsWith("image/") ? (
                       <button
                         key={i}
                         type="button"
-                        onClick={() => setZoomedAttachment({ url: att.url, filename: att.filename })}
+                        onClick={() => setZoomedAttachment({ url: source.url, filename: att.filename })}
                         title="Xem ảnh"
                         aria-label={`Xem ${att.filename || "ảnh đính kèm"}`}
                         className="flex-shrink-0 cursor-pointer"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={att.url}
+                          src={source.url}
                           alt={att.filename || "Ảnh đính kèm"}
                           className="h-28 w-28 rounded-xl object-cover block"
                         />
@@ -295,7 +318,7 @@ function ChatMessage({
                       // đã gửi gì.
                       <a
                         key={i}
-                        href={att.url}
+                        href={source.url}
                         download={att.filename || "tep-dinh-kem"}
                         className="flex items-center gap-2 rounded-xl px-3 py-2 border no-underline flex-shrink-0"
                         style={{
@@ -313,8 +336,8 @@ function ChatMessage({
                           {att.filename || "Tệp đính kèm"}
                         </span>
                       </a>
-                    )
-                  )}
+                    );
+                  })}
                 </div>
                 {canScrollNext && (
                   // Chỉ hiện khi hàng còn cuộn được tiếp — không render thì cũng
