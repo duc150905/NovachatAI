@@ -24,3 +24,12 @@ export const CHAT_SESSIONS_PAGE_SIZE = 40;
  * đoạn đã ghim sẽ bị nhảy qua mất.
  */
 export type ChatSessionCursor = { pinned: boolean; createdAt: Date };
+
+/**
+ * Bao nhiêu tin nhắn tải về khi mở một đoạn chat.
+ *
+ * Đây là TRẦN AN TOÀN, không phải một cửa sổ chặt chẽ: đủ lớn để gần như không
+ * ai chạm tới (đoạn chat dài nhất hiện có 24 tin), đủ nhỏ để một cuộc trò
+ * chuyện nghìn tin không kéo sập trang.
+ */
+export const CHAT_MESSAGES_PAGE_SIZE = 200;
