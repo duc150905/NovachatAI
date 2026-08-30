@@ -20,6 +20,7 @@ import { redirect } from "next/navigation";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
 import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
+import { CHAT_SESSIONS_PAGE_SIZE, type ChatSessionCursor } from "@/lib/chat-paging";
 import { normalizeCustomInstructions } from "@/lib/system-prompt";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
@@ -71,14 +72,51 @@ export async function createChatSession(title: string = DEFAULT_CHAT_TITLE) {
 }
 
 // 2. Lấy danh sách các phiên chat của người dùng hiện tại
-export async function getChatSessions() {
+/**
+ * Một trang danh sách đoạn chat, mới nhất trước, đã ghim lên đầu.
+ *
+ * Trước đây hàm này là một `select()` KHÔNG có `limit` trên một bảng chỉ tăng
+ * và không bao giờ giảm. Nó chưa đau vì tài khoản lớn nhất mới có 9 đoạn chat —
+ * và đó chính là lúc đáng sửa, vì lúc nó đau thì đã có dữ liệu thật để làm hỏng.
+ *
+ * DÙNG CON TRỎ, KHÔNG DÙNG OFFSET. Một đoạn chat mới xuất hiện ở đầu danh sách
+ * sẽ đẩy cả cửa sổ đi một bậc, khiến trang sau lặp lại đúng một dòng của trang
+ * trước — mà tạo đoạn chat mới là việc xảy ra liên tục ngay trong lúc người
+ * dùng đang cuộn. Con trỏ neo vào chính hàng cuối nên nó miễn nhiễm.
+ *
+ * Con trỏ gồm CẢ HAI cột của thứ tự sắp xếp, so bằng phép so BỘ của Postgres:
+ * `(pinned, created_at) < (p, c)`. So riêng `created_at` sẽ sai ngay tại ranh
+ * giới giữa nhóm đã ghim và nhóm chưa ghim — một đoạn chưa ghim mới hơn một
+ * đoạn đã ghim sẽ bị nhảy qua mất.
+ */
+export async function getChatSessions(options?: {
+  limit?: number;
+  before?: ChatSessionCursor;
+}): Promise<{ sessions: (typeof chats.$inferSelect)[]; hasMore: boolean }> {
   const user = await getRequiredUser();
+  const limit = options?.limit ?? CHAT_SESSIONS_PAGE_SIZE;
+  const before = options?.before;
 
-  return await db
+  // Lấy dư MỘT hàng để biết còn nữa hay không, thay vì một câu COUNT riêng.
+  const rows = await db
     .select()
     .from(chats)
-    .where(eq(chats.userId, user.id))
-    .orderBy(desc(chats.pinned), desc(chats.createdAt));
+    .where(
+      before
+        ? and(
+            eq(chats.userId, user.id),
+            // Ép kiểu tường minh và đưa ngày về chuỗi ISO: bên trong một
+            // `sql` thô, tham số không đi qua bộ ánh xạ kiểu của cột, nên một
+            // `Date` trần làm driver ném "must be of type string or Buffer".
+            sql`(${chats.pinned}, ${chats.createdAt}) < (${before.pinned}::boolean, ${before.createdAt.toISOString()}::timestamptz)`
+          )
+        : eq(chats.userId, user.id)
+    )
+    .orderBy(desc(chats.pinned), desc(chats.createdAt))
+    .limit(limit + 1);
+
+  const hasMore = rows.length > limit;
+  return { sessions: hasMore ? rows.slice(0, limit) : rows, hasMore };
 }
 
 export async function renameChatSession(chatId: string, title: string) {

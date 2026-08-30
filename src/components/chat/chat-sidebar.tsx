@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition, useCallback, useEffect } from "react";
+import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import NovaLogo from "@/components/nova-logo";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   createChatSession,
   deleteChatSession,
+  getChatSessions,
   renameChatSession,
   searchChats,
   togglePinChatSession,
@@ -18,6 +19,7 @@ import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
 import ConfirmDialog from "./confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
@@ -39,6 +41,8 @@ import {
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
+  /** Còn đoạn chat cũ hơn trang đầu hay không. */
+  initialHasMore: boolean;
   /**
    * Chủ app thấy thêm lối vào trang Phản hồi.
    *
@@ -62,16 +66,89 @@ const NARROW_QUERY = "(max-width: 1023px)";
 
 export default function ChatSidebar({
   initialSessions,
+  initialHasMore,
   isOwner,
   isDrawerOpen,
   onCloseDrawer,
   onOpenDrawer,
 }: ChatSidebarProps) {
+  const { showToast } = useToast();
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
 
   const [sessions, setSessions] = useState<ChatSession[]>(initialSessions);
+
+  /**
+   * Còn đoạn chat cũ hơn những gì đang hiện hay không.
+   *
+   * Danh sách này phân trang bằng CON TRỎ neo vào hàng cuối, không phải offset:
+   * tạo đoạn chat mới là việc xảy ra liên tục ngay trong lúc người dùng cuộn,
+   * và offset sẽ khiến trang sau lặp lại đúng một dòng của trang trước.
+   */
+  const [hasMore, setHasMore] = useState<boolean>(initialHasMore);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
+  /**
+   * Mốc đặt ở cuối danh sách. Nó lọt vào tầm nhìn nghĩa là người dùng đã cuộn
+   * tới đáy — lúc đó tải trang tiếp theo.
+   */
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const handleLoadMore = useCallback(async () => {
+    const last = sessions[sessions.length - 1];
+    if (!last || isLoadingMore) return;
+
+    setIsLoadingMore(true);
+    try {
+      const page = await getChatSessions({
+        before: { pinned: last.pinned, createdAt: last.createdAt },
+      });
+      // Lọc trùng theo id trước khi nối: một đoạn chat vừa được ghim trong lúc
+      // đang cuộn có thể nhảy lên nhóm trên và lọt vào cả hai trang.
+      setSessions((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        return [...prev, ...page.sessions.filter((session) => !seen.has(session.id))];
+      });
+      setHasMore(page.hasMore);
+    } catch (error) {
+      console.error("Không tải thêm được cuộc trò chuyện:", error);
+      showToast("Không tải thêm được cuộc trò chuyện.");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [sessions, isLoadingMore, showToast]);
+
+  /**
+   * Cuộn tới đáy thì tự tải tiếp — không có nút "xem thêm".
+   *
+   * `root` là chính khung cuộn của danh sách, không phải cửa sổ trình duyệt:
+   * danh sách cuộn BÊN TRONG thanh bên, nên với `root` mặc định thì mốc này
+   * được coi là đã hiện ngay từ đầu và trang sau tải ngay lập tức.
+   *
+   * `rootMargin` dương để bắt đầu tải TRƯỚC khi người dùng chạm đáy thật —
+   * nếu đợi tới đúng đáy thì họ luôn nhìn thấy một khoảng trống rồi mới thấy
+   * nội dung.
+   *
+   * Không cần chặn gọi trùng ở đây: `handleLoadMore` đã tự bỏ qua khi đang
+   * tải. Và khi danh sách ngắn hơn khung nhìn, mốc hiện ngay — vòng lặp tự
+   * dừng vì `hasMore` thành false, đúng hành vi mong muốn: lấp đầy màn hình.
+   */
+  useEffect(() => {
+    const target = loadMoreRef.current;
+    if (!target || !hasMore) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) void handleLoadMore();
+      },
+      { root: scrollRef.current, rootMargin: "200px" }
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [hasMore, handleLoadMore]);
   const [isPending, startTransition] = useTransition();
   const [creatingId, setCreatingId] = useState<boolean>(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -509,7 +586,7 @@ export default function ChatSidebar({
       )}
 
       {/* ── DANH SÁCH CHAT ── */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-2 pb-2">
         {!isCompact && (
           <p className="text-[12px] px-2 pt-3 pb-1.5" style={{ color: "var(--nc-sb-muted)" }}>
             {isSearchMode ? "Kết quả tìm kiếm" : "Gần đây"}
@@ -597,6 +674,24 @@ export default function ChatSidebar({
                 onNavigate={onCloseDrawer}
               />
             ))}
+
+            {hasMore && (
+              // Mốc quan sát: cuộn tới đây là tải trang tiếp theo. Nó phải nằm
+              // TRONG danh sách chứ không phải ngoài khung cuộn, vì
+              // IntersectionObserver bên dưới lấy chính khung cuộn làm `root`.
+              <div
+                ref={loadMoreRef}
+                role="status"
+                className="flex items-center justify-center py-3"
+                style={{ color: "var(--nc-sb-muted)" }}
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {/* Chữ chỉ dành cho trình đọc màn hình. Vòng xoay nói đủ cho
+                    người nhìn thấy nó, nhưng với người dùng trình đọc thì một
+                    icon quay là im lặng hoàn toàn. */}
+                <span className="sr-only">Đang tải thêm cuộc trò chuyện</span>
+              </div>
+            )}
           </div>
         )}
       </div>
