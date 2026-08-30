@@ -1,0 +1,15 @@
+-- RLS cho bảng error_log, theo đúng khuôn của 0013 và 0015.
+--
+-- Bảng của HỆ THỐNG, không thuộc về người dùng nào: bật RLS và KHÔNG khai
+-- policy nào cả. Không có policy nghĩa là không ai đi qua được anon key —
+-- PostgREST phơi mọi bảng qua NEXT_PUBLIC_SUPABASE_ANON_KEY, thứ nằm sẵn trong
+-- bundle client và mở DevTools là lấy được.
+--
+-- Ở đây điều đó đặc biệt quan trọng: bảng này chứa stack trace và nhãn ngữ cảnh
+-- của chính app. Để đọc được là tặng cho người lạ một tấm bản đồ cấu trúc nội
+-- bộ, kèm danh sách những chỗ đang hỏng.
+--
+-- App ghi và đọc bảng này bằng Drizzle qua DATABASE_URL (role `postgres`,
+-- BYPASSRLS) nên không đi qua policy nào. Trang xem thì tự chặn bằng `isOwner`,
+-- cùng cách trang /chat/feedback đang làm.
+ALTER TABLE "error_log" ENABLE ROW LEVEL SECURITY;
