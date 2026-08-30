@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { attachmentSource } from "@/lib/attachment-source";
+import { attachmentHref } from "@/lib/attachment-source";
 import { DefaultChatTransport, isFileUIPart, type UIMessage, type FileUIPart } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
@@ -159,19 +159,25 @@ export default function ChatClient({ chatId, initialMessages }: ChatClientProps)
           metadata: m.model ? { model: m.model } : undefined,
           parts: [
             { type: "text" as const, text: m.content },
-            // CHỈ lấy đính kèm còn ở dạng data URL. Dạng Storage cần một
-            // signed URL do server sinh, mà chỗ này chạy ở client — nên nó bị
-            // bỏ qua cho tới khi bước 4 truyền URL đã ký xuống cùng tin nhắn.
-            // Hôm nay chưa hàng nào có `path`, nên bộ lọc này không bỏ gì cả.
+            // Quy CẢ HAI dạng về một địa chỉ dùng được: data URL giữ nguyên,
+            // đường dẫn Storage thành `/api/attachments/...` (route tự ký URL
+            // ngắn hạn ở mỗi lượt tải).
+            //
+            // Địa chỉ đó sẽ quay lại server ở lượt chat kế tiếp, và
+            // `isSafeAttachmentUrl` trong api/chat/route.ts sẽ loại nó ra —
+            // ĐÚNG như mong muốn hiện tại. Nó chỉ có nghĩa là model chưa nhìn
+            // thấy ảnh dạng Storage; bước 5 lo phần đó bằng cách tải bytes ở
+            // phía server. Không có mất mát dữ liệu: hàng tin nhắn đã nằm sẵn
+            // trong database từ trước.
             ...(m.attachments ?? []).flatMap((att) => {
-              const source = attachmentSource(att);
-              if (source?.kind !== "data") return [];
+              const href = attachmentHref(att);
+              if (!href) return [];
               return [
                 {
                   type: "file" as const,
                   mediaType: att.mediaType,
                   filename: att.filename,
-                  url: source.url,
+                  url: href,
                 },
               ];
             }),

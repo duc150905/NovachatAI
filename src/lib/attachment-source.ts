@@ -49,6 +49,36 @@ export function attachmentSource(attachment: MessageAttachment): AttachmentSourc
 }
 
 /**
+ * Đường dẫn dùng được cho `<img src>` hoặc `<a href>`, hoặc null.
+ *
+ * Dạng cũ trả về chính data URL — chữ đã nằm sẵn trong tay, không có lý do đi
+ * vòng qua server.
+ *
+ * Dạng Storage trả về địa chỉ của CHÍNH APP, KHÔNG phải một signed URL.
+ *
+ * Đây là điểm mấu chốt. Ký sẵn một URL rồi nhúng vào dữ liệu gửi xuống trang
+ * thì nó mang theo một hạn dùng: tab mở quá hạn sẽ hiện toàn ảnh vỡ, và người
+ * dùng không có cách nào biết vì sao ngoài việc tải lại trang. Kéo dài hạn ra
+ * cũng không cứu được — chỉ dời cái hỏng đi xa hơn, đổi lại là một URL sống lâu
+ * lọt ra ngoài lịch sử duyệt web và log.
+ *
+ * Địa chỉ này thì ổn định. Mỗi lần trình duyệt tải ảnh, route ký lại một URL
+ * ngắn hạn mới và chuyển hướng sang đó.
+ */
+export function attachmentHref(attachment: MessageAttachment): string | null {
+  const source = attachmentSource(attachment);
+  if (source === null) return null;
+  if (source.kind === "data") return source.url;
+
+  // Mã hoá TỪNG ĐOẠN, không mã hoá cả chuỗi: `encodeURIComponent` trên toàn
+  // đường dẫn sẽ biến dấu `/` thành `%2F` và route động `[...path]` không còn
+  // tách ra được ba đoạn nữa. Đường dẫn app sinh ra hôm nay chỉ có uuid và dấu
+  // chấm, nhưng dựa vào điều đó là dựa vào một luật nằm ở tệp khác.
+  const encoded = source.path.split("/").map(encodeURIComponent).join("/");
+  return `/api/attachments/${encoded}`;
+}
+
+/**
  * Dung lượng byte, dùng cho trần 15MB ở route và cho cửa sổ lịch sử.
  *
  * Dạng cũ suy ngược được từ chính chuỗi base64 (4 ký tự = 3 byte). Dạng mới thì

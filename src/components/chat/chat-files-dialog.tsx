@@ -6,7 +6,7 @@ import { FileText, FileType, ImageIcon, Loader2, X, type LucideIcon } from "luci
 import type { MessageAttachment } from "@/db/schema";
 import { getChatAttachments } from "@/app/chat/actions";
 import { isImageType } from "@/lib/attachments";
-import { attachmentSource } from "@/lib/attachment-source";
+import { attachmentHref } from "@/lib/attachment-source";
 import { useIsMounted } from "@/hooks/use-is-mounted";
 import ImageLightbox from "./image-lightbox";
 
@@ -198,12 +198,11 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
                       const kind = getFileKind(att.mediaType);
                       const typeLabel = getTypeLabel(att);
                       const filename = att.filename || "Tệp đính kèm";
-                      // Dạng Storage chưa có URL dùng được ở client (cần signed
-                      // URL từ server, bước 4). Vẫn LIỆT KÊ nó ra — giấu tệp đi
-                      // thì người dùng tưởng mình mất tệp — chỉ là chưa bấm
-                      // được. Hôm nay chưa hàng nào rơi vào nhánh này.
-                      const source = attachmentSource(att);
-                      if (source?.kind !== "data") {
+                      // Đính kèm hỏng hẳn (không data URL, không đường dẫn
+                      // hợp lệ) vẫn được LIỆT KÊ ra — giấu đi thì người dùng
+                      // tưởng mình mất tệp — chỉ là không bấm được.
+                      const href = attachmentHref(att);
+                      if (!href) {
                         return (
                           <div
                             key={i}
@@ -219,7 +218,7 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
                         <button
                           key={i}
                           type="button"
-                          onClick={() => setZoomed({ url: source.url, filename: att.filename })}
+                          onClick={() => setZoomed({ url: href, filename: att.filename })}
                           title="Xem ảnh"
                           aria-label={`Xem ${filename}`}
                           className="w-full flex items-center gap-3 rounded-xl px-2 py-2 cursor-pointer hover:bg-nc-popup-hover transition"
@@ -230,7 +229,7 @@ export default function ChatFilesDialog({ chatId, onClose }: ChatFilesDialogProp
                       ) : (
                         <a
                           key={i}
-                          href={source.url}
+                          href={href}
                           download={filename}
                           className="w-full flex items-center gap-3 rounded-xl px-2 py-2 no-underline hover:bg-nc-popup-hover transition"
                         >

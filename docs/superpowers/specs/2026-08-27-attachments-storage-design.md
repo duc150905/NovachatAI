@@ -170,7 +170,12 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    `supabase_storage_admin`.
 3. `MessageAttachment` mang thêm `path` và `bytes`; `lib/attachment-source.ts`
    quy hai dạng về một chỗ; MỌI đường đọc gọi nó. **XONG.**
-4. Signed URL từ server cho màn hình (ảnh dạng Storage hiện được).
+4. Signed URL từ server cho màn hình (ảnh dạng Storage hiện được). **XONG.**
+   Làm bằng một ROUTE (`/api/attachments/[...path]`) chứ không nhúng signed URL
+   vào dữ liệu gửi xuống trang: signed URL có hạn dùng, nên nhúng sẵn nghĩa là
+   tab mở lâu sẽ hiện toàn ảnh vỡ. Route cho `<img src>` một địa chỉ ổn định và
+   ký lại ở mỗi lượt tải, hạn 60 giây, `Cache-Control: no-store` để trình duyệt
+   không giữ lại lần chuyển hướng đã hết hạn.
 5. PDF và Word tải bytes từ Storage.
 6. Trang `/share` ký URL qua policy `attachments_shared_select`.
 7. Đổi đường GHI sang upload — **cú bấm công tắc, làm sau cùng**.
