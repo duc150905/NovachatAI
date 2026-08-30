@@ -9,7 +9,11 @@ import {
   TextRun,
 } from "docx";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentBuffer, MAX_EMBEDDED_IMAGE_BYTES } from "@/lib/attachment-bytes";
+import {
+  attachmentBuffer,
+  MAX_EMBEDDED_IMAGE_BYTES,
+  type PreparedAttachment,
+} from "@/lib/attachment-bytes";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
@@ -31,9 +35,19 @@ export type DocxMessage = {
 // Trần dung lượng ảnh nhúng nay khai ở @/lib/attachment-bytes, dùng chung với
 // bản PDF và với ngân sách tải về — xem lý do ở đó.
 
-// Giữ đúng danh sách của bản PDF để hai tệp xuất ra khớp nhau về việc ảnh nào
-// được nhúng và ảnh nào chỉ còn lại tên.
-const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png"];
+// Những kiểu CÓ THỂ đưa vào tài liệu — không phải những kiểu nhúng thẳng được.
+//
+// react-pdf và docx đều chỉ đọc PNG với JPEG. webp có mặt ở đây vì bước chuẩn
+// bị bytes đã đổi nó sang PNG trước khi tới đây (xem lib/attachment-bytes.ts),
+// và hàng trong database vẫn ghi "image/webp" nên phép lọc này phải nhận nó.
+//
+// Thiếu webp ở danh sách thì tấm ảnh bị loại NGAY TẠI ĐÂY, trước khi phần đổi
+// định dạng kịp chạy — và cả bản sửa nhìn như đã xong trong khi không làm gì cả.
+//
+// Ba kiểu còn lại của ACCEPTED_FILE_TYPES (pdf, txt, markdown, csv) vẫn chỉ còn
+// lại cái tên: chúng không phải ảnh, và không được để một tệp lạ làm hỏng cả
+// tài liệu.
+const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /**
  * Khung tối đa cho một ảnh nhúng, tính bằng pixel ở 96dpi.
@@ -77,7 +91,7 @@ export async function buildChatDocx({
   messages: DocxMessage[];
   truncated: boolean;
   /** Bytes của ảnh trên Storage, tải sẵn bởi route. Rỗng là hợp lệ. */
-  storedBytes?: Map<string, Buffer>;
+  storedBytes?: Map<string, PreparedAttachment>;
 }): Promise<Buffer> {
   // Bộ đếm sống ở phạm vi TÀI LIỆU, không phải từng tin nhắn: hai tin nhắn cùng
   // cấp instance sẽ làm danh sách của tin nhắn sau đếm tiếp tin nhắn trước.
@@ -115,21 +129,23 @@ export async function buildChatDocx({
 
       // Bytes tải sẵn từ trước — xem ghi chú cùng nội dung trong
       // lib/pdf/chat-document.tsx.
-      const data = attachmentBuffer(attachment, storedBytes);
+      const prepared = attachmentBuffer(attachment, storedBytes);
 
       // Đo bằng chính độ dài Buffer, không tin `attachment.bytes`.
-      if (!data || embeddedBytes + data.length > MAX_EMBEDDED_IMAGE_BYTES) {
+      if (!prepared || embeddedBytes + prepared.data.length > MAX_EMBEDDED_IMAGE_BYTES) {
         children.push(noteParagraph(`[ảnh quá lớn, không nhúng: ${name}]`));
         continue;
       }
 
-      embeddedBytes += data.length;
+      embeddedBytes += prepared.data.length;
       children.push(
         new Paragraph({
           children: [
             new ImageRun({
-              type: attachment.mediaType === "image/png" ? "png" : "jpg",
-              data,
+              // Kiểu của BYTES, không phải kiểu ghi trong hàng: webp đã được đổi
+              // sang PNG ở bước chuẩn bị.
+              type: prepared.mediaType === "image/png" ? "png" : "jpg",
+              data: prepared.data,
               // Đo kích thước thật từ phần đầu tệp rồi thu theo đúng tỉ lệ.
               //
               // Trước đây chỗ này ghi cứng 400x300 kèm ghi chú rằng đo thật thì
@@ -140,7 +156,7 @@ export async function buildChatDocx({
               //
               // Đọc hỏng thì quay về 400x300 như cũ — thà méo còn hơn không có
               // ảnh nào.
-              transformation: imageTransformation(data),
+              transformation: imageTransformation(prepared.data),
             }),
           ],
         })

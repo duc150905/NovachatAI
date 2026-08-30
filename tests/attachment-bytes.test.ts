@@ -116,16 +116,19 @@ describe("attachmentBuffer", () => {
     const { attachmentBuffer } = await lib();
     const base64 = Buffer.from("xin chào").toString("base64");
 
-    const buf = attachmentBuffer(inline(base64), new Map());
+    const prepared = attachmentBuffer(inline(base64), new Map());
 
-    expect(buf?.toString()).toBe("xin chào");
+    expect(prepared?.data.toString()).toBe("xin chào");
+    expect(prepared?.mediaType).toBe("image/png");
   });
 
   it("dạng Storage lấy từ map đã tải", async () => {
     const { attachmentBuffer } = await lib();
-    const map = new Map([[pathFor(1), Buffer.from("abc")]]);
+    const map = new Map([
+      [pathFor(1), { data: Buffer.from("abc"), mediaType: "image/png" }],
+    ]);
 
-    expect(attachmentBuffer(stored(1), map)?.toString()).toBe("abc");
+    expect(attachmentBuffer(stored(1), map)?.data.toString()).toBe("abc");
   });
 
   /**

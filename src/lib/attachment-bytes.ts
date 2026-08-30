@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { MessageAttachment } from "@/db/schema";
@@ -46,6 +47,59 @@ function dataUrlToBuffer(url: string): Buffer | null {
   }
 }
 
+
+/**
+ * Bytes đã sẵn sàng để nhúng, kèm kiểu THẬT của chúng.
+ *
+ * `mediaType` ở đây có thể KHÁC `attachment.mediaType`: một tệp webp được đổi
+ * sang PNG trước khi nhúng, nên hàng lưu vẫn ghi "image/webp" còn bytes thì đã
+ * là PNG. Bộ dựng phải đọc trường này chứ không đọc trường trong hàng, nếu
+ * không nó sẽ khai sai định dạng cho react-pdf và docx.
+ */
+export type PreparedAttachment = {
+  data: Buffer;
+  mediaType: string;
+};
+
+/**
+ * Định dạng mà cả hai bộ xuất nhúng thẳng được, không cần đổi gì.
+ *
+ * react-pdf nhận PNG và JPEG; `ImageRun` của docx cũng vậy. webp thì KHÔNG bên
+ * nào đọc được — nhưng nó lại nằm trong ACCEPTED_FILE_TYPES, nên nạp lên được,
+ * hiện trên màn hình được, rồi âm thầm thành một dòng chữ trong tài liệu.
+ * Người dùng chỉ phát hiện sau khi đã gửi file cho người khác.
+ */
+const EMBEDDABLE_DIRECTLY = ["image/png", "image/jpeg"];
+
+/**
+ * Đưa bytes về một định dạng nhúng được, hoặc null nếu không đưa được.
+ *
+ * PNG và JPEG đi qua NGUYÊN VẸN — không cho qua sharp, vì giải mã rồi mã hoá
+ * lại vừa tốn thời gian vừa làm ảnh xấu đi mà chẳng đổi lấy gì.
+ *
+ * Trả null thay vì ném lỗi: `sharp` là thư viện native, và nó vắng mặt hoặc
+ * hỏng nhị phân trên một máy khác là chuyện có thật. Khi đó tệp phải rơi vào
+ * nhánh chữ thay thế mà cả hai bộ xuất đã có sẵn, chứ không được kéo đổ cả bản
+ * xuất vì một tấm ảnh.
+ */
+async function prepareForEmbedding(
+  data: Buffer,
+  mediaType: string
+): Promise<PreparedAttachment | null> {
+  if (EMBEDDABLE_DIRECTLY.includes(mediaType)) {
+    return { data, mediaType };
+  }
+
+  if (mediaType !== "image/webp") return null;
+
+  try {
+    return { data: await sharp(data).png().toBuffer(), mediaType: "image/png" };
+  } catch (error) {
+    console.error("Không đổi được webp sang PNG:", error);
+    return null;
+  }
+}
+
 /**
  * Tải trước những tệp nằm trên Storage, trả về map theo đường dẫn.
  *
@@ -65,21 +119,26 @@ function dataUrlToBuffer(url: string): Buffer | null {
  * Dùng client Supabase CỦA NGƯỜI ĐANG ĐĂNG NHẬP, không phải một khoá mạnh: nhờ
  * vậy policy `attachments_owner_select` vẫn là thứ quyết định, và bản xuất
  * không thể nhúng tấm ảnh mà chính người đó không có quyền xem.
+ *
+ * Đổi định dạng NGAY TẠI ĐÂY, không để bộ dựng làm: cả hai bộ dựng đều đồng bộ,
+ * mà `sharp` thì không.
  */
 export async function downloadStoredAttachments(
   attachments: MessageAttachment[],
   budgetBytes: number
-): Promise<Map<string, Buffer>> {
-  const paths: string[] = [];
+): Promise<Map<string, PreparedAttachment>> {
+  // Giữ kèm mediaType: cần nó để biết tấm nào phải đổi định dạng.
+  const wanted = new Map<string, string>();
   for (const attachment of attachments) {
     const source = attachmentSource(attachment);
     // `attachmentSource` đã loại đường dẫn hỏng, nên không có gì tự chế lọt tới
     // lượt gọi Storage bên dưới.
     if (source?.kind !== "stored") continue;
-    if (!paths.includes(source.path)) paths.push(source.path);
+    if (!wanted.has(source.path)) wanted.set(source.path, attachment.mediaType);
   }
 
-  const result = new Map<string, Buffer>();
+  const paths = [...wanted.keys()];
+  const result = new Map<string, PreparedAttachment>();
   if (paths.length === 0) return result;
 
   const supabase = await createClient();
@@ -98,9 +157,16 @@ export async function downloadStoredAttachments(
       continue;
     }
 
-    const buffer = Buffer.from(await data.arrayBuffer());
-    result.set(path, buffer);
-    total += buffer.length;
+    const raw = Buffer.from(await data.arrayBuffer());
+    const prepared = await prepareForEmbedding(raw, wanted.get(path) ?? "");
+    // Không nhúng được (định dạng lạ, hoặc sharp hỏng) thì bỏ hẳn — bộ dựng sẽ
+    // rơi vào nhánh chữ thay thế.
+    if (!prepared) continue;
+
+    result.set(path, prepared);
+    // Cộng dồn theo dung lượng SAU khi đổi: đó mới là thứ thật sự đi vào tài
+    // liệu, và PNG thường lớn hơn webp khá nhiều.
+    total += prepared.data.length;
   }
 
   return result;
@@ -150,12 +216,19 @@ export async function storedObjectSizes(paths: string[]): Promise<Map<string, nu
  */
 export function attachmentBuffer(
   attachment: MessageAttachment,
-  storedBytes: Map<string, Buffer>
-): Buffer | null {
+  storedBytes: Map<string, PreparedAttachment>
+): PreparedAttachment | null {
   const source = attachmentSource(attachment);
   if (source === null) return null;
   if (source.kind === "stored") return storedBytes.get(source.path) ?? null;
-  return dataUrlToBuffer(source.url);
+
+  // Dạng data URL không đi qua bước chuẩn bị ở trên (nó không cần tải về), nên
+  // chỉ nhúng được nếu vốn đã ở định dạng nhúng thẳng. Sau bước chuyển đổi dữ
+  // liệu cũ thì `messages` không còn hàng nào ở dạng này, nhưng luật vẫn phải
+  // đúng: kiểu ghi trong hàng chính là kiểu của bytes.
+  if (!EMBEDDABLE_DIRECTLY.includes(attachment.mediaType)) return null;
+  const data = dataUrlToBuffer(source.url);
+  return data === null ? null : { data, mediaType: attachment.mediaType };
 }
 
 /**
@@ -209,14 +282,17 @@ export async function inlineStoredFileParts(
         continue;
       }
 
-      const buffer = bytes.get(path);
+      const prepared = bytes.get(path);
       // Tải không về thì BỎ HẲN file part, không giữ lại một địa chỉ model
       // không mở được.
-      if (!buffer) continue;
+      if (!prepared) continue;
 
       parts.push({
         ...part,
-        url: `data:${part.mediaType};base64,${buffer.toString("base64")}`,
+        // Dùng kiểu của BYTES, không phải kiểu ghi trong part: webp đã được
+        // đổi sang PNG ở bước chuẩn bị, khai sai thì model nhận một ảnh vỡ.
+        mediaType: prepared.mediaType,
+        url: `data:${prepared.mediaType};base64,${prepared.data.toString("base64")}`,
       });
     }
 

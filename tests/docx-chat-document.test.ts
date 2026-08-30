@@ -112,12 +112,39 @@ describe("buildChatDocx", () => {
           attachments: [{ mediaType: "image/png", filename: "anh.png", path, bytes: 70 }],
         }),
       ],
-      storedBytes: new Map([[path, Buffer.from(PNG_1X1.split(",")[1], "base64")]]),
+      storedBytes: new Map([
+        [path, { data: Buffer.from(PNG_1X1.split(",")[1], "base64"), mediaType: "image/png" }],
+      ]),
     });
     const xml = await bufferXml(buffer);
 
     expect(xml).toContain("<w:drawing>");
     expect(xml).not.toContain("[ảnh quá lớn, không nhúng: anh.png]");
+  });
+
+
+  it("ảnh webp (đã đổi sang PNG) được nhúng thật vào tài liệu", async () => {
+    const path =
+      "11111111-1111-1111-1111-111111111111/33333333-3333-3333-3333-333333333333/55555555-5555-5555-5555-555555555555.webp";
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      truncated: false,
+      messages: [
+        message({
+          attachments: [
+            { mediaType: "image/webp", filename: "anh.webp", path, bytes: 70 },
+          ],
+        }),
+      ],
+      storedBytes: new Map([
+        [path, { data: Buffer.from(PNG_1X1.split(",")[1], "base64"), mediaType: "image/png" }],
+      ]),
+    });
+    const xml = await bufferXml(buffer);
+
+    expect(xml).toContain("<w:drawing>");
+    expect(xml).not.toContain("[tệp đính kèm: anh.webp]");
   });
 
   it("ảnh dạng Storage lui về dòng chữ, không làm vỡ tài liệu", async () => {
