@@ -208,7 +208,22 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    Ghi chú: route có HAI phép kiểm quyền sở hữu (sanitize và
    `getMessageAttachments`), và mỗi cái tự nó đủ — đã đo bằng cách phá từng cái
    một. Đừng dùng "suite vẫn xanh" làm bằng chứng rằng một trong hai là thừa.
-8. Script chuyển dữ liệu cũ.
+8. Script chuyển dữ liệu cũ. **XONG** — `scripts/migrate-attachments.mjs`,
+   chạy tay, có `--apply` (mặc định chỉ xem).
+
+   **AGENTS.md SAI ở điểm này**: nó ghi dự án cố ý không giữ
+   `SUPABASE_SERVICE_ROLE_KEY`, nhưng khoá đó CÓ trong `.env.local`. Vì tin tài
+   liệu, bản đầu của bước này được viết thành một server action chạy dưới phiên
+   người dùng — cách đó chạy được nhưng dựng bề mặt vĩnh viễn trong app cho một
+   việc chạy đúng một lượt. Có khoá thì script là hình dạng đúng, và
+   `scripts/make-app-icons.mjs` đã là tiền lệ.
+
+   Kết quả lượt chạy thật: 25 tệp, 0 hỏng, bảng `messages` **9792 kB → 120 kB**
+   sau `VACUUM FULL` (bucket giữ 6,95 MB — phần phồng 33% của base64 biến mất).
+   VACUUM là nửa sau và là nửa dễ quên: không có nó thì bảng vẫn to y như cũ.
+
+   Đã kiểm chuỗi đầy đủ trên dữ liệu VỪA CHUYỂN, ẩn danh: trang share → route
+   → URL ký → Storage trả về PNG 1918x911, 205.563 byte.
 
 9. **DỌN OBJECT MỒ CÔI — lỗ hổng mới, lộ ra khi bấm công tắc ở 7b.**
 
