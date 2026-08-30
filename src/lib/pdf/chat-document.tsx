@@ -174,8 +174,12 @@ export function ChatDocument({
                   );
                 }
 
-                // eslint-disable-next-line jsx-a11y/alt-text -- Image là component PDF của @react-pdf/renderer, không phải thẻ <img> HTML — không có prop alt.
                 return (
+                  // Dòng disable phải nằm NGAY TRƯỚC thẻ <Image>, không phải
+                  // trước `return`: tách JSX ra nhiều dòng ở bước nhúng bytes đã
+                  // đẩy nó lệch một dòng, và eslint vừa báo "disable thừa" vừa
+                  // báo lỗi thiếu alt — hai cảnh báo cùng lúc cho cùng một chỗ.
+                  // eslint-disable-next-line jsx-a11y/alt-text -- Image là component PDF của @react-pdf/renderer, không phải thẻ <img> HTML, nó không có prop alt.
                   <Image
                     key={key}
                     src={{ data: decision.data, format: decision.format }}

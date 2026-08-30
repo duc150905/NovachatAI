@@ -198,12 +198,37 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
      thứ spec không nêu mà thiếu thì cả tính năng vô nghĩa: file part mang địa
      chỉ `/api/attachments/...` sẽ bị `isSafeAttachmentUrl` loại, nên model
      không nhìn thấy ảnh vừa gửi và sẽ trả lời bịa về nó.
-   - **7b**: đổi client từ FileReader sang upload. Chưa làm.
+   - **7b XONG.** Client nạp thẳng lên Supabase, không đi vòng qua server —
+     policy `attachments_insert_own` đòi đoạn đầu đường dẫn bằng `auth.uid()`
+     nên không ai nạp được vào thư mục người khác. Nạp TRƯỚC khi dọn ô nhập:
+     dọn trước rồi nạp hỏng là mất cả câu vừa gõ lẫn tệp vừa chọn.
+     `isUploading` giữ RIÊNG khỏi `isLoading` — gộp lại thì nút gửi biến thành
+     nút Dừng trong lúc nạp tệp, mà lúc đó không có luồng nào để dừng.
 
    Ghi chú: route có HAI phép kiểm quyền sở hữu (sanitize và
    `getMessageAttachments`), và mỗi cái tự nó đủ — đã đo bằng cách phá từng cái
    một. Đừng dùng "suite vẫn xanh" làm bằng chứng rằng một trong hai là thừa.
 8. Script chuyển dữ liệu cũ.
+
+9. **DỌN OBJECT MỒ CÔI — lỗ hổng mới, lộ ra khi bấm công tắc ở 7b.**
+
+   Trước đây đính kèm nằm trong cột `attachments`, nên xoá tin nhắn là xoá luôn
+   tệp, và `ON DELETE CASCADE` lo hết. Từ 7b thì KHÔNG còn đúng: tệp nằm ngoài
+   database, và không có khoá ngoại nào từ `storage.objects` về `chats`.
+
+   Hai đường rò, cả hai đều im lặng:
+
+   - `deleteChatSession`, `deleteAllChatSessions`, `deleteAccount` xoá hàng
+     nhưng KHÔNG xoá object. Ảnh của một đoạn chat đã xoá nằm lại trong bucket
+     vĩnh viễn.
+   - Nạp tệp xong mà `sendMessage` hỏng (chạm trần lượt, mất mạng) thì object
+     đã lên rồi nhưng không tin nhắn nào trỏ tới nó.
+
+   Đây ĐÚNG hình dạng của bài học đã trả giá một lần: trước migration 0016,
+   xoá tài khoản qua dashboard để lại 74 đoạn chat và 25MB không ai với tới.
+   Lần đó khoá ngoại giải quyết được; lần này không có khoá ngoại nào để dựng,
+   nên phải là code — xoá theo tiền tố `<userId>/<chatId>/` trong cùng các
+   server action, cộng một lượt quét định kỳ cho phần mồ côi do gửi hỏng.
 
 Mọi bước từ 1 tới 6 đều KHÔNG đổi hành vi, vì chưa hàng nào có `path`. Dừng ở
 bất kỳ đâu trong khoảng đó đều lành. Bước 7 là chỗ duy nhất phải cẩn thận.
