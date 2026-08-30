@@ -86,7 +86,41 @@ describe("xuất PDF: nhúng ảnh", () => {
           ],
         },
       ],
-      storedBytes: new Map([[PATH, Buffer.from(PNG_1X1_BASE64, "base64")]]),
+      storedBytes: new Map([
+        [PATH, { data: Buffer.from(PNG_1X1_BASE64, "base64"), mediaType: "image/png" }],
+      ]),
+    });
+
+    expect(buffer.subarray(0, 4).toString()).toBe("%PDF");
+    expect(hasEmbeddedImage(buffer)).toBe(true);
+  });
+
+
+  /**
+   * webp: hàng trong database vẫn ghi `image/webp`, nhưng bytes đã được đổi
+   * sang PNG ở bước chuẩn bị. Bộ dựng phải đi theo kiểu của BYTES.
+   *
+   * Trước bài test này, webp bị loại ở phép lọc `RENDERABLE_MEDIA_TYPES` —
+   * tức là phần đổi định dạng không bao giờ được gọi tới, và cả bản sửa nhìn
+   * như đã xong.
+   */
+  it("ảnh webp (đã đổi sang PNG) được nhúng thật", async () => {
+    const buffer = await render({
+      title: "Có webp",
+      createdAt: CREATED,
+      messages: [
+        {
+          id: "1",
+          role: "user",
+          content: "ảnh webp",
+          attachments: [
+            { mediaType: "image/webp", filename: "anh.webp", path: PATH, bytes: 70 },
+          ],
+        },
+      ],
+      storedBytes: new Map([
+        [PATH, { data: Buffer.from(PNG_1X1_BASE64, "base64"), mediaType: "image/png" }],
+      ]),
     });
 
     expect(buffer.subarray(0, 4).toString()).toBe("%PDF");

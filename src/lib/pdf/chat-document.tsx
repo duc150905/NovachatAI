@@ -1,6 +1,10 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentBuffer, MAX_EMBEDDED_IMAGE_BYTES } from "@/lib/attachment-bytes";
+import {
+  attachmentBuffer,
+  MAX_EMBEDDED_IMAGE_BYTES,
+  type PreparedAttachment,
+} from "@/lib/attachment-bytes";
 import { pdfStyles } from "./styles";
 import { renderMarkdown } from "./markdown-to-pdf";
 import { stripEmoji } from "./strip-emoji";
@@ -39,10 +43,19 @@ function formatDate(date: Date) {
 // Trần dung lượng ảnh nhúng nay khai ở @/lib/attachment-bytes, dùng chung với
 // bản Word và với ngân sách tải về — xem lý do ở đó.
 
-// react-pdf chỉ render được hai định dạng này. ACCEPTED_FILE_TYPES cho phép bảy
-// loại, nên năm loại còn lại (webp, pdf, txt, markdown, csv) phải có chỗ đứng
-// bằng chữ — không được để một tệp lạ làm hỏng cả file PDF.
-const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png"];
+// Những kiểu CÓ THỂ đưa vào tài liệu — không phải những kiểu nhúng thẳng được.
+//
+// react-pdf và docx đều chỉ đọc PNG với JPEG. webp có mặt ở đây vì bước chuẩn
+// bị bytes đã đổi nó sang PNG trước khi tới đây (xem lib/attachment-bytes.ts),
+// và hàng trong database vẫn ghi "image/webp" nên phép lọc này phải nhận nó.
+//
+// Thiếu webp ở danh sách thì tấm ảnh bị loại NGAY TẠI ĐÂY, trước khi phần đổi
+// định dạng kịp chạy — và cả bản sửa nhìn như đã xong trong khi không làm gì cả.
+//
+// Ba kiểu còn lại của ACCEPTED_FILE_TYPES (pdf, txt, markdown, csv) vẫn chỉ còn
+// lại cái tên: chúng không phải ảnh, và không được để một tệp lạ làm hỏng cả
+// tài liệu.
+const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 type AttachmentDecision =
   | { kind: "unsupported"; name: string }
@@ -60,7 +73,7 @@ type AttachmentDecision =
 // không đổi thứ tự hay kết quả tính trần dung lượng.
 function decideAttachments(
   messages: PdfMessage[],
-  storedBytes: Map<string, Buffer>
+  storedBytes: Map<string, PreparedAttachment>
 ): AttachmentDecision[][] {
   let embeddedBytes = 0;
 
@@ -78,22 +91,24 @@ function decideAttachments(
       //
       // null = data URL hỏng, hoặc tệp Storage tải không về (lỗi mạng, hoặc đã
       // chạm trần lúc tải). Cả hai đều rơi vào đúng nhánh chữ đã có sẵn.
-      const data = attachmentBuffer(attachment, storedBytes);
-      if (!data) {
+      const prepared = attachmentBuffer(attachment, storedBytes);
+      if (!prepared) {
         return { kind: "unsupported", name };
       }
 
       // Đo bằng chính độ dài Buffer, không tin `attachment.bytes` — trường đó
       // do lượt ghi trước điền vào và thiếu ở mọi hàng dữ liệu cũ.
-      if (embeddedBytes + data.length > MAX_EMBEDDED_IMAGE_BYTES) {
+      if (embeddedBytes + prepared.data.length > MAX_EMBEDDED_IMAGE_BYTES) {
         return { kind: "over-cap", name };
       }
 
-      embeddedBytes += data.length;
+      embeddedBytes += prepared.data.length;
       return {
         kind: "image",
-        data,
-        format: attachment.mediaType === "image/png" ? "png" : "jpg",
+        data: prepared.data,
+        // Kiểu của BYTES, không phải kiểu ghi trong hàng: webp đã được đổi sang
+        // PNG ở bước chuẩn bị, khai sai thì react-pdf dựng ra một ảnh vỡ.
+        format: prepared.mediaType === "image/png" ? "png" : "jpg",
       };
     })
   );
@@ -112,7 +127,7 @@ export function ChatDocument({
   /** true khi route.tsx đã cắt bớt tin nhắn vì vượt MAX_EXPORTED_MESSAGES. */
   truncated?: boolean;
   /** Bytes của ảnh trên Storage, tải sẵn bởi route. Rỗng là hợp lệ. */
-  storedBytes?: Map<string, Buffer>;
+  storedBytes?: Map<string, PreparedAttachment>;
 }) {
   const attachmentDecisions = decideAttachments(messages, storedBytes);
 
