@@ -681,11 +681,15 @@ export default function ChatSidebar({
               // IntersectionObserver bên dưới lấy chính khung cuộn làm `root`.
               <div
                 ref={loadMoreRef}
-                className="flex items-center justify-center gap-2 py-3 text-[13px]"
+                role="status"
+                className="flex items-center justify-center py-3"
                 style={{ color: "var(--nc-sb-muted)" }}
               >
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Đang tải...</span>
+                {/* Chữ chỉ dành cho trình đọc màn hình. Vòng xoay nói đủ cho
+                    người nhìn thấy nó, nhưng với người dùng trình đọc thì một
+                    icon quay là im lặng hoàn toàn. */}
+                <span className="sr-only">Đang tải thêm cuộc trò chuyện</span>
               </div>
             )}
           </div>
