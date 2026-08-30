@@ -225,7 +225,7 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    Đã kiểm chuỗi đầy đủ trên dữ liệu VỪA CHUYỂN, ẩn danh: trang share → route
    → URL ký → Storage trả về PNG 1918x911, 205.563 byte.
 
-9. **DỌN OBJECT MỒ CÔI — lỗ hổng mới, lộ ra khi bấm công tắc ở 7b.**
+9. **DỌN OBJECT MỒ CÔI — XONG.** Lỗ hổng lộ ra khi bấm công tắc ở 7b.
 
    Trước đây đính kèm nằm trong cột `attachments`, nên xoá tin nhắn là xoá luôn
    tệp, và `ON DELETE CASCADE` lo hết. Từ 7b thì KHÔNG còn đúng: tệp nằm ngoài
@@ -241,9 +241,23 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
 
    Đây ĐÚNG hình dạng của bài học đã trả giá một lần: trước migration 0016,
    xoá tài khoản qua dashboard để lại 74 đoạn chat và 25MB không ai với tới.
-   Lần đó khoá ngoại giải quyết được; lần này không có khoá ngoại nào để dựng,
-   nên phải là code — xoá theo tiền tố `<userId>/<chatId>/` trong cùng các
-   server action, cộng một lượt quét định kỳ cho phần mồ côi do gửi hỏng.
+   Lần đó khoá ngoại giải quyết được; lần này không có khoá ngoại nào để dựng.
+
+   **Đường 1** đóng trong ba server action bằng `removeStoredAttachments`. Xoá
+   hàng TRƯỚC, dọn tệp SAU: làm ngược lại thì một lỗi ở bước xoá hàng để lại
+   đoạn chat còn nguyên nhưng ảnh đã bay. Dọn hỏng thì trả về lặng lẽ — thao
+   tác người dùng vừa bấm vẫn phải xong. So bằng `split_part` chứ không `LIKE`:
+   `LIKE` coi `_` là ký tự đại diện.
+
+   **Đường 2** là `scripts/sweep-orphan-attachments.mjs`. Không sửa được bằng
+   cách nạp SAU khi gửi (model cần thấy ảnh ngay trong lượt đó), cũng không nên
+   bắt client tự dọn khi hỏng — nó sẽ bỏ sót đúng những lần hỏng nặng nhất
+   (đóng tab, mất điện). Ngưỡng 24h là phần quan trọng nhất: một tệp vừa nạp mà
+   tin nhắn chưa kịp ghi trông y hệt mồ côi. Quét đối chiếu CẢ `messages` lẫn
+   `shared_chats` — bỏ sót bảng sau là xoá ảnh trong một link đã gửi đi.
+
+   Đã kiểm bằng cách tạo hai object thật: một cũ 48h (bị tìm ra và xoá) và một
+   mới 2h (được tha) — chứng minh cả phép dò lẫn ngưỡng tuổi.
 
 Mọi bước từ 1 tới 6 đều KHÔNG đổi hành vi, vì chưa hàng nào có `path`. Dừng ở
 bất kỳ đâu trong khoảng đó đều lành. Bước 7 là chỗ duy nhất phải cẩn thận.
