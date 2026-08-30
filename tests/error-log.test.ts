@@ -122,6 +122,38 @@ describe("fingerprint gom nhóm", () => {
   });
 });
 
+describe("chi tiết kèm theo", () => {
+  it("ghi chi tiết mà chỗ gọi đưa vào, và vẫn giữ stack gốc", async () => {
+    await logError("api/attachments", new Error("Storage từ chối"), {
+      detail: "path=abc/def/anh.png",
+    });
+
+    const [row] = await rows();
+    expect(row.message).toContain("Storage từ chối");
+    expect(row.message).toContain("path=abc/def/anh.png");
+    expect(row.stack).toContain("Error: Storage từ chối");
+  });
+
+  it("KHÔNG tính chi tiết vào fingerprint", async () => {
+    // Chi tiết luôn chứa thứ thay đổi từng lượt (id đoạn chat, đường dẫn tệp).
+    // Tính nó vào fingerprint là làm việc gom nhóm mất tác dụng đúng lúc cần
+    // nhất: một lỗi lặp cho nghìn tệp khác nhau sẽ thành nghìn dòng.
+    await logError("api/attachments", new Error("Storage từ chối"), { detail: "path=a.png" });
+    await logError("api/attachments", new Error("Storage từ chối"), { detail: "path=b.png" });
+
+    const all = await rows();
+    expect(all[0].fingerprint).toBe(all[1].fingerprint);
+    expect(all[0].message).not.toBe(all[1].message);
+  });
+
+  it("ẩn bí mật lọt vào phần chi tiết", async () => {
+    await logError("api/chat", new Error("gọi hỏng"), { detail: "url=https://x.dev?key=AIzaSyLEAK" });
+
+    const [row] = await rows();
+    expect(row.message).not.toContain("AIzaSyLEAK");
+  });
+});
+
 describe("logError không bao giờ ghi bí mật", () => {
   it("ẩn khoá API nằm trong query string", async () => {
     await logError(

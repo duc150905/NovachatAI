@@ -9,6 +9,7 @@ import {
   prepareAttachmentsForDocument,
   MAX_EMBEDDED_IMAGE_BYTES,
 } from "@/lib/attachment-bytes";
+import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,6 +71,9 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
+  // Ngoài try vì khối catch cuối hàm cần biết ai gặp lỗi — xem route /api/chat.
+  let userId: string | null = null;
+
   try {
     const { chatId } = await params;
     const supabase = await createClient();
@@ -81,6 +85,7 @@ export async function GET(
     if (authError || !user) {
       return new Response("Unauthorized", { status: 401 });
     }
+    userId = user.id;
 
     // chatId không đúng dạng uuid thì chắc chắn không khớp bản ghi nào — trả về
     // 404 giống hệt trường hợp "id hợp lệ nhưng không tồn tại/không phải của
@@ -151,7 +156,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Chat PDF export error:", error);
+    await logError("export/pdf", error, { userId });
     return new Response(JSON.stringify({ error: "Lỗi máy chủ nội bộ." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

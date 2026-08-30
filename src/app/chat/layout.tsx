@@ -5,6 +5,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/server";
 import { isOwner } from "@/lib/owner";
 import type { ChatSession } from "@/components/chat/sidebar-chat-item";
+import { logError } from "@/lib/error-log";
 
 export default async function ChatLayout({
   children,
@@ -29,7 +30,10 @@ export default async function ChatLayout({
     sessions = page.sessions;
     hasMoreSessions = page.hasMore;
   } catch (error) {
-    console.error("Lỗi khi tải phiên chat trong layout:", error);
+    // Không chặn việc dựng trang: thanh bên rỗng vẫn hơn là cả app không mở
+    // được. Nhưng phải ghi lại — nếu không, triệu chứng duy nhất người dùng
+    // thấy là "mất hết đoạn chat", và không ai biết vì sao.
+    await logError("chat/layout", error);
   }
 
   return (

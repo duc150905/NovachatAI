@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { CharacterSet } from "docx";
+import { logError } from "../error-log";
 
 /**
  * Nhúng font thân bài vào chính tệp .docx.
@@ -64,7 +65,10 @@ export function loadDocxFonts(): EmbeddedFont[] {
       data: fs.readFileSync(path.join(dir, file)),
     }));
   } catch (error) {
-    console.error("Không nạp được font cho bản Word, dùng font mặc định:", error);
+    // `void` chứ không `await`: hàm này đồng bộ và mọi chỗ gọi đều đang dựng
+    // tài liệu. logError không bao giờ ném, nên promise thả nổi ở đây không tạo
+    // ra unhandled rejection nào.
+    void logError("docx/nạp font", error);
     return [];
   }
 }

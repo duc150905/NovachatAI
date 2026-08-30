@@ -26,6 +26,7 @@ import {
   type ChatSessionCursor,
 } from "@/lib/chat-paging";
 import { normalizeCustomInstructions } from "@/lib/system-prompt";
+import { logError } from "@/lib/error-log";
 
 // Lấy thông tin user hiện tại từ Supabase Auth
 async function getRequiredUser() {
@@ -275,10 +276,16 @@ async function removeStoredAttachments(userId: string, chatId?: string): Promise
     const supabase = await createClient();
     const { error } = await supabase.storage.from(ATTACHMENTS_BUCKET).remove(names);
     if (error) {
-      console.error("Không xoá được tệp đính kèm trên Storage:", { userId, chatId, error });
+      await logError("chat/xoá tệp đính kèm", error, {
+        userId,
+        detail: chatId ? `chatId=${chatId}` : "tất cả đoạn chat",
+      });
     }
   } catch (error) {
-    console.error("Lỗi khi dọn tệp đính kèm:", { userId, chatId, error });
+    await logError("chat/dọn tệp đính kèm", error, {
+      userId,
+      detail: chatId ? `chatId=${chatId}` : "tất cả đoạn chat",
+    });
   }
 }
 

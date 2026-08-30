@@ -105,6 +105,13 @@ function fingerprintOf(context: string, message: string): string {
 type ErrorMeta = {
   /** Ai gặp lỗi, nếu chỗ gọi biết. Không biết thì thôi — đừng đoán. */
   userId?: string | null;
+  /**
+   * Mẩu ngữ cảnh giúp tìm lại hiện trường: id đoạn chat, đường dẫn tệp, tên
+   * model. KHÔNG BAO GIỜ là nội dung tin nhắn, bytes tệp đính kèm hay khoá.
+   *
+   * Nó KHÔNG được tính vào fingerprint — xem `fingerprintOf`.
+   */
+  detail?: string;
 };
 
 export async function logError(context: string, error: unknown, meta?: ErrorMeta): Promise<void> {
@@ -114,15 +121,23 @@ export async function logError(context: string, error: unknown, meta?: ErrorMeta
   console.error(`[${context}]`, error);
 
   try {
-    const message = truncate(redact(describeError(error)), MAX_LOGGED_MESSAGE_CHARS);
+    const summary = truncate(redact(describeError(error)), MAX_LOGGED_MESSAGE_CHARS);
     const rawStack = error instanceof Error && typeof error.stack === "string" ? error.stack : null;
+
+    // Fingerprint tính trên `summary`, TRƯỚC khi ghép chi tiết vào: chi tiết
+    // chứa thứ đổi từng lượt (id đoạn chat, đường dẫn tệp), tính nó vào đây là
+    // biến một lỗi lặp nghìn lần thành nghìn dòng — đúng thứ việc gom nhóm sinh
+    // ra để tránh.
+    const message = meta?.detail
+      ? truncate(`${summary} — ${redact(meta.detail)}`, MAX_LOGGED_MESSAGE_CHARS)
+      : summary;
 
     await db.insert(errorLog).values({
       context,
       message,
       stack: rawStack ? truncate(redact(rawStack), MAX_LOGGED_STACK_CHARS) : null,
       userId: meta?.userId ?? null,
-      fingerprint: fingerprintOf(context, message),
+      fingerprint: fingerprintOf(context, summary),
     });
   } catch {
     // Cố tình nuốt. Xem LUẬT SỐ MỘT ở đầu file. Không console.error lại ở đây:

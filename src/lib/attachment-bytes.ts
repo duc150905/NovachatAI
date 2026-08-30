@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { logError } from "./error-log";
 import type { MessageAttachment } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { isFileUIPart, type UIMessage } from "ai";
@@ -212,7 +213,7 @@ async function prepareForEmbedding(
   try {
     return { data: await sharp(data).png().toBuffer(), mediaType: "image/png" };
   } catch (error) {
-    console.error("Không đổi được webp sang PNG:", error);
+    await logError("attachments/webp sang PNG", error);
     return null;
   }
 }
@@ -279,7 +280,9 @@ export async function downloadStoredAttachments(
     if (error || !data) {
       // Một tệp hỏng KHÔNG được làm hỏng cả bản xuất. Người dùng thà nhận tài
       // liệu thiếu đúng một tấm ảnh còn hơn nhận lỗi 500.
-      console.error("Không tải được tệp đính kèm cho bản xuất:", { path, error });
+      await logError("attachments/tải cho bản xuất", error ?? new Error("Storage trả về rỗng"), {
+        detail: `path=${path}`,
+      });
       continue;
     }
 

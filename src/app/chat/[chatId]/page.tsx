@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getChatMessages } from "../actions";
 import ChatClient from "@/components/chat/chat-client";
+import { logError } from "@/lib/error-log";
 
 interface ChatPageProps {
   params: Promise<{ chatId: string }>;
@@ -20,7 +21,14 @@ export default async function ChatPage({ params }: ChatPageProps) {
   let page: Awaited<ReturnType<typeof getChatMessages>>;
   try {
     page = await getChatMessages(chatId);
-  } catch {
+  } catch (error) {
+    // Ghi TRƯỚC khi chuyển hướng, và await hẳn hoi: `redirect` hoạt động bằng
+    // cách ném ra một lỗi điều khiển, nên mọi thứ sau nó không bao giờ chạy.
+    //
+    // Người dùng ở đây chỉ thấy mình bị đá về trang chủ, không có thông báo
+    // nào. Không ghi lại thì đây là một trong những lỗi khó lần ra nhất trong
+    // cả app: triệu chứng không hề giống nguyên nhân.
+    await logError("chat/mở đoạn chat", error, { detail: `chatId=${chatId}` });
     redirect("/chat");
   }
 
