@@ -11,6 +11,8 @@ interface ChatShellProps {
   initialHasMore: boolean;
   /** Chỉ để quyết định có hiện lối vào trang Phản hồi hay không. */
   isOwner: boolean;
+  /** Số lần lỗi chủ app chưa xem. Luôn 0 với người khác. */
+  unseenErrors: number;
 }
 
 /**
@@ -25,6 +27,7 @@ export default function ChatShell({
   initialSessions,
   initialHasMore,
   isOwner,
+  unseenErrors,
 }: ChatShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
@@ -45,6 +48,7 @@ export default function ChatShell({
         initialSessions={initialSessions}
         initialHasMore={initialHasMore}
         isOwner={isOwner}
+        unseenErrors={unseenErrors}
         isDrawerOpen={isDrawerOpen}
         onCloseDrawer={closeDrawer}
         onOpenDrawer={openDrawer}

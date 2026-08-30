@@ -1,4 +1,4 @@
-import { getChatSessions } from "./actions";
+import { countUnseenErrors, getChatSessions } from "./actions";
 import ChatShell from "@/components/chat/chat-shell";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
@@ -36,6 +36,20 @@ export default async function ChatLayout({
     await logError("chat/layout", error);
   }
 
+  // Huy hiệu lỗi chưa xem. `countUnseenErrors` tự trả 0 cho người không phải
+  // chủ app, nên ở đây không cần rẽ nhánh theo `owner` nữa.
+  //
+  // Bọc try/catch dù hàm đó đã hiền: nó chạy trong layout của MỌI trang chat,
+  // nên một lần truy vấn hỏng — bảng chưa được migrate lên đúng môi trường
+  // chẳng hạn — sẽ làm cả app không mở được, vì đúng một con số trang trí.
+  let unseenErrors = 0;
+  try {
+    unseenErrors = await countUnseenErrors();
+  } catch {
+    // Cố tình im lặng: không gọi logError ở đây, vì thứ vừa hỏng chính là
+    // database mà logError cần để ghi.
+  }
+
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
       <ToastProvider>
@@ -44,6 +58,7 @@ export default async function ChatLayout({
           initialSessions={sessions}
           initialHasMore={hasMoreSessions}
           isOwner={owner}
+          unseenErrors={unseenErrors}
         />
 
         {/* Main chat area */}
