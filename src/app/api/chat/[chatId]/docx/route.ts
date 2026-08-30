@@ -8,6 +8,7 @@ import {
   prepareAttachmentsForDocument,
   MAX_EMBEDDED_IMAGE_BYTES,
 } from "@/lib/attachment-bytes";
+import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,9 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ chatId: string }> }
 ) {
+  // Ngoài try vì khối catch cuối hàm cần biết ai gặp lỗi — xem route /api/chat.
+  let userId: string | null = null;
+
   try {
     const { chatId } = await params;
     const supabase = await createClient();
@@ -64,6 +68,7 @@ export async function GET(
     if (authError || !user) {
       return new Response("Unauthorized", { status: 401 });
     }
+    userId = user.id;
 
     // 404 chứ không phải 400 cho chuỗi sai dạng: hai response khác nhau biến
     // endpoint thành công cụ dò — thử lần lượt rồi nhìn mã trạng thái là biết
@@ -125,7 +130,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    console.error("Chat DOCX export error:", error);
+    await logError("export/docx", error, { userId });
     return new Response(JSON.stringify({ error: "Lỗi máy chủ nội bộ." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

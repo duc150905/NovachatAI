@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { logError } from "@/lib/error-log";
 
 // Đăng nhập bằng Email/Password.
 // KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
@@ -136,7 +137,7 @@ export async function requestPasswordReset(email: string, origin: string) {
   // lỗi: trả lời khác nhau sẽ biến ô này thành công cụ dò xem ai đã đăng ký tài
   // khoản. Lỗi thật vẫn ghi log phía server để còn debug.
   if (error) {
-    console.error("Lỗi gửi email đặt lại mật khẩu:", error.message);
+    await logError("auth/reset-password", error);
   }
 
   return {

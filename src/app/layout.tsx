@@ -8,6 +8,7 @@ import "katex/dist/katex.min.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
 import Script from "next/script";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
+import GlobalErrorReporter from "@/components/global-error-reporter";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -73,6 +74,11 @@ export default function RootLayout({
             này: script sửa class của <html> trước khi React kịp hydrate, nên
             HTML server gửi xuống và DOM lúc hydrate cố tình khác nhau. */}
         <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        {/* Bắt lỗi ném ra ngoài mọi khối catch và promise bị từ chối không ai
+            bắt. Chúng KHÔNG đi qua ranh giới lỗi của React — React chỉ bắt lỗi
+            trong lúc render — nên nếu không có dòng này, một lỗi trong event
+            handler chỉ tồn tại trong console của đúng người gặp phải. */}
+        <GlobalErrorReporter />
         {children}
       </body>
     </html>

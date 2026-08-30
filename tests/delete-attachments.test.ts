@@ -37,7 +37,15 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("__REDIRECT__"); } }));
+// `unstable_rethrow` phải có trong mock: `loggedAction` gọi nó ở dòng đầu tiên
+// của mọi khối catch để không nuốt mất redirect/notFound của Next. Bản mock ở
+// đây ném lỗi giả nên nó không phải lỗi nội bộ thật — cứ trả về là đúng.
+vi.mock("next/navigation", () => ({
+  redirect: () => {
+    throw new Error("__REDIRECT__");
+  },
+  unstable_rethrow: () => {},
+}));
 
 const USER_A = "11111111-1111-1111-1111-111111111111";
 const USER_B = "22222222-2222-2222-2222-222222222222";

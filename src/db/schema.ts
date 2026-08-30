@@ -236,3 +236,51 @@ export const userSettings = pgTable("user_settings", {
   customInstructions: text("custom_instructions"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * Lỗi đã xảy ra, để sau khi deploy còn biết mà lần.
+ *
+ * Trước bảng này, toàn bộ hệ thống quan sát là `console.error` — ra terminal
+ * rồi biến mất. Ba lỗi thật trong một ngày (cửa sổ lịch sử đo sai, PDF bị loại
+ * khỏi phần gửi model, Word toàn ảnh) đều phải truy bằng cách mổ database bằng
+ * tay, và cả ba đều im lặng tuyệt đối: kiểu đúng, test xanh, build sạch.
+ *
+ * Bảng của HỆ THỐNG, không thuộc về người dùng nào — RLS bật, KHÔNG policy nào,
+ * đúng khuôn `model_cooldowns` và `usage_counters`. Nội dung ở đây là thông tin
+ * chẩn đoán về chính app; để anon key đọc được là phơi cấu trúc nội bộ và cả
+ * stack trace ra ngoài.
+ *
+ * KHÔNG BAO GIỜ ghi vào đây: nội dung tin nhắn, bytes đính kèm, token, khoá.
+ * Một bảng log mà chứa được cuộc trò chuyện của người dùng thì nó không còn là
+ * log nữa. Lỗi phải chẩn đoán được bằng ngữ cảnh và stack, không bằng dữ liệu.
+ */
+export const errorLog = pgTable(
+  "error_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),
+    /** Nhãn chỗ xảy ra: "api/chat", "export/pdf", "client/sidebar"... */
+    context: text("context").notNull(),
+    message: text("message").notNull(),
+    stack: text("stack"),
+    /**
+     * Ai gặp lỗi — CỐ Ý không có khoá ngoại tới `auth.users`.
+     *
+     * Khác `chats.user_id` (migration 0016): dữ liệu của người dùng thì phải
+     * biến mất cùng họ, còn bản ghi "đã có thứ gì đó hỏng" thì không. Xoá tài
+     * khoản không được xoá mất bằng chứng của một lỗi chưa ai sửa.
+     */
+    userId: uuid("user_id"),
+    /**
+     * Dấu vân tay để GOM NHÓM: cùng một lỗi lặp năm trăm lần phải hiện thành
+     * một dòng kèm số đếm, không phải năm trăm dòng lấp mất mọi thứ khác.
+     */
+    fingerprint: text("fingerprint").notNull(),
+    /** Chủ app đã xem chưa — nguồn cho huy hiệu đếm trên thanh bên. */
+    seen: boolean("seen").notNull().default(false),
+  },
+  (table) => [
+    index("error_log_occurred_at_idx").on(table.occurredAt),
+    index("error_log_seen_idx").on(table.seen),
+  ]
+);

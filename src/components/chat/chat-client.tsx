@@ -16,6 +16,7 @@ import { buildFeedbackMap } from "@/lib/feedback-map";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
 import { decideRetry } from "@/lib/chat-retry";
 import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
+import { reportError } from "@/lib/report-error";
 
 // Trần số lần TỰ ĐỘNG gửi lại vì model chết (không tính lần người dùng tự bấm
 // "Thử lại"). Xem chat-retry.ts để biết vì sao logic chọn có-nên-gửi-lại được
@@ -229,7 +230,7 @@ export default function ChatClient({
     transport,
     messages: initialUIMessages,
     onError: (err) => {
-      console.error("Chat error:", err);
+      reportError("chat/trả lời", err);
 
       // Quyết định gửi lại hay không nằm trong một hàm THUẦN (chat-retry.ts),
       // không viết if/else trực tiếp ở đây — lý do là để có test thật cho thứ
@@ -377,7 +378,7 @@ export default function ChatClient({
       try {
         await setMessageFeedback(messageId, value, reason);
       } catch (error) {
-        console.error("Không lưu được phản hồi:", error);
+        reportError("chat/phản hồi", error);
 
         // CHỈ hoàn tác nếu ô này vẫn còn đúng giá trị lạc quan mà LƯỢT NÀY vừa
         // đặt. Không có điều kiện này: bấm 👍 rồi bấm 👎 trước khi lượt 👍 kịp
@@ -496,7 +497,7 @@ export default function ChatClient({
         });
         setHasOlder(page.hasMore);
       } catch (error) {
-        console.error("Không tải được tin nhắn cũ:", error);
+        reportError("chat/tin nhắn cũ", error);
         // KHÔNG nuốt lỗi. Một khoảng trắng câm là đúng thứ khiến người dùng
         // tưởng mình vừa mất dữ liệu; giao diện sẽ hiện nút thử lại.
         setOlderError(true);
@@ -526,7 +527,7 @@ export default function ChatClient({
         try {
           parts = await uploadAttachments(filesToSend, chatId);
         } catch (error) {
-          console.error("Không nạp được tệp đính kèm:", error);
+          reportError("chat/nạp tệp đính kèm", error);
           showToast(
             error instanceof Error ? error.message : "Không tải lên được tệp đính kèm."
           );

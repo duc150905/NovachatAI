@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import NovaLogo from "@/components/nova-logo";
+import { reportError } from "@/lib/report-error";
 
 /**
  * Bắt lỗi lúc chạy của mọi route, thay cho màn hình trắng mặc định của Next.
@@ -37,7 +38,9 @@ export default function Error({
   useEffect(() => {
     // Chỗ duy nhất còn nhìn thấy lỗi thật: ở production Next cắt `message` trước
     // khi gửi xuống client để không rò rỉ chi tiết nhạy cảm, chỉ còn `digest`.
-    console.error("Lỗi trang:", error);
+    // digest là thứ DUY NHẤT nối hàng log này với lỗi máy chủ đã sinh ra nó,
+    // vì message đã bị cắt trước khi xuống tới đây.
+    reportError("ranh giới lỗi/trang", error, error.digest ? `digest=${error.digest}` : undefined);
   }, [error]);
 
   return (

@@ -9,6 +9,7 @@ import ChatWelcome from "@/components/chat/chat-welcome";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { setPendingAttachments } from "@/lib/pending-attachments";
 import { useModelTier } from "@/hooks/use-model-tier";
+import { reportError } from "@/lib/report-error";
 
 export default function ChatLandingPage() {
   const router = useRouter();
@@ -82,7 +83,7 @@ export default function ChatLandingPage() {
         setPendingFiles([]);
         router.push(`/chat/${chatId}?prompt=${encodeURIComponent(promptText)}`);
       } catch (error) {
-        console.error("Lỗi khi bắt đầu cuộc trò chuyện mới:", error);
+        reportError("chat/mở đoạn chat mới", error);
       }
     });
   };

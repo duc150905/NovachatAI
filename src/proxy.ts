@@ -1,5 +1,6 @@
 import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/session";
+import { logError } from "@/lib/error-log";
 
 /**
  * Chạy trước mọi request khớp `config.matcher` bên dưới, để kiểm và làm mới
@@ -11,8 +12,15 @@ import { updateSession } from "@/lib/supabase/session";
  *
  * Vì sao họ đổi: "middleware" hay bị nhầm với middleware của Express, vốn là
  * một mắt xích BÊN TRONG ứng dụng. Thứ này thì chạy ở ranh giới mạng phía
- * TRƯỚC ứng dụng, mặc định trên Edge Runtime, có thể nằm gần người dùng và
- * tách khỏi vùng máy chủ. "Proxy" mô tả đúng chỗ đứng đó.
+ * TRƯỚC ứng dụng, có thể nằm gần người dùng và tách khỏi vùng máy chủ.
+ * "Proxy" mô tả đúng chỗ đứng đó.
+ *
+ * CHÚ THÍCH NÀY TỪNG GHI "mặc định trên Edge Runtime". Sai kể từ Next 16, và
+ * cái sai đó tốn thật: nó là lý do khiến việc ghi lỗi ở đây bị coi là bất khả
+ * thi (driver postgres không chạy trên Edge). Tài liệu đi kèm bản này nói
+ * thẳng trong `node_modules/next/dist/docs/.../proxy.md`, mục "Runtime":
+ * proxy MẶC ĐỊNH chạy trên Node.js runtime, và khai `runtime` ở đây còn bị
+ * ném lỗi. Nhờ vậy `logError` — vốn cần TCP tới Postgres — dùng được.
  *
  * Hàm làm việc thật nằm ở `@/lib/supabase/session`. File đó KHÔNG phải quy ước
  * của Next — nó chỉ là một helper của dự án, Next không biết nó tồn tại. Tên cũ
@@ -23,8 +31,44 @@ import { updateSession } from "@/lib/supabase/session";
  * Cũng KHÔNG đặt tên nó là `proxy.ts`: nó không phải proxy, và gọi vậy sẽ khiến
  * người sau tưởng dự án có hai proxy.
  */
+/**
+ * Khoảng cách tối thiểu giữa hai lần ghi log của proxy.
+ *
+ * Đây là chỗ DUY NHẤT trong dự án mà `logError` bị bóp lại, và lý do nằm ở chỗ
+ * đứng của file này: nó chạy trước TỪNG lượt tải trang của TỪNG người, nên một
+ * sự cố ở tầng này không lặp năm lần mà lặp vô hạn. Không có trần thì bảng đầy
+ * trong vài phút — và tệ hơn, mỗi request còn phải chờ thêm một lệnh ghi
+ * database đúng lúc database có thể chính là thứ đang hỏng.
+ *
+ * Một phút là đủ: hàng thứ hai không cho biết thêm gì về nguyên nhân, nó chỉ
+ * cho biết sự cố vẫn đang tiếp diễn — và một phút một lần đã trả lời được điều
+ * đó rồi.
+ */
+const PROXY_LOG_INTERVAL_MS = 60_000;
+
+let lastLoggedAt = 0;
+
 export async function proxy(request: NextRequest) {
-  return await updateSession(request);
+  try {
+    return await updateSession(request);
+  } catch (error) {
+    const now = Date.now();
+    if (now - lastLoggedAt >= PROXY_LOG_INTERVAL_MS) {
+      lastLoggedAt = now;
+      await logError("proxy/làm mới phiên", error, {
+        detail: `path=${request.nextUrl.pathname}`,
+      });
+    }
+
+    // NÉM TIẾP. Nuốt ở đây nghĩa là phiên đăng nhập không được làm mới mà
+    // request vẫn đi tiếp như thường — hỏng im lặng ở đúng tầng canh cửa.
+    //
+    // (Có một lựa chọn khác: bắt lỗi rồi cho request đi tiếp như người chưa
+    // đăng nhập, để Supabase chết không kéo cả app xuống 500. Đó là một thay
+    // đổi HÀNH VI ở tầng canh quyền, không phải việc của một commit về ghi
+    // log, nên cố ý không làm ở đây.)
+    throw error;
+  }
 }
 
 export const config = {

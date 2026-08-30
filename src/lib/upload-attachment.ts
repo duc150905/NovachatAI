@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/client";
 import { isAcceptedFileType } from "./attachments";
 import { attachmentHref } from "./attachment-source";
 import { ATTACHMENTS_BUCKET, buildAttachmentPath } from "./storage-paths";
+import { reportError } from "./report-error";
 
 /**
  * Nạp tệp đính kèm lên Storage TỪ TRÌNH DUYỆT, trả về file part để gửi kèm
@@ -58,7 +59,7 @@ export async function uploadAttachments(
       // NÉM LỖI, không trả về một part trỏ tới tệp không tồn tại. Nuốt lỗi ở
       // đây nghĩa là tin nhắn vẫn gửi đi và tấm ảnh vỡ vĩnh viễn trong lịch sử,
       // không có gì nói cho ai biết vì sao.
-      console.error("Không nạp được tệp lên Storage:", { path, error });
+      reportError("tải tệp lên Storage", error ?? new Error(`Storage từ chối ${path}`));
       throw new Error(`Không tải lên được "${file.name}". Hãy thử lại.`);
     }
 

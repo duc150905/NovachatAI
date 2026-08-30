@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { ATTACHMENTS_BUCKET, parseAttachmentPath } from "@/lib/storage-paths";
+import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,7 +80,11 @@ export async function GET(
     // ra duy nhất là 404. Ghi log nguyên văn, trả về câu chung chung — thông
     // báo của Storage phân biệt "không có tệp" với "không có quyền", và đó
     // đúng là thứ không nên nói cho người đang dò.
-    console.error("Không ký được URL cho tệp đính kèm:", { path, error });
+    // Không kèm userId: route này CỐ Ý phục vụ cả người xem trang chia sẻ đã
+    // đăng xuất, nên ở đây thường không có ai để ghi (xem AGENTS.md).
+    await logError("api/attachments", error ?? new Error("Storage không trả về URL đã ký"), {
+      detail: `path=${path}`,
+    });
     return new Response("Not found", { status: 404 });
   }
 

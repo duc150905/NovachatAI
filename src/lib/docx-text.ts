@@ -1,4 +1,5 @@
 import JSZip from "jszip";
+import { logError } from "./error-log";
 
 /**
  * Bóc chữ khỏi một tệp `.docx` do người dùng nạp lên.
@@ -207,7 +208,11 @@ export async function extractDocxText(data: Buffer): Promise<string | null> {
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(data);
-  } catch {
+  } catch (error) {
+    // Chỗ gọi lui về nhánh chỉ-ghi-tên và mọi thứ trông như bình thường — đó
+    // chính là lý do phải ghi lại. Triệu chứng người dùng thấy là "model bảo
+    // tôi chưa đính kèm tệp Word nào", một câu không dẫn tới đây bao giờ.
+    await logError("docx/đọc chữ", error);
     return null;
   }
 
@@ -275,7 +280,8 @@ export async function extractDocxImages(
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(data);
-  } catch {
+  } catch (error) {
+    await logError("docx/đọc ảnh", error);
     return [];
   }
 

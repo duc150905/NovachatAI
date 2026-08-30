@@ -26,6 +26,7 @@ import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
+import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
 
@@ -97,7 +98,7 @@ Trợ lý: ${assistantText.slice(0, 500)}`,
 
     return cleaned ? truncateAtWord(cleaned) : fallback;
   } catch (error) {
-    console.error("Không sinh được tiêu đề đoạn chat, dùng tin nhắn đầu:", error);
+    await logError("api/chat/title", error);
     return fallback;
   }
 }
@@ -160,6 +161,10 @@ function getMessageAttachments(
 }
 
 export async function POST(req: Request) {
+  // Ngoài try một cách CỐ Ý: khối catch cuối hàm cần biết ai gặp lỗi, mà nó
+  // cũng bắt cả những lỗi xảy ra trước lúc xác thực xong.
+  let userId: string | null = null;
+
   try {
     // Kiểm tra Dữ liệu & Xác thực Người dùng (Auth Check)
     const {
@@ -187,6 +192,7 @@ export async function POST(req: Request) {
     if (authError || !user) {
       return new Response("Unauthorized", { status: 401 });
     }
+    userId = user.id;
     // Kiểm tra Quyền Sở Hữu Đoạn Chat
     // Lời dặn riêng đi kèm LEFT JOIN ngay trong truy vấn kiểm quyền sở hữu, chứ
     // không phải một vòng gọi DB thứ hai: mỗi lượt chat đã phải chờ vài vòng
@@ -399,13 +405,16 @@ export async function POST(req: Request) {
         // nữa (xem chat-client.tsx).
         onError: (error) => {
           if (!classifyModelError(error)) {
-            console.error("Lỗi khi sinh câu trả lời:", error);
+            // Không await được: callback phải trả string đồng bộ. logError
+            // không bao giờ ném nên promise thả nổi ở đây là an toàn — không có
+            // unhandled rejection nào sinh ra.
+            void logError("api/chat/stream", error, { userId: user.id });
             return "Đã có lỗi khi tạo câu trả lời. Vui lòng thử lại.";
           }
           // Gán vào biến ngoài thay vì bắn-và-quên: onFinish bên dưới sẽ await
           // Promise này trước khi trả lời xong, xem chú thích ở đó.
           cooldownWrite = recordCooldown(selectedModel.id, error).catch((cause) => {
-            console.error("Không ghi được cooldown:", cause);
+            void logError("api/chat/cooldown", cause, { userId: user.id });
           });
           return "MODEL_EXHAUSTED";
         },
@@ -465,7 +474,7 @@ export async function POST(req: Request) {
                 .where(eq(chats.id, chatId));
             }
           } catch (dbError) {
-            console.error("Error saving chat messages:", dbError);
+            await logError("api/chat/save", dbError, { userId: user.id });
           }
         },
       }),
@@ -481,7 +490,9 @@ export async function POST(req: Request) {
       },
     });
   } catch (error) {
-    console.error("Chat API error:", error);
+    // `userId` lấy từ biến ngoài try: lỗi có thể xảy ra TRƯỚC lúc xác thực
+    // (thân request không phải JSON chẳng hạn), lúc đó `user` chưa tồn tại.
+    await logError("api/chat", error, { userId });
     return new Response(JSON.stringify({ error: "Lỗi máy chủ nội bộ." }), {
       status: 500,
       headers: { "Content-Type": "application/json" },

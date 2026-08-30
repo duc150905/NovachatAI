@@ -122,7 +122,7 @@ async function seedTestUsers() {
  */
 export async function resetTables() {
   await testDb.execute(
-    sql`TRUNCATE TABLE storage.objects, "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE storage.objects, "error_log", "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
   );
 }
 

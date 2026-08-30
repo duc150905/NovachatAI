@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/client";
 import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
+import { reportError } from "@/lib/report-error";
 import ConfirmDialog from "./confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
@@ -34,6 +35,7 @@ import {
   Plus,
   PanelLeft,
   Link2,
+  AlertTriangle,
   MessageSquareHeart,
   // Đổi tên khi import: kiểu `User` của Supabase đã chiếm tên này ở trên.
   User as UserIcon,
@@ -51,6 +53,11 @@ interface ChatSidebarProps {
    * lối đi mà người ta không mở được.
    */
   isOwner: boolean;
+  /**
+   * Số lần lỗi chủ app chưa xem, cho huy hiệu cạnh mục "Lỗi". Luôn 0 với người
+   * khác, nên không cần rẽ nhánh theo `isOwner` ở chỗ hiện số.
+   */
+  unseenErrors: number;
   /** Mở ngăn kéo — cần cho Ctrl+K khi ô tìm kiếm đang bị ngăn kéo che. */
   onOpenDrawer: () => void;
   isDrawerOpen: boolean;
@@ -68,6 +75,7 @@ export default function ChatSidebar({
   initialSessions,
   initialHasMore,
   isOwner,
+  unseenErrors,
   isDrawerOpen,
   onCloseDrawer,
   onOpenDrawer,
@@ -113,7 +121,7 @@ export default function ChatSidebar({
       });
       setHasMore(page.hasMore);
     } catch (error) {
-      console.error("Không tải thêm được cuộc trò chuyện:", error);
+      reportError("thanh bên/tải thêm", error);
       showToast("Không tải thêm được cuộc trò chuyện.");
     } finally {
       setIsLoadingMore(false);
@@ -268,7 +276,7 @@ export default function ChatSidebar({
         router.push(`/chat/${newId}`);
         router.refresh();
       } catch (err) {
-        console.error("Lỗi tạo chat:", err);
+        reportError("thanh bên/tạo đoạn chat", err);
       } finally {
         setCreatingId(false);
       }
@@ -291,7 +299,7 @@ export default function ChatSidebar({
           setSessions((prev) => prev.filter((s) => s.id !== chatId));
           if (activeChatId === chatId) router.push("/chat");
         } catch (err) {
-          console.error("Lỗi xóa chat:", err);
+          reportError("thanh bên/xoá đoạn chat", err);
         } finally {
           setDeletingId(null);
         }
@@ -315,7 +323,7 @@ export default function ChatSidebar({
         try {
           await renameChatSession(chatId, title);
         } catch (err) {
-          console.error("Lỗi đổi tên chat:", err);
+          reportError("thanh bên/đổi tên", err);
         }
       });
     },
@@ -329,7 +337,7 @@ export default function ChatSidebar({
       try {
         await togglePinChatSession(session.id, nextPinned);
       } catch (err) {
-        console.error("Lỗi ghim chat:", err);
+        reportError("thanh bên/ghim", err);
       }
     });
   }, []);
@@ -373,7 +381,7 @@ export default function ChatSidebar({
         const results = await searchChats(query);
         if (!cancelled) setSearchState({ query, results });
       } catch (err) {
-        console.error("Lỗi tìm kiếm:", err);
+        reportError("thanh bên/tìm kiếm", err);
         if (!cancelled) setSearchState({ query, results: [] });
       }
     }, 250);
@@ -767,6 +775,25 @@ export default function ChatSidebar({
                     </Link>
                   )}
 
+                  {isOwner && (
+                    <Link
+                      href="/chat/errors"
+                      onClick={() => {
+                        setShowSettings(false);
+                        onCloseDrawer();
+                      }}
+                      className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                    >
+                      <AlertTriangle className="h-4 w-4 text-nc-muted" />
+                      <span>Lỗi</span>
+                      {unseenErrors > 0 && (
+                        <span className="ml-auto rounded-full bg-red-500/15 px-2 py-0.5 text-[11px] font-semibold text-red-400">
+                          {unseenErrors > 99 ? "99+" : unseenErrors}
+                        </span>
+                      )}
+                    </Link>
+                  )}
+
                   {/* Cùng chỗ Gemini đặt ("Settings & help → Your public links"):
                       link chia sẻ là vật thể riêng, sống độc lập với đoạn chat
                       sinh ra nó, nên chỗ quản nó không nằm trong menu đoạn chat. */}
@@ -818,11 +845,20 @@ export default function ChatSidebar({
           <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
-              className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] cursor-pointer transition-all"
+              className="relative h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] cursor-pointer transition-all"
               style={{ backgroundImage: ACCENT_GRADIENT }}
               title={fullName}
             >
               {initialLetter}
+              {/* Chấm đỏ ngay trên nút, không chỉ trong menu: huy hiệu nằm
+                  trong popover thì chỉ thấy được sau khi đã mở popover — tức là
+                  chỉ thấy khi đã đi tìm, đúng lúc nó hết tác dụng. */}
+              {unseenErrors > 0 && (
+                <span
+                  className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           </div>
         ) : (
@@ -849,6 +885,9 @@ export default function ChatSidebar({
                   </p>
                 )}
               </div>
+              {unseenErrors > 0 && (
+                <span className="h-2 w-2 flex-shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+              )}
               <Settings className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sb-muted)" }} />
             </button>
           </div>
