@@ -27,7 +27,7 @@ import { ATTACHMENTS_BUCKET } from "./storage-paths";
  */
 
 /**
- * Trần TỔNG dung lượng ảnh nhúng vào một bản xuất, dùng chung cho cả PDF lẫn
+ * Trần TỔNG dung lượng đính kèm đưa vào một bản xuất, dùng chung cho cả PDF lẫn
  * Word — và cũng là ngân sách tải về ở `downloadStoredAttachments`.
  *
  * Một nguồn duy nhất vì ba con số này phải bằng nhau: tải về nhiều hơn mức
@@ -72,6 +72,43 @@ export type PreparedAttachment = {
 const EMBEDDABLE_DIRECTLY = ["image/png", "image/jpeg"];
 
 /**
+ * Những kiểu mà NỘI DUNG là chữ, nên đưa thẳng vào tài liệu được.
+ *
+ * Khác ảnh (phải nhúng) và khác PDF (không nhét được vào một PDF khác): với ba
+ * kiểu này không có gì cản trở cả, chỉ là trước đây chưa ai viết. Bản xuất bỏ
+ * chúng đi là tự tạo một lỗ thủng ở đúng chỗ người dùng từng đính kèm gì đó.
+ */
+export const INLINABLE_TEXT_TYPES = ["text/plain", "text/markdown", "text/csv"];
+
+/**
+ * Trần số ký tự đưa vào tài liệu cho MỘT tệp văn bản.
+ *
+ * Một CSV vài megabyte đổ thẳng vào sẽ thành hàng chục nghìn dòng và làm Word
+ * không mở nổi. Cắt — nhưng chỗ gọi phải NÓI RÕ là đã cắt: im lặng cắt bớt là
+ * để người đọc tin rằng đó là toàn bộ nội dung.
+ */
+export const MAX_INLINED_TEXT_CHARS = 4000;
+
+/**
+ * Bytes của một tệp văn bản thành chuỗi đọc được, hoặc null.
+ *
+ * Trả null khi nội dung có byte NUL: đó là dấu hiệu chắc chắn của một tệp nhị
+ * phân bị khai nhầm kiểu, và đổ nó ra dạng chữ sẽ rải ký tự vô nghĩa khắp tài
+ * liệu. Thà lui về dòng chỉ-ghi-tên.
+ */
+export function decodeTextAttachment(
+  data: Buffer
+): { text: string; truncated: boolean } | null {
+  if (data.includes(0)) return null;
+
+  const full = data.toString("utf8");
+  if (full.length <= MAX_INLINED_TEXT_CHARS) {
+    return { text: full, truncated: false };
+  }
+  return { text: full.slice(0, MAX_INLINED_TEXT_CHARS), truncated: true };
+}
+
+/**
  * Đưa bytes về một định dạng nhúng được, hoặc null nếu không đưa được.
  *
  * PNG và JPEG đi qua NGUYÊN VẸN — không cho qua sharp, vì giải mã rồi mã hoá
@@ -87,6 +124,11 @@ async function prepareForEmbedding(
   mediaType: string
 ): Promise<PreparedAttachment | null> {
   if (EMBEDDABLE_DIRECTLY.includes(mediaType)) {
+    return { data, mediaType };
+  }
+
+  // Tệp văn bản đi qua nguyên vẹn: bytes CHÍNH LÀ nội dung, không phải đổi gì.
+  if (INLINABLE_TEXT_TYPES.includes(mediaType)) {
     return { data, mediaType };
   }
 
@@ -120,8 +162,17 @@ async function prepareForEmbedding(
  * vậy policy `attachments_owner_select` vẫn là thứ quyết định, và bản xuất
  * không thể nhúng tấm ảnh mà chính người đó không có quyền xem.
  *
- * Đổi định dạng NGAY TẠI ĐÂY, không để bộ dựng làm: cả hai bộ dựng đều đồng bộ,
- * mà `sharp` thì không.
+ * TRẢ VỀ BYTES THÔ — không lọc, không đổi định dạng.
+ *
+ * Đây là bài học đã trả giá. Trước đây hàm này tự gọi `prepareForEmbedding`,
+ * tức là nó trả lời câu hỏi "nhúng vào tài liệu được không". Nhưng nó còn được
+ * dùng cho đường nạp bytes lên MODEL, mà ở đó câu hỏi hoàn toàn khác: Gemini
+ * đọc PDF được, còn Word thì không. Hệ quả là mọi tệp PDF bị lặng lẽ loại khỏi
+ * phần gửi cho model — người dùng đính một file rồi hỏi "tóm tắt giúp" và nhận
+ * về câu trả lời không hề nhắc tới nó.
+ *
+ * Việc lọc và đổi định dạng giờ nằm ở `prepareAttachmentsForDocument`, đúng
+ * chỗ nó thuộc về. Đừng gộp lại.
  */
 export async function downloadStoredAttachments(
   attachments: MessageAttachment[],
@@ -158,15 +209,8 @@ export async function downloadStoredAttachments(
     }
 
     const raw = Buffer.from(await data.arrayBuffer());
-    const prepared = await prepareForEmbedding(raw, wanted.get(path) ?? "");
-    // Không nhúng được (định dạng lạ, hoặc sharp hỏng) thì bỏ hẳn — bộ dựng sẽ
-    // rơi vào nhánh chữ thay thế.
-    if (!prepared) continue;
-
-    result.set(path, prepared);
-    // Cộng dồn theo dung lượng SAU khi đổi: đó mới là thứ thật sự đi vào tài
-    // liệu, và PNG thường lớn hơn webp khá nhiều.
-    total += prepared.data.length;
+    result.set(path, { data: raw, mediaType: wanted.get(path) ?? "" });
+    total += raw.length;
   }
 
   return result;
@@ -298,4 +342,34 @@ export async function inlineStoredFileParts(
 
     return { ...message, parts };
   });
+}
+
+/**
+ * Tải bytes RỒI chuẩn bị chúng cho một tài liệu — dùng cho hai bộ xuất.
+ *
+ * Tách khỏi `downloadStoredAttachments` vì hai đường có hai định nghĩa khác
+ * nhau về "dùng được":
+ *
+ *   model     — Gemini đọc được PDF, webp, ảnh, văn bản. Cứ đưa bytes thô.
+ *   tài liệu  — react-pdf và docx chỉ đọc PNG/JPEG; webp phải đổi, PDF thì
+ *               không có cách nào nhét vào.
+ *
+ * Gộp hai thứ này làm một là lỗi đã xảy ra một lần rồi, và biểu hiện của nó
+ * không nằm ở chỗ bị sửa: file PDF biến mất khỏi phần gửi cho model.
+ */
+export async function prepareAttachmentsForDocument(
+  attachments: MessageAttachment[],
+  budgetBytes: number
+): Promise<Map<string, PreparedAttachment>> {
+  const raw = await downloadStoredAttachments(attachments, budgetBytes);
+  const prepared = new Map<string, PreparedAttachment>();
+
+  for (const [path, entry] of raw) {
+    const ready = await prepareForEmbedding(entry.data, entry.mediaType);
+    // Không đưa vào tài liệu được thì bỏ hẳn — bộ dựng sẽ rơi vào nhánh chữ
+    // thay thế vốn đã có sẵn.
+    if (ready) prepared.set(path, ready);
+  }
+
+  return prepared;
 }

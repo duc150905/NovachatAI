@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { registerPdfFonts } from "@/lib/pdf/fonts";
 import { ChatDocument, PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import {
-  downloadStoredAttachments,
+  prepareAttachmentsForDocument,
   MAX_EMBEDDED_IMAGE_BYTES,
 } from "@/lib/attachment-bytes";
 
@@ -124,7 +124,7 @@ export async function GET(
     // Tải trước bytes của ảnh nằm trên Storage. Phải TRƯỚC khi dựng tài liệu:
     // cả hai bộ dựng đều đồng bộ, không có chỗ nào để await vào giữa chừng.
     // Ảnh còn ở dạng data URL không tốn lượt tải nào.
-    const storedBytes = await downloadStoredAttachments(
+    const storedBytes = await prepareAttachmentsForDocument(
       limitedRows.flatMap((row) => row.attachments ?? []),
       MAX_EMBEDDED_IMAGE_BYTES
     );

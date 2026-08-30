@@ -304,6 +304,49 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
     expect(serialized).toContain(PNG.toString("base64"));
   });
 
+
+  /**
+   * TỆP KHÔNG PHẢI ẢNH cũng phải tới được model.
+   *
+   * Gemini đọc PDF được. Nhưng đường nạp bytes dùng chung một hàm với hai bộ
+   * XUẤT tài liệu, và ở đó "dùng được" nghĩa là "nhúng vào Word/PDF được" —
+   * PDF thì không. Hệ quả: tệp bị lặng lẽ loại khỏi phần gửi lên model, người
+   * dùng đính một file PDF rồi hỏi "tóm tắt giúp" và nhận về một câu trả lời
+   * không hề nhắc tới file.
+   *
+   * Người dùng thật tìm ra lỗi này bằng cách gửi một file PDF kèm một tấm ảnh:
+   * ảnh được mô tả, file thì như không tồn tại.
+   */
+  it("tệp PDF trên Storage cũng tới được model, không chỉ ảnh", async () => {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    const path = `${USER_A}/${CHAT_UUID}/99999999-9999-9999-9999-999999999999.pdf`;
+    await testDb.execute(
+      drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+        values ('attachments', ${path}, ${JSON.stringify({ size: 8 })}::jsonb)`
+    );
+    storageFiles.set(path, Buffer.from("%PDF-1.4"));
+
+    await postChat(chatId, [
+      {
+        id: "u-pdf",
+        role: "user",
+        parts: [
+          { type: "text", text: "tóm tắt file này" },
+          {
+            type: "file",
+            mediaType: "application/pdf",
+            filename: "bao-cao.pdf",
+            url: `/api/attachments/${path}`,
+          },
+        ],
+      },
+    ]);
+
+    const serialized = JSON.stringify(captured.modelMessages);
+    expect(serialized).toContain(Buffer.from("%PDF-1.4").toString("base64"));
+  });
+
   /**
    * Đường dẫn của NGƯỜI KHÁC phải rụng hoàn toàn: không vào database, không lên
    * model. Policy của Storage đã chặn việc ĐỌC, nhưng cột `attachments` thì

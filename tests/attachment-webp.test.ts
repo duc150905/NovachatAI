@@ -68,9 +68,9 @@ describe("chuẩn bị bytes để nhúng", () => {
 
     const path = pathFor("1");
     downloads.set(path, webp);
-    const { downloadStoredAttachments } = await lib();
+    const { prepareAttachmentsForDocument } = await lib();
 
-    const map = await downloadStoredAttachments([stored(path, "image/webp")], 1_000_000);
+    const map = await prepareAttachmentsForDocument([stored(path, "image/webp")], 1_000_000);
     const prepared = map.get(path);
 
     expect(prepared).toBeTruthy();
@@ -83,9 +83,9 @@ describe("chuẩn bị bytes để nhúng", () => {
   it("PNG và JPEG đi qua nguyên vẹn, không tốn một lượt giải mã nào", async () => {
     const path = pathFor("2");
     downloads.set(path, PNG_1X1);
-    const { downloadStoredAttachments } = await lib();
+    const { prepareAttachmentsForDocument } = await lib();
 
-    const map = await downloadStoredAttachments([stored(path, "image/png")], 1_000_000);
+    const map = await prepareAttachmentsForDocument([stored(path, "image/png")], 1_000_000);
     const prepared = map.get(path);
 
     expect(prepared!.mediaType).toBe("image/png");
@@ -102,9 +102,9 @@ describe("chuẩn bị bytes để nhúng", () => {
     const path = pathFor("3");
     // Không phải ảnh gì cả — sharp sẽ ném lỗi khi đọc.
     downloads.set(path, Buffer.from("day khong phai anh"));
-    const { downloadStoredAttachments } = await lib();
+    const { prepareAttachmentsForDocument } = await lib();
 
-    const map = await downloadStoredAttachments([stored(path, "image/webp")], 1_000_000);
+    const map = await prepareAttachmentsForDocument([stored(path, "image/webp")], 1_000_000);
 
     expect(map.has(path)).toBe(false);
   });
@@ -119,11 +119,11 @@ describe("chuẩn bị bytes để nhúng", () => {
     const b = pathFor("5");
     downloads.set(a, webp);
     downloads.set(b, webp);
-    const { downloadStoredAttachments } = await lib();
+    const { prepareAttachmentsForDocument } = await lib();
 
     const png = await sharp(webp).png().toBuffer();
     // Trần chỉ vừa đúng MỘT tấm sau khi đổi.
-    const map = await downloadStoredAttachments(
+    const map = await prepareAttachmentsForDocument(
       [stored(a, "image/webp"), stored(b, "image/webp")],
       png.length
     );
@@ -146,8 +146,8 @@ describe("webp đi trọn từ Storage tới tài liệu", () => {
   async function preparedMap() {
     const webp = await sharp(PNG_1X1).webp().toBuffer();
     downloads.set(path, webp);
-    const { downloadStoredAttachments } = await lib();
-    return downloadStoredAttachments([stored(path, "image/webp")], 1_000_000);
+    const { prepareAttachmentsForDocument } = await lib();
+    return prepareAttachmentsForDocument([stored(path, "image/webp")], 1_000_000);
   }
 
   const attachments: MessageAttachment[] = [
@@ -182,5 +182,48 @@ describe("webp đi trọn từ Storage tới tài liệu", () => {
     });
 
     expect(await bufferXml(buffer)).toContain("<w:drawing>");
+  });
+});
+
+/**
+ * Hợp đồng của `downloadStoredAttachments` sau khi tách hai mối quan tâm.
+ *
+ * Nó trả BYTES THÔ. Việc lọc và đổi định dạng thuộc về
+ * `prepareAttachmentsForDocument`. Gộp lại là lỗi đã trả giá một lần: PDF bị
+ * lặng lẽ loại khỏi phần gửi lên model, nên người dùng đính một file rồi hỏi
+ * "tóm tắt giúp" và nhận về câu trả lời không nhắc gì tới nó.
+ */
+describe("downloadStoredAttachments — không lọc, không đổi", () => {
+  it("giữ nguyên PDF, thứ mà bộ xuất tài liệu sẽ từ chối", async () => {
+    const path = `${USER}/${CHAT}/aaaaaaaa-0000-4000-8000-000000000010.pdf`;
+    const pdf = Buffer.from("%PDF-1.4 gia lam");
+    downloads.set(path, pdf);
+    const { downloadStoredAttachments, prepareAttachmentsForDocument } = await lib();
+
+    const forModel = await downloadStoredAttachments(
+      [stored(path, "application/pdf")],
+      1_000_000
+    );
+    expect(forModel.get(path)?.data.equals(pdf)).toBe(true);
+    expect(forModel.get(path)?.mediaType).toBe("application/pdf");
+
+    // Cùng tệp đó, đường tài liệu thì loại — và đó mới là đúng.
+    const forDocument = await prepareAttachmentsForDocument(
+      [stored(path, "application/pdf")],
+      1_000_000
+    );
+    expect(forDocument.has(path)).toBe(false);
+  });
+
+  it("giữ nguyên webp, KHÔNG đổi sang PNG — model đọc webp được", async () => {
+    const path = `${USER}/${CHAT}/aaaaaaaa-0000-4000-8000-000000000011.webp`;
+    const webp = await sharp(PNG_1X1).webp().toBuffer();
+    downloads.set(path, webp);
+    const { downloadStoredAttachments } = await lib();
+
+    const map = await downloadStoredAttachments([stored(path, "image/webp")], 1_000_000);
+
+    expect(map.get(path)?.data.subarray(0, 4).toString()).toBe("RIFF");
+    expect(map.get(path)?.mediaType).toBe("image/webp");
   });
 });
