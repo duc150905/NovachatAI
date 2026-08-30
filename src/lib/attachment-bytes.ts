@@ -5,7 +5,7 @@ import type { MessageAttachment } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { isFileUIPart, type UIMessage } from "ai";
 import { attachmentSource, pathFromAttachmentHref } from "./attachment-source";
-import { extractDocxText } from "./docx-text";
+import { extractDocxImages, extractDocxText } from "./docx-text";
 import { ATTACHMENTS_BUCKET } from "./storage-paths";
 
 /**
@@ -109,6 +109,43 @@ export async function prepareForModel(
   const text = await extractDocxText(data);
   if (text === null) return null;
   return { data: Buffer.from(text, "utf8"), mediaType: "text/plain" };
+}
+
+/**
+ * Trần dung lượng ảnh lấy ra từ MỘT tệp Word để gửi lên model.
+ *
+ * Bucket đã chặn mỗi tệp ở 5MB nên đây chỉ là lưới đỡ; nó tồn tại để một tài
+ * liệu nhồi hàng chục ảnh không nuốt trọn hạn mức token của cả lượt chat.
+ */
+const MAX_DOCX_IMAGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Một tệp Word nở ra thành NHIỀU phần cho model: chữ, rồi các ảnh bên trong.
+ *
+ * VÌ SAO KHÔNG CHỈ LÀ CHỮ: một tài liệu Word có thể không có chữ nào. Người
+ * dùng thật gửi lên một tệp 843 KB mà `document.xml` chỉ 7.996 byte, không một
+ * `<w:t>`, và năm `<w:drawing>` — toàn bộ nội dung là năm tấm JPEG dán vào.
+ * Bóc chữ ra được đúng "[ảnh][ảnh][ảnh][ảnh][ảnh]", và model trả lời "bạn chưa
+ * đính kèm tệp Word nào".
+ *
+ * Gemini đọc ảnh được, nên đưa ảnh lên là cách duy nhất để nó đọc được loại
+ * tài liệu ấy. Dấu `[ảnh]` trong phần chữ nhờ vậy cũng có nghĩa hơn: nó chỉ
+ * đúng chỗ tấm ảnh đứng, và tấm ảnh thì model đang cầm.
+ */
+export async function prepareDocxForModel(
+  data: Buffer
+): Promise<{ text: string | null; images: PreparedAttachment[] }> {
+  const text = await extractDocxText(data);
+
+  const images: PreparedAttachment[] = [];
+  let total = 0;
+  for (const image of await extractDocxImages(data)) {
+    if (total + image.data.length > MAX_DOCX_IMAGE_BYTES) break;
+    total += image.data.length;
+    images.push(image);
+  }
+
+  return { text, images };
 }
 
 /**
@@ -370,6 +407,34 @@ export async function inlineStoredFileParts(
       // Tải không về thì BỎ HẲN file part, không giữ lại một địa chỉ model
       // không mở được.
       if (!raw) continue;
+
+      // Word nở ra thành nhiều phần: chữ, rồi từng tấm ảnh bên trong. Đây là
+      // chỗ DUY NHẤT một file part sinh ra nhiều part, và nó cần thiết vì một
+      // tài liệu Word có thể hoàn toàn không có chữ.
+      if (raw.mediaType === DOCX_MEDIA_TYPE) {
+        const { text, images } = await prepareDocxForModel(raw.data);
+        if (text === null) continue;
+
+        // Chỉ gửi phần chữ khi nó thật sự có nội dung: một chuỗi toàn dấu
+        // "[ảnh]" không nói gì cả, và chính nó là thứ khiến model kết luận
+        // rằng chẳng có tệp nào được đính kèm.
+        if (text.replace(/\[ảnh\]/g, "").trim().length > 0) {
+          parts.push({
+            ...part,
+            mediaType: "text/plain",
+            url: `data:text/plain;base64,${Buffer.from(text, "utf8").toString("base64")}`,
+          });
+        }
+
+        for (const image of images) {
+          parts.push({
+            ...part,
+            mediaType: image.mediaType,
+            url: `data:${image.mediaType};base64,${image.data.toString("base64")}`,
+          });
+        }
+        continue;
+      }
 
       const prepared = await prepareForModel(raw.data, raw.mediaType);
       if (!prepared) continue;

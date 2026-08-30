@@ -22,9 +22,11 @@ import JSZip from "jszip";
  * Mỗi phần có nhãn riêng, vì không có nhãn thì model không phân biệt được một
  * dòng là đầu trang hay là câu mở đầu của tài liệu.
  *
- * Thứ KHÔNG lấy, và đó là giới hạn đã biết: ảnh nhúng (chỉ để lại dấu `[ảnh]`
- * đúng chỗ nó đứng), và bình luận trong `word/comments.xml` — bình luận là trao
- * đổi bên lề chứ không phải nội dung tài liệu.
+ * Ảnh nhúng để lại dấu `[ảnh]` đúng chỗ nó đứng trong phần chữ; bản thân ảnh
+ * lấy riêng bằng `extractDocxImages` và được gửi lên model như ảnh thật.
+ *
+ * Thứ KHÔNG lấy: bình luận trong `word/comments.xml` — đó là trao đổi bên lề
+ * chứ không phải nội dung tài liệu.
  */
 
 /** Giải mã thực thể XML trong nội dung `<w:t>`. */
@@ -242,4 +244,56 @@ export async function extractDocxText(data: Buffer): Promise<string | null> {
   }
 
   return [body, ...extras].join("\n\n").trimEnd();
+}
+
+/**
+ * Ảnh nhúng trong tài liệu, để gửi kèm lên model.
+ *
+ * VÌ SAO CẦN: một tệp Word có thể KHÔNG CÓ CHỮ NÀO. Người dùng thật gửi lên một
+ * tệp 843 KB mà `document.xml` chỉ 7.996 byte, không một `<w:t>`, và năm
+ * `<w:drawing>` — toàn bộ nội dung là năm tấm JPEG dán vào, kiểu ảnh chụp hoặc
+ * bản scan. Bóc chữ ra được đúng "[ảnh][ảnh][ảnh][ảnh][ảnh]", model nhận một
+ * chuỗi vô nghĩa và trả lời "bạn chưa đính kèm tệp Word nào".
+ *
+ * Gemini đọc ảnh được, nên gửi ảnh lên là cách duy nhất để model thật sự đọc
+ * được loại tài liệu này.
+ *
+ * CHỈ lấy định dạng model đọc được. Word còn nhúng cả EMF và WMF — metafile của
+ * Windows mà không model nào hiểu; gửi lên chỉ tốn băng thông và hạn mức.
+ */
+const READABLE_IMAGE_EXTENSIONS: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+};
+
+export async function extractDocxImages(
+  data: Buffer
+): Promise<{ data: Buffer; mediaType: string }[]> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(data);
+  } catch {
+    return [];
+  }
+
+  const images: { data: Buffer; mediaType: string }[] = [];
+
+  // Sắp theo tên để thứ tự ổn định giữa các lượt gọi — `image1`, `image2`, …
+  // cũng thường là thứ tự chúng xuất hiện trong tài liệu.
+  for (const name of Object.keys(zip.files).sort()) {
+    if (!name.startsWith("word/media/")) continue;
+    const file = zip.files[name];
+    if (file.dir) continue;
+
+    const dot = name.lastIndexOf(".");
+    const mediaType = dot === -1 ? undefined : READABLE_IMAGE_EXTENSIONS[name.slice(dot).toLowerCase()];
+    if (!mediaType) continue;
+
+    images.push({ data: Buffer.from(await file.async("nodebuffer")), mediaType });
+  }
+
+  return images;
 }

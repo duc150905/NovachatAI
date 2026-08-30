@@ -11,7 +11,7 @@ import {
   TableRow,
   TextRun,
 } from "docx";
-import { extractDocxText } from "@/lib/docx-text";
+import { extractDocxImages, extractDocxText } from "@/lib/docx-text";
 import { DOCX_MEDIA_TYPE, prepareForModel } from "@/lib/attachment-bytes";
 
 /**
@@ -288,5 +288,56 @@ describe("docx đi tới model và tới bản xuất", () => {
 
   it("docx hỏng thì trả null để file part bị bỏ hẳn", async () => {
     expect(await prepareForModel(Buffer.from("khong phai docx"), DOCX_MEDIA_TYPE)).toBeNull();
+  });
+});
+
+describe("extractDocxImages", () => {
+  /**
+   * MỘT TÀI LIỆU WORD CÓ THỂ KHÔNG CÓ CHỮ NÀO.
+   *
+   * Người dùng thật gửi lên một tệp 843 KB: `document.xml` chỉ 7.996 byte, một
+   * đoạn văn, KHÔNG có `<w:t>` nào, và năm `<w:drawing>`. Toàn bộ nội dung là
+   * năm tấm JPEG dán vào — ảnh chụp hoặc bản scan.
+   *
+   * Bóc chữ ra đúng 25 ký tự "[ảnh][ảnh][ảnh][ảnh][ảnh]", model nhận một chuỗi
+   * vô nghĩa và trả lời "bạn chưa đính kèm tệp Word nào". Muốn model đọc được
+   * TOÀN BỘ tài liệu thì ảnh bên trong cũng phải đi lên — Gemini đọc ảnh được.
+   */
+  it("lấy được ảnh nhúng trong tài liệu", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("word/document.xml", "<w:document><w:body><w:p/></w:body></w:document>");
+    zip.folder("word/media")!.file("image1.jpeg", Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+    zip.folder("word/media")!.file("image2.png", Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+
+    const images = await extractDocxImages(buffer);
+
+    expect(images).toHaveLength(2);
+    expect(images.map((i) => i.mediaType).sort()).toEqual(["image/jpeg", "image/png"]);
+  });
+
+  /**
+   * Word nhúng cả EMF/WMF — định dạng metafile của Windows mà không model nào
+   * đọc được. Gửi lên chỉ tốn băng thông và hạn mức.
+   */
+  it("bỏ qua định dạng model không đọc được", async () => {
+    const JSZip = (await import("jszip")).default;
+    const zip = new JSZip();
+    zip.file("word/document.xml", "<w:document><w:body><w:p/></w:body></w:document>");
+    zip.folder("word/media")!.file("image1.emf", Buffer.from([1, 2, 3]));
+    zip.folder("word/media")!.file("image2.wmf", Buffer.from([1, 2, 3]));
+    const buffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+
+    expect(await extractDocxImages(buffer)).toHaveLength(0);
+  });
+
+  it("tài liệu không có ảnh thì trả mảng rỗng", async () => {
+    const buffer = await docxWith([new Paragraph({ text: "chi co chu" })]);
+    expect(await extractDocxImages(buffer)).toHaveLength(0);
+  });
+
+  it("tệp hỏng thì trả mảng rỗng, không ném lỗi", async () => {
+    expect(await extractDocxImages(Buffer.from("khong phai zip"))).toHaveLength(0);
   });
 });
