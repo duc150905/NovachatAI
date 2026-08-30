@@ -173,3 +173,77 @@ describe("applyHistoryWindow — không đụng vào dữ liệu gọi tới", (
     expect(messages).toEqual(snapshot);
   });
 });
+
+describe("applyHistoryWindow — đính kèm trên Storage", () => {
+  const USER = "11111111-1111-1111-1111-111111111111";
+  const CHAT = "33333333-3333-3333-3333-333333333333";
+  const pathFor = (n: number) =>
+    `${USER}/${CHAT}/4444444${n}-4444-4444-4444-444444444444.png`;
+
+  function storedImage(id: string, path: string): UIMessage {
+    return {
+      id,
+      role: "user",
+      parts: [
+        { type: "text", text: "ảnh" },
+        { type: "file", mediaType: "image/png", url: `/api/attachments/${path}` },
+      ],
+    };
+  }
+
+  /**
+   * ĐÂY LÀ LỖI ĐÃ XẢY RA THẬT, và nó im lặng hoàn toàn.
+   *
+   * Sau khi đính kèm chuyển sang Storage, `part.url` không còn là data URL nữa
+   * mà là `/api/attachments/...`. `attachmentUrlBytes` suy dung lượng bằng cách
+   * cắt chuỗi sau dấu phẩy của data URL — với một địa chỉ không có dấu phẩy,
+   * nó trả về ĐỘ DÀI CỦA CHÍNH ĐỊA CHỈ, khoảng 99 byte, cho cả một tệp 3MB.
+   *
+   * Hậu quả: trần 4MB không bao giờ chạm tới, KHÔNG ảnh nào bị bỏ, và mọi tệp
+   * trong cuộc trò chuyện được gửi lên model ở MỌI lượt — đúng thứ tệp này sinh
+   * ra để chặn. Biểu hiện với người dùng: đính một tệp mới rồi hỏi "tóm tắt file
+   * này", model trả lời về một tệp cũ hoàn toàn khác.
+   */
+  it("dùng dung lượng THẬT của object, không suy từ địa chỉ", () => {
+    const messages = [
+      storedImage("u0", pathFor(0)),
+      assistantText("a0", "xong"),
+      storedImage("u1", pathFor(1)),
+      assistantText("a1", "xong"),
+      userText("u2", "câu hỏi mới, không kèm gì"),
+    ];
+
+    const sizes = new Map([
+      [pathFor(0), 3_000_000],
+      [pathFor(1), 3_000_000],
+    ]);
+
+    const windowed = applyHistoryWindow(messages, {
+      maxAttachmentBytes: 4_000_000,
+      attachmentSizes: sizes,
+    });
+
+    // Hai tệp 3MB không thể cùng nằm dưới trần 4MB — một cái phải rụng.
+    expect(fileCount(windowed[2])).toBe(1);
+    expect(fileCount(windowed[0])).toBe(0);
+  });
+
+  /**
+   * Không biết dung lượng thì coi như 0 — object không tồn tại trong
+   * `storage.objects` thì nó cũng chẳng tải về được, nên nó không tiêu tốn gì.
+   */
+  it("thiếu dung lượng thì tính 0, không đoán bừa", () => {
+    const messages = [
+      storedImage("u0", pathFor(0)),
+      assistantText("a0", "xong"),
+      userText("u1", "câu mới"),
+    ];
+
+    const windowed = applyHistoryWindow(messages, {
+      maxAttachmentBytes: 10,
+      attachmentSizes: new Map(),
+    });
+
+    expect(fileCount(windowed[0])).toBe(1);
+  });
+});

@@ -265,8 +265,19 @@ export async function POST(req: Request) {
     const incoming = [...sanitizedMessages].reverse().find((message) => message.role === "user");
     // Dung lượng object trên Storage đọc từ metadata, KHÔNG tải nội dung về:
     // tải mười tệp 5MB rồi mới từ chối là đúng thứ cái trần này sinh ra để tránh.
-    const incomingPaths = incoming ? ownedStoragePaths(incoming, user.id) : [];
-    const incomingSizes = await storedObjectSizes(incomingPaths);
+    //
+    // Tra cho TOÀN BỘ lịch sử trong một lượt, không chỉ tin nhắn vừa gửi: cửa
+    // sổ lịch sử cần biết dung lượng của mọi tệp cũ để quyết định bỏ cái nào.
+    // Thiếu con số đó, nó tính mỗi tệp bằng độ dài của địa chỉ (~99 byte), trần
+    // 4MB không bao giờ chạm tới, và MỌI tệp trong cuộc trò chuyện lại được gửi
+    // lên model ở mọi lượt — lỗi im lặng đã xảy ra một lần, biểu hiện là model
+    // trả lời về một tệp cũ thay vì tệp vừa đính.
+    const historyPaths = sanitizedMessages.flatMap((message) =>
+      ownedStoragePaths(message, user.id)
+    );
+    const sizes = await storedObjectSizes([...new Set(historyPaths)]);
+
+    const incomingSizes = sizes;
 
     const incomingBytes = incoming
       ? incoming.parts.filter(isFileUIPart).reduce((sum, part) => {
@@ -329,7 +340,7 @@ export async function POST(req: Request) {
     // hỏi và nhận về một câu trả lời bịa.
     const modelMessages = await convertToModelMessages(
       await inlineStoredFileParts(
-        applyHistoryWindow(sanitizedMessages),
+        applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
         MAX_HISTORY_ATTACHMENT_BYTES
       )
     );
