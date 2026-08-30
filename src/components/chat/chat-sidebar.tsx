@@ -7,6 +7,7 @@ import { useParams, useRouter } from "next/navigation";
 import {
   createChatSession,
   deleteChatSession,
+  getChatSessions,
   renameChatSession,
   searchChats,
   togglePinChatSession,
@@ -18,6 +19,7 @@ import type { User } from "@supabase/supabase-js";
 import SidebarChatItem, { type ChatSession } from "./sidebar-chat-item";
 import PublicLinksDialog from "./public-links-dialog";
 import ConfirmDialog from "./confirm-dialog";
+import { useToast } from "@/components/ui/toast";
 import { ACCENT, ACCENT_GRADIENT } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
@@ -39,6 +41,8 @@ import {
 
 interface ChatSidebarProps {
   initialSessions: ChatSession[];
+  /** Còn đoạn chat cũ hơn trang đầu hay không. */
+  initialHasMore: boolean;
   /**
    * Chủ app thấy thêm lối vào trang Phản hồi.
    *
@@ -62,16 +66,52 @@ const NARROW_QUERY = "(max-width: 1023px)";
 
 export default function ChatSidebar({
   initialSessions,
+  initialHasMore,
   isOwner,
   isDrawerOpen,
   onCloseDrawer,
   onOpenDrawer,
 }: ChatSidebarProps) {
+  const { showToast } = useToast();
   const params = useParams();
   const router = useRouter();
   const activeChatId = params.chatId as string;
 
   const [sessions, setSessions] = useState<ChatSession[]>(initialSessions);
+
+  /**
+   * Còn đoạn chat cũ hơn những gì đang hiện hay không.
+   *
+   * Danh sách này phân trang bằng CON TRỎ neo vào hàng cuối, không phải offset:
+   * tạo đoạn chat mới là việc xảy ra liên tục ngay trong lúc người dùng cuộn,
+   * và offset sẽ khiến trang sau lặp lại đúng một dòng của trang trước.
+   */
+  const [hasMore, setHasMore] = useState<boolean>(initialHasMore);
+  const [isLoadingMore, setIsLoadingMore] = useState<boolean>(false);
+
+  const handleLoadMore = useCallback(async () => {
+    const last = sessions[sessions.length - 1];
+    if (!last || isLoadingMore) return;
+
+    setIsLoadingMore(true);
+    try {
+      const page = await getChatSessions({
+        before: { pinned: last.pinned, createdAt: last.createdAt },
+      });
+      // Lọc trùng theo id trước khi nối: một đoạn chat vừa được ghim trong lúc
+      // đang cuộn có thể nhảy lên nhóm trên và lọt vào cả hai trang.
+      setSessions((prev) => {
+        const seen = new Set(prev.map((s) => s.id));
+        return [...prev, ...page.sessions.filter((session) => !seen.has(session.id))];
+      });
+      setHasMore(page.hasMore);
+    } catch (error) {
+      console.error("Không tải thêm được cuộc trò chuyện:", error);
+      showToast("Không tải thêm được cuộc trò chuyện.");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [sessions, isLoadingMore, showToast]);
   const [isPending, startTransition] = useTransition();
   const [creatingId, setCreatingId] = useState<boolean>(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -597,6 +637,18 @@ export default function ChatSidebar({
                 onNavigate={onCloseDrawer}
               />
             ))}
+
+            {hasMore && (
+              <button
+                type="button"
+                onClick={handleLoadMore}
+                disabled={isLoadingMore}
+                className="w-full rounded-lg px-3 py-2 text-[13px] transition-colors cursor-pointer hover:bg-nc-sidebar-hover disabled:cursor-not-allowed disabled:opacity-60"
+                style={{ color: "var(--nc-sb-muted)" }}
+              >
+                {isLoadingMore ? "Đang tải..." : "Xem thêm cuộc trò chuyện"}
+              </button>
+            )}
           </div>
         )}
       </div>

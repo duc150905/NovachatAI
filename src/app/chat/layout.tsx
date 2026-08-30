@@ -20,9 +20,14 @@ export default async function ChatLayout({
   } = await supabase.auth.getUser();
   const owner = isOwner(user?.id);
 
+  // CHỈ trang đầu. Trước đây chỗ này kéo về mọi đoạn chat của người dùng —
+  // một truy vấn không trần trên bảng chỉ tăng, không bao giờ giảm.
   let sessions: ChatSession[] = [];
+  let hasMoreSessions = false;
   try {
-    sessions = await getChatSessions();
+    const page = await getChatSessions();
+    sessions = page.sessions;
+    hasMoreSessions = page.hasMore;
   } catch (error) {
     console.error("Lỗi khi tải phiên chat trong layout:", error);
   }
@@ -31,7 +36,11 @@ export default async function ChatLayout({
     <div className="flex h-screen w-screen overflow-hidden bg-nc-outer font-sans" style={{ color: "var(--nc-msg-text)" }}>
       <ToastProvider>
         {/* Sidebar + nút mở ngăn kéo ở tầng điện thoại */}
-        <ChatShell initialSessions={sessions} isOwner={owner} />
+        <ChatShell
+          initialSessions={sessions}
+          initialHasMore={hasMoreSessions}
+          isOwner={owner}
+        />
 
         {/* Main chat area */}
         {/* Không chừa đệm ở đây: chỗ tránh nút "..." được đặt riêng trên khung

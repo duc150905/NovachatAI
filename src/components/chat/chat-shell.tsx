@@ -7,6 +7,8 @@ import type { ChatSession } from "./sidebar-chat-item";
 
 interface ChatShellProps {
   initialSessions: ChatSession[];
+  /** Còn đoạn chat cũ hơn trang đầu hay không. */
+  initialHasMore: boolean;
   /** Chỉ để quyết định có hiện lối vào trang Phản hồi hay không. */
   isOwner: boolean;
 }
@@ -19,7 +21,11 @@ interface ChatShellProps {
  * bên: nút đóng/mở sẵn có nằm bên trong thanh bên, nên khi thanh bên trượt ra
  * ngoài màn hình thì nút mở nó cũng biến mất theo và người dùng bị kẹt.
  */
-export default function ChatShell({ initialSessions, isOwner }: ChatShellProps) {
+export default function ChatShell({
+  initialSessions,
+  initialHasMore,
+  isOwner,
+}: ChatShellProps) {
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const closeDrawer = useCallback(() => setIsDrawerOpen(false), []);
   const openDrawer = useCallback(() => setIsDrawerOpen(true), []);
@@ -37,6 +43,7 @@ export default function ChatShell({ initialSessions, isOwner }: ChatShellProps) 
     <>
       <ChatSidebar
         initialSessions={initialSessions}
+        initialHasMore={initialHasMore}
         isOwner={isOwner}
         isDrawerOpen={isDrawerOpen}
         onCloseDrawer={closeDrawer}
