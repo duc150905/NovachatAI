@@ -2,6 +2,8 @@ import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
 import {
   attachmentBuffer,
+  decodeTextAttachment,
+  INLINABLE_TEXT_TYPES,
   MAX_EMBEDDED_IMAGE_BYTES,
   type PreparedAttachment,
 } from "@/lib/attachment-bytes";
@@ -57,9 +59,11 @@ function formatDate(date: Date) {
 // tài liệu.
 const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-type AttachmentDecision =
+export type AttachmentDecision =
   | { kind: "unsupported"; name: string }
   | { kind: "over-cap"; name: string }
+  // Tệp văn bản: nội dung vốn đã là chữ, đưa thẳng vào tài liệu.
+  | { kind: "text"; name: string; text: string; truncated: boolean }
   // Bytes THẬT, không phải URL. react-pdf nhận `{ data, format }` nên bỏ hẳn
   // được một vòng mã hoá base64 — và quan trọng hơn, ảnh trên Storage vốn
   // không có URL nào dùng được ở đây.
@@ -71,7 +75,7 @@ type AttachmentDecision =
 // dù ở đây các callback luôn chạy đồng bộ. Gom việc cộng dồn `embeddedBytes`
 // vào một hàm thuần, chạy trước và tách khỏi cây JSX, tránh cảnh báo đó mà
 // không đổi thứ tự hay kết quả tính trần dung lượng.
-function decideAttachments(
+export function decideAttachments(
   messages: PdfMessage[],
   storedBytes: Map<string, PreparedAttachment>
 ): AttachmentDecision[][] {
@@ -80,6 +84,16 @@ function decideAttachments(
   return messages.map((message) =>
     (message.attachments ?? []).map((attachment): AttachmentDecision => {
       const name = attachment.filename ?? "tệp đính kèm";
+
+      // TỆP VĂN BẢN trước ảnh: nội dung ở đây vốn đã là chữ, nên chỉ ghi mỗi
+      // cái tên là tự tạo một lỗ thủng ở đúng chỗ người dùng từng đính kèm gì
+      // đó. Khác PDF đính kèm — thứ không có cách nào nhét vào một PDF khác.
+      if (INLINABLE_TEXT_TYPES.includes(attachment.mediaType)) {
+        const preparedText = attachmentBuffer(attachment, storedBytes);
+        const decoded = preparedText ? decodeTextAttachment(preparedText.data) : null;
+        if (!decoded) return { kind: "unsupported", name };
+        return { kind: "text", name, text: decoded.text, truncated: decoded.truncated };
+      }
 
       if (!RENDERABLE_MEDIA_TYPES.includes(attachment.mediaType)) {
         return { kind: "unsupported", name };
@@ -178,6 +192,20 @@ export function ChatDocument({
                     <Text key={key} style={pdfStyles.placeholder}>
                       [Tệp đính kèm không hiển thị được trong PDF: {decision.name}]
                     </Text>
+                  );
+                }
+
+                if (decision.kind === "text") {
+                  return (
+                    <View key={key}>
+                      <Text style={pdfStyles.placeholder}>[nội dung {decision.name}]</Text>
+                      <Text style={pdfStyles.codeBlock}>{decision.text}</Text>
+                      {decision.truncated && (
+                        <Text style={pdfStyles.placeholder}>
+                          [nội dung đã bị cắt bớt: {decision.name}]
+                        </Text>
+                      )}
+                    </View>
                   );
                 }
 

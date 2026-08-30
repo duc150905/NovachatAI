@@ -11,6 +11,8 @@ import {
 import type { MessageAttachment } from "@/db/schema";
 import {
   attachmentBuffer,
+  decodeTextAttachment,
+  INLINABLE_TEXT_TYPES,
   MAX_EMBEDDED_IMAGE_BYTES,
   type PreparedAttachment,
 } from "@/lib/attachment-bytes";
@@ -18,7 +20,7 @@ import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { fitImage, readImageSize } from "./image-size";
 import { NUMBERING_CONFIG, renderMarkdownToDocx } from "./markdown-to-docx";
 import { loadDocxFonts } from "./fonts";
-import { DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
+import { CODE_STYLE_ID, DOCX_STYLES, ROLE_STYLE_ID } from "./styles";
 
 export type DocxMessage = {
   id: string;
@@ -121,6 +123,36 @@ export async function buildChatDocx({
 
     for (const attachment of message.attachments ?? []) {
       const name = attachment.filename ?? "tệp đính kèm";
+
+      // TỆP VĂN BẢN: đưa thẳng nội dung vào tài liệu.
+      //
+      // Khác ảnh (phải nhúng) và khác PDF (không nhét được vào một tệp khác):
+      // nội dung ở đây vốn đã là chữ. Chỉ ghi mỗi cái tên là tự tạo một lỗ
+      // thủng ở đúng chỗ người dùng từng đính kèm gì đó.
+      if (INLINABLE_TEXT_TYPES.includes(attachment.mediaType)) {
+        const prepared = attachmentBuffer(attachment, storedBytes);
+        const decoded = prepared ? decodeTextAttachment(prepared.data) : null;
+
+        // Không giải mã được (tải hỏng, hoặc nhị phân bị khai nhầm kiểu) thì
+        // lui về đúng dòng chỉ-ghi-tên như trước.
+        if (!decoded) {
+          children.push(noteParagraph(`[tệp đính kèm: ${name}]`));
+          continue;
+        }
+
+        children.push(noteParagraph(`[nội dung ${name}]`));
+        // Mỗi DÒNG một đoạn văn, dùng style khối mã: Word không có khái niệm
+        // khối, và style đó đã đặt sẵn font đẳng khoảng cùng giãn dòng đơn.
+        for (const line of decoded.text.split("\n")) {
+          children.push(
+            new Paragraph({ style: CODE_STYLE_ID, children: [new TextRun({ text: line })] })
+          );
+        }
+        if (decoded.truncated) {
+          children.push(noteParagraph(`[nội dung đã bị cắt bớt: ${name}]`));
+        }
+        continue;
+      }
 
       if (!RENDERABLE_MEDIA_TYPES.includes(attachment.mediaType)) {
         children.push(noteParagraph(`[tệp đính kèm: ${name}]`));

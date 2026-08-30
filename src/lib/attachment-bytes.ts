@@ -27,7 +27,7 @@ import { ATTACHMENTS_BUCKET } from "./storage-paths";
  */
 
 /**
- * Trần TỔNG dung lượng ảnh nhúng vào một bản xuất, dùng chung cho cả PDF lẫn
+ * Trần TỔNG dung lượng đính kèm đưa vào một bản xuất, dùng chung cho cả PDF lẫn
  * Word — và cũng là ngân sách tải về ở `downloadStoredAttachments`.
  *
  * Một nguồn duy nhất vì ba con số này phải bằng nhau: tải về nhiều hơn mức
@@ -72,6 +72,43 @@ export type PreparedAttachment = {
 const EMBEDDABLE_DIRECTLY = ["image/png", "image/jpeg"];
 
 /**
+ * Những kiểu mà NỘI DUNG là chữ, nên đưa thẳng vào tài liệu được.
+ *
+ * Khác ảnh (phải nhúng) và khác PDF (không nhét được vào một PDF khác): với ba
+ * kiểu này không có gì cản trở cả, chỉ là trước đây chưa ai viết. Bản xuất bỏ
+ * chúng đi là tự tạo một lỗ thủng ở đúng chỗ người dùng từng đính kèm gì đó.
+ */
+export const INLINABLE_TEXT_TYPES = ["text/plain", "text/markdown", "text/csv"];
+
+/**
+ * Trần số ký tự đưa vào tài liệu cho MỘT tệp văn bản.
+ *
+ * Một CSV vài megabyte đổ thẳng vào sẽ thành hàng chục nghìn dòng và làm Word
+ * không mở nổi. Cắt — nhưng chỗ gọi phải NÓI RÕ là đã cắt: im lặng cắt bớt là
+ * để người đọc tin rằng đó là toàn bộ nội dung.
+ */
+export const MAX_INLINED_TEXT_CHARS = 4000;
+
+/**
+ * Bytes của một tệp văn bản thành chuỗi đọc được, hoặc null.
+ *
+ * Trả null khi nội dung có byte NUL: đó là dấu hiệu chắc chắn của một tệp nhị
+ * phân bị khai nhầm kiểu, và đổ nó ra dạng chữ sẽ rải ký tự vô nghĩa khắp tài
+ * liệu. Thà lui về dòng chỉ-ghi-tên.
+ */
+export function decodeTextAttachment(
+  data: Buffer
+): { text: string; truncated: boolean } | null {
+  if (data.includes(0)) return null;
+
+  const full = data.toString("utf8");
+  if (full.length <= MAX_INLINED_TEXT_CHARS) {
+    return { text: full, truncated: false };
+  }
+  return { text: full.slice(0, MAX_INLINED_TEXT_CHARS), truncated: true };
+}
+
+/**
  * Đưa bytes về một định dạng nhúng được, hoặc null nếu không đưa được.
  *
  * PNG và JPEG đi qua NGUYÊN VẸN — không cho qua sharp, vì giải mã rồi mã hoá
@@ -87,6 +124,11 @@ async function prepareForEmbedding(
   mediaType: string
 ): Promise<PreparedAttachment | null> {
   if (EMBEDDABLE_DIRECTLY.includes(mediaType)) {
+    return { data, mediaType };
+  }
+
+  // Tệp văn bản đi qua nguyên vẹn: bytes CHÍNH LÀ nội dung, không phải đổi gì.
+  if (INLINABLE_TEXT_TYPES.includes(mediaType)) {
     return { data, mediaType };
   }
 
