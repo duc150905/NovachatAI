@@ -93,6 +93,33 @@ describe("buildChatDocx", () => {
     expect(xml).not.toContain("[tệp đính kèm: anh.png]");
   });
 
+  /**
+   * Đây là điểm của cả bước 5: ảnh nằm trên Storage, bytes đã được route tải
+   * sẵn, và nó phải được NHÚNG THẬT chứ không lui về dòng chữ.
+   *
+   * Bài ngay dưới là mặt còn lại — không có bytes thì phải lui về chữ. Hai bài
+   * đi theo cặp: chỉ một mình bài nào cũng xanh được với một cách cài đặt sai.
+   */
+  it("ảnh dạng Storage CÓ bytes tải sẵn thì được nhúng thật", async () => {
+    const path =
+      "11111111-1111-1111-1111-111111111111/33333333-3333-3333-3333-333333333333/44444444-4444-4444-4444-444444444444.png";
+    const buffer = await buildChatDocx({
+      title: "T",
+      createdAt: CREATED,
+      truncated: false,
+      messages: [
+        message({
+          attachments: [{ mediaType: "image/png", filename: "anh.png", path, bytes: 70 }],
+        }),
+      ],
+      storedBytes: new Map([[path, Buffer.from(PNG_1X1.split(",")[1], "base64")]]),
+    });
+    const xml = await bufferXml(buffer);
+
+    expect(xml).toContain("<w:drawing>");
+    expect(xml).not.toContain("[ảnh quá lớn, không nhúng: anh.png]");
+  });
+
   it("ảnh dạng Storage lui về dòng chữ, không làm vỡ tài liệu", async () => {
     const xml = await xmlOf([
       message({

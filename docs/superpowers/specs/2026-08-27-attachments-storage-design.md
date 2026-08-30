@@ -176,7 +176,11 @@ cùng lúc — và hỏng theo kiểu ảnh mất ở chỗ này, còn nguyên �
    tab mở lâu sẽ hiện toàn ảnh vỡ. Route cho `<img src>` một địa chỉ ổn định và
    ký lại ở mỗi lượt tải, hạn 60 giây, `Cache-Control: no-store` để trình duyệt
    không giữ lại lần chuyển hướng đã hết hạn.
-5. PDF và Word tải bytes từ Storage.
+5. PDF và Word tải bytes từ Storage. **XONG.** Route tải TRƯỚC rồi truyền một
+   map vào bộ dựng — cả hai bộ dựng đều đồng bộ nên không await giữa chừng
+   được. Trần 10MB giờ khai một nơi (`lib/attachment-bytes.ts`) và dùng chung
+   cho cả ngân sách tải lẫn mức nhúng; trước đó hai bộ xuất mỗi bên một hằng
+   riêng. Đo dung lượng bằng chính độ dài Buffer, không tin `attachment.bytes`.
 6. Trang `/share` ký URL qua policy `attachments_shared_select`.
 7. Đổi đường GHI sang upload — **cú bấm công tắc, làm sau cùng**.
 8. Script chuyển dữ liệu cũ.

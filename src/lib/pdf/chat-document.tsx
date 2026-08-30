@@ -1,6 +1,6 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { MessageAttachment } from "@/db/schema";
-import { attachmentBytes, attachmentSource } from "@/lib/attachment-source";
+import { attachmentBuffer, MAX_EMBEDDED_IMAGE_BYTES } from "@/lib/attachment-bytes";
 import { pdfStyles } from "./styles";
 import { renderMarkdown } from "./markdown-to-pdf";
 import { stripEmoji } from "./strip-emoji";
@@ -36,7 +36,8 @@ function formatDate(date: Date) {
  * từng nói trần này "chặn request nhiều ảnh giết request" — sai, và chính vì
  * sai nên việc route.tsx đọc không giới hạn số dòng đã lọt qua review trước.
  */
-const MAX_EMBEDDED_IMAGE_BYTES = 10 * 1024 * 1024;
+// Trần dung lượng ảnh nhúng nay khai ở @/lib/attachment-bytes, dùng chung với
+// bản Word và với ngân sách tải về — xem lý do ở đó.
 
 // react-pdf chỉ render được hai định dạng này. ACCEPTED_FILE_TYPES cho phép bảy
 // loại, nên năm loại còn lại (webp, pdf, txt, markdown, csv) phải có chỗ đứng
@@ -46,7 +47,10 @@ const RENDERABLE_MEDIA_TYPES = ["image/jpeg", "image/png"];
 type AttachmentDecision =
   | { kind: "unsupported"; name: string }
   | { kind: "over-cap"; name: string }
-  | { kind: "image"; url: string };
+  // Bytes THẬT, không phải URL. react-pdf nhận `{ data, format }` nên bỏ hẳn
+  // được một vòng mã hoá base64 — và quan trọng hơn, ảnh trên Storage vốn
+  // không có URL nào dùng được ở đây.
+  | { kind: "image"; data: Buffer; format: "png" | "jpg" };
 
 // Tính trước toàn bộ quyết định (nhúng ảnh / thay bằng chữ) cho MỌI tin nhắn,
 // trước khi JSX được dựng. eslint-plugin-react-hooks coi việc gán lại một biến
@@ -54,7 +58,10 @@ type AttachmentDecision =
 // dù ở đây các callback luôn chạy đồng bộ. Gom việc cộng dồn `embeddedBytes`
 // vào một hàm thuần, chạy trước và tách khỏi cây JSX, tránh cảnh báo đó mà
 // không đổi thứ tự hay kết quả tính trần dung lượng.
-function decideAttachments(messages: PdfMessage[]): AttachmentDecision[][] {
+function decideAttachments(
+  messages: PdfMessage[],
+  storedBytes: Map<string, Buffer>
+): AttachmentDecision[][] {
   let embeddedBytes = 0;
 
   return messages.map((message) =>
@@ -65,21 +72,29 @@ function decideAttachments(messages: PdfMessage[]): AttachmentDecision[][] {
         return { kind: "unsupported", name };
       }
 
-      // Dạng Storage chưa nhúng được: lấy bytes về là một lượt tải mạng,
-      // mà hàm này thuần và đồng bộ. Bước 5 đổi nó thành tải trước rồi truyền
-      // bytes vào đây. Tới lúc đó nhánh này vẫn là đường lui khi tải hỏng.
-      const source = attachmentSource(attachment);
-      if (source?.kind !== "data") {
+      // Bytes đã được tải sẵn trước khi dựng tài liệu (route gọi
+      // downloadStoredAttachments): hàm này thuần và đồng bộ, không có chỗ nào
+      // để await vào giữa lúc render.
+      //
+      // null = data URL hỏng, hoặc tệp Storage tải không về (lỗi mạng, hoặc đã
+      // chạm trần lúc tải). Cả hai đều rơi vào đúng nhánh chữ đã có sẵn.
+      const data = attachmentBuffer(attachment, storedBytes);
+      if (!data) {
         return { kind: "unsupported", name };
       }
 
-      const bytes = attachmentBytes(attachment);
-      if (embeddedBytes + bytes > MAX_EMBEDDED_IMAGE_BYTES) {
+      // Đo bằng chính độ dài Buffer, không tin `attachment.bytes` — trường đó
+      // do lượt ghi trước điền vào và thiếu ở mọi hàng dữ liệu cũ.
+      if (embeddedBytes + data.length > MAX_EMBEDDED_IMAGE_BYTES) {
         return { kind: "over-cap", name };
       }
 
-      embeddedBytes += bytes;
-      return { kind: "image", url: source.url };
+      embeddedBytes += data.length;
+      return {
+        kind: "image",
+        data,
+        format: attachment.mediaType === "image/png" ? "png" : "jpg",
+      };
     })
   );
 }
@@ -89,14 +104,17 @@ export function ChatDocument({
   createdAt,
   messages,
   truncated = false,
+  storedBytes = new Map(),
 }: {
   title: string;
   createdAt: Date;
   messages: PdfMessage[];
   /** true khi route.tsx đã cắt bớt tin nhắn vì vượt MAX_EXPORTED_MESSAGES. */
   truncated?: boolean;
+  /** Bytes của ảnh trên Storage, tải sẵn bởi route. Rỗng là hợp lệ. */
+  storedBytes?: Map<string, Buffer>;
 }) {
-  const attachmentDecisions = decideAttachments(messages);
+  const attachmentDecisions = decideAttachments(messages, storedBytes);
 
   return (
     <Document title={title} creationDate={createdAt}>
@@ -157,7 +175,13 @@ export function ChatDocument({
                 }
 
                 // eslint-disable-next-line jsx-a11y/alt-text -- Image là component PDF của @react-pdf/renderer, không phải thẻ <img> HTML — không có prop alt.
-                return <Image key={key} src={decision.url} style={pdfStyles.image} />;
+                return (
+                  <Image
+                    key={key}
+                    src={{ data: decision.data, format: decision.format }}
+                    style={pdfStyles.image}
+                  />
+                );
               })}
               {!isUser && <View style={pdfStyles.rule} />}
             </View>

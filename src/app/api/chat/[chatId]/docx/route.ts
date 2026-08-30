@@ -4,6 +4,10 @@ import { chats, messages as dbMessages } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import { buildChatDocx } from "@/lib/docx/chat-document";
+import {
+  downloadStoredAttachments,
+  MAX_EMBEDDED_IMAGE_BYTES,
+} from "@/lib/attachment-bytes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -93,6 +97,14 @@ export async function GET(
     const truncated = rows.length > MAX_EXPORTED_MESSAGES;
     const limitedRows = truncated ? rows.slice(0, MAX_EXPORTED_MESSAGES) : rows;
 
+    // Tải trước bytes của ảnh nằm trên Storage. Phải TRƯỚC khi dựng tài liệu:
+    // cả hai bộ dựng đều đồng bộ, không có chỗ nào để await vào giữa chừng.
+    // Ảnh còn ở dạng data URL không tốn lượt tải nào.
+    const storedBytes = await downloadStoredAttachments(
+      limitedRows.flatMap((row) => row.attachments ?? []),
+      MAX_EMBEDDED_IMAGE_BYTES
+    );
+
     const buffer = await buildChatDocx({
       title: chat.title,
       createdAt: chat.createdAt,
@@ -103,6 +115,7 @@ export async function GET(
         attachments: row.attachments,
       })),
       truncated,
+      storedBytes,
     });
 
     return new Response(new Uint8Array(buffer), {
