@@ -235,7 +235,22 @@ export default function ChatInput({
       showToast(`Và ${rejected.length - shown.length} tệp khác không thêm được.`);
     }
 
-    if (accepted.length > 0) onFilesSelect(accepted);
+    if (accepted.length > 0) {
+      onFilesSelect(accepted);
+
+      // TRẢ CON TRỎ VỀ Ô NHẬP. Không có dòng này thì đính kèm xong, gõ Enter
+      // không gửi được — và triệu chứng không hề chỉ về đây.
+      //
+      // Lý do: `onKeyDown` chỉ gắn trên textarea. Sau khi bấm nút kẹp giấy và
+      // chọn xong tệp, trình duyệt trả focus về CHÍNH NÚT ĐÓ, nên Enter là bấm
+      // lại nút kẹp giấy — hộp chọn tệp mở ra lần nữa, còn tin nhắn thì không
+      // đi đâu cả. Bấm nút gửi bằng chuột thì vẫn được, nên nhìn từ ngoài nó
+      // giống hệt "phím Enter hỏng".
+      //
+      // Đặt ở `addFiles` chứ không ở chỗ bấm nút: cả ba đường thêm tệp (nút kẹp
+      // giấy, kéo thả, dán) đều đi qua đây, và cả ba đều để focus ở nơi khác.
+      textareaRef.current?.focus();
+    }
   }, [pendingFiles, onFilesSelect, showToast]);
 
   /**
