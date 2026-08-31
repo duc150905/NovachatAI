@@ -53,7 +53,7 @@ afterAll(async () => {
 
 describe("setMessageFeedback", () => {
   it("người khác KHÔNG đặt được phản hồi lên tin nhắn của mình", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-cua-a");
 
     currentUserId = USER_B;
@@ -65,7 +65,7 @@ describe("setMessageFeedback", () => {
   });
 
   it("chủ sở hữu đặt được phản hồi", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-1");
 
     currentUserId = USER_A;
@@ -76,7 +76,7 @@ describe("setMessageFeedback", () => {
   });
 
   it("chuyển từ không thích sang thích thì XOÁ lý do cũ", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-2");
     currentUserId = USER_A;
 
@@ -93,7 +93,7 @@ describe("setMessageFeedback", () => {
   });
 
   it("bỏ dấu thì xoá cả hai cột", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-3");
     currentUserId = USER_A;
 
@@ -106,7 +106,7 @@ describe("setMessageFeedback", () => {
   });
 
   it("từ chối giá trị lạ trước khi ghi", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-4");
     currentUserId = USER_A;
 
@@ -121,7 +121,7 @@ describe("setMessageFeedback", () => {
   });
 
   it("cắt lý do quá dài xuống đúng trần dùng chung với ô nhập", async () => {
-    const { setMessageFeedback } = await import("@/app/chat/actions");
+    const { setMessageFeedback } = await import("@/app/chat/feedback-actions");
     await seedChat(USER_A, "msg-5");
     currentUserId = USER_A;
 

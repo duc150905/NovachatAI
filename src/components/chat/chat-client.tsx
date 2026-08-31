@@ -9,12 +9,15 @@ import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import type { MessageAttachment, MessageFeedback } from "@/db/schema";
-import { getChatMessages, setMessageFeedback } from "@/app/chat/actions";
+import { getChatMessages } from "@/app/chat/actions";
+import { setMessageFeedback } from "@/app/chat/feedback-actions";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { buildFeedbackMap } from "@/lib/feedback-map";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
 import { decideRetry } from "@/lib/chat-retry";
+import { createWriteQueue } from "@/lib/write-queue";
+import { retryOnce } from "@/lib/retry-once";
 import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 import { reportError } from "@/lib/report-error";
 
@@ -350,6 +353,10 @@ export default function ChatClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- CHỈ phụ thuộc chatId, không phải initialMessages — xem chú thích trên
   }, [chatId]);
 
+  // Một hàng đợi cho cả component, giữ qua mọi lần render: dựng lại ở mỗi lần
+  // render thì mỗi lượt bấm lại có hàng đợi riêng, tức là không xếp hàng gì cả.
+  const feedbackWrites = useRef(createWriteQueue()).current;
+
   const handleFeedback = useCallback(
     async (messageId: string, value: MessageFeedback | null, reason?: string) => {
       // `previous` và giá trị lạc quan của LƯỢT NÀY đều được đọc/ghi ngay trong
@@ -376,7 +383,21 @@ export default function ChatClient({
       });
 
       try {
-        await setMessageFeedback(messageId, value, reason);
+        // XẾP HÀNG THEO messageId, không gọi thẳng. Một lần bấm 👎 sinh ra HAI
+        // lệnh ghi — lệnh đầu "down, chưa có lý do" đi ngay lúc bấm, lệnh sau
+        // "down + lý do" đi khi người dùng chọn xong trong hộp thoại. Không
+        // xếp hàng thì lệnh đầu về đích sau lệnh sau sẽ ghi đè lý do về NULL:
+        // người dùng gõ xong, bấm gửi, thấy mọi thứ bình thường, và cái họ
+        // viết biến mất không dấu vết.
+        //
+        // THỬ LẠI MỘT LẦN vì một cuộc đua khác: thanh phản hồi hiện ra khi
+        // luồng trả lời đóng, mà hàng tin nhắn của trợ lý cũng được ghi đúng
+        // lúc đó. Câu trả lời rất ngắn thì cú bấm có thể tới trước, và người
+        // dùng nhận "không lưu được" cho một thao tác hợp lệ. Lệnh này là một
+        // UPDATE với đúng các giá trị đó nên gọi lại vô hại.
+        await feedbackWrites.run(messageId, () =>
+          retryOnce(() => setMessageFeedback(messageId, value, reason), { delayMs: 700 })
+        );
       } catch (error) {
         reportError("chat/phản hồi", error);
 
@@ -405,7 +426,7 @@ export default function ChatClient({
         showToast("Không lưu được phản hồi, thử lại sau.");
       }
     },
-    [showToast]
+    [feedbackWrites, showToast]
   );
 
   /**

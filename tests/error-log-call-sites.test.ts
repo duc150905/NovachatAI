@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { chats, errorLog, messages } from "@/db/schema";
+import { NotSignedInError } from "@/lib/action-errors";
 
 /**
  * Lỗi ghi được thì mới sửa được — nhưng chỉ khi đường đi tới `logError` thật sự
@@ -148,6 +149,27 @@ describe("trang mở một đoạn chat", () => {
     const rows = await logged();
     expect(rows).toHaveLength(1);
     expect(rows[0].context).toBe("chat/mở đoạn chat");
+  });
+});
+
+describe("trang đoạn chat với khách chưa đăng nhập", () => {
+  it("KHÔNG ghi hàng nào, chỉ đưa về trang đăng nhập", async () => {
+    // Layout của /chat và trang này dựng song song, nên khi proxy đã được nới
+    // ra (hỏng thì cho đi tiếp), một khách chưa đăng nhập vẫn chạy tới đây
+    // trước khi layout kịp chuyển hướng. Ghi log ở đó là biến một chuyện bình
+    // thường — phiên hết hạn — thành rác trong bảng lỗi, và ai cũng kích được.
+    getChatMessagesImpl = () => {
+      throw new NotSignedInError();
+    };
+    const { default: ChatPage } = await import("@/app/chat/[chatId]/page");
+
+    const loi = await ChatPage({ params: Promise.resolve({ chatId: "abc" }) }).then(
+      () => null,
+      (error: unknown) => error as { digest?: string }
+    );
+
+    expect(loi?.digest).toContain("/login");
+    expect(await logged()).toHaveLength(0);
   });
 });
 

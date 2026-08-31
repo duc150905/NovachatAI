@@ -103,7 +103,7 @@ describe("createSharedChat", () => {
   it("chép đúng tiêu đề và tin nhắn, theo đúng thứ tự", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat } = await import("@/app/chat/share-actions");
 
     const shareId = await createSharedChat(chatId);
 
@@ -119,7 +119,7 @@ describe("createSharedChat", () => {
   it("KHÔNG chép like/dislike ra bản công khai", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat } = await import("@/app/chat/share-actions");
 
     const shareId = await createSharedChat(chatId);
 
@@ -136,7 +136,7 @@ describe("createSharedChat", () => {
   it("không chia sẻ được đoạn chat của người khác", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat } = await import("@/app/chat/share-actions");
 
     currentUserId = USER_B;
     await expect(createSharedChat(chatId)).rejects.toThrow();
@@ -148,7 +148,7 @@ describe("createSharedChat", () => {
   it("sửa tin nhắn trong đoạn chat gốc KHÔNG làm đổi bản đã chia sẻ", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat } = await import("@/app/chat/share-actions");
     const shareId = await createSharedChat(chatId);
 
     // Đúng thứ api/chat/route.ts làm khi người dùng sửa một tin nhắn cũ:
@@ -170,7 +170,7 @@ describe("createSharedChat", () => {
   it("bấm chia sẻ hai lần tạo ra hai link khác nhau", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat } = await import("@/app/chat/share-actions");
 
     const first = await createSharedChat(chatId);
     const second = await createSharedChat(chatId);
@@ -184,7 +184,7 @@ describe("getSharedChats", () => {
   it("chỉ trả link của chính mình", async () => {
     currentUserId = USER_A;
     const chatA = await seedConversation(USER_A);
-    const { createSharedChat, getSharedChats } = await import("@/app/chat/actions");
+    const { createSharedChat, getSharedChats } = await import("@/app/chat/share-actions");
     await createSharedChat(chatA);
 
     currentUserId = USER_B;
@@ -204,7 +204,7 @@ describe("deleteSharedChat", () => {
   it("người khác KHÔNG xoá được link của mình", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat, deleteSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat, deleteSharedChat } = await import("@/app/chat/share-actions");
     const shareId = await createSharedChat(chatId);
 
     currentUserId = USER_B;
@@ -220,7 +220,7 @@ describe("deleteSharedChat", () => {
   it("chủ sở hữu xoá được link của mình", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
-    const { createSharedChat, deleteSharedChat } = await import("@/app/chat/actions");
+    const { createSharedChat, deleteSharedChat } = await import("@/app/chat/share-actions");
     const shareId = await createSharedChat(chatId);
 
     await deleteSharedChat(shareId);
@@ -233,7 +233,7 @@ describe("deleteAllSharedChats", () => {
   it("chỉ xoá link của người gọi, không đụng của người khác", async () => {
     currentUserId = USER_A;
     const chatA = await seedConversation(USER_A);
-    const { createSharedChat, deleteAllSharedChats } = await import("@/app/chat/actions");
+    const { createSharedChat, deleteAllSharedChats } = await import("@/app/chat/share-actions");
     await createSharedChat(chatA);
     await createSharedChat(chatA);
 

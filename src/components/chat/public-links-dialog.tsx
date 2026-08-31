@@ -8,7 +8,7 @@ import {
   deleteSharedChat,
   getSharedChats,
   type SharedChatSummary,
-} from "@/app/chat/actions";
+} from "@/app/chat/share-actions";
 import { useIsMounted } from "@/hooks/use-is-mounted";
 import ConfirmDialog from "./confirm-dialog";
 
