@@ -65,6 +65,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - `/chat/errors` is owner-only via `isOwner` + `notFound()` — never 403, which would confirm the page exists. It prunes rows older than 30 days on load (there is no cron), groups in SQL (`DISTINCT ON` + window functions), and marks rows seen **after** reading them.
 - `countUnseenErrors` returns 0 instead of throwing for non-owners, and `chat/layout.tsx` wraps it in try/catch: it runs on every chat page, so a failure there would break the whole app over a badge.
 
+# Testing the UI layer
+
+- Vitest runs in the `node` environment by default and that has not changed. Component tests opt in **per file** with a `// @vitest-environment jsdom` docblock on line 1 (`tests/chat-input.test.tsx` is the first). jsdom builds a whole fake DOM per test file, and the ~50 pure test files have no reason to pay for that.
+- The include pattern is `tests/**/*.test.{ts,tsx}` — a component test must be `.tsx` or it is silently not collected.
+- jsdom exists because two real bugs walked through 508 passing tests: pressing Enter with only an attachment did nothing, and focus did not return to the textarea after picking a file. Neither was reachable from a pure function — the first lived in *one of two call sites not using the shared expression*, the second in browser focus behaviour.
+- **Know what jsdom cannot do.** It does not open the OS file dialog, so it cannot reproduce the actual root cause of the focus bug (the browser returns focus to the paperclip button). What the test pins is the **contract of the fix**: after files are added, the caret is in the textarea. Delete the `focus()` call and it goes red. Write component tests against contracts you control, not against browser behaviour you are only guessing at.
+- Every component test in this project must be proved by breaking the production code and watching it go red. Both bugs above were replayed exactly that way before the tests were trusted.
+
 # Conventions
 
 - Server actions live next to their route (`src/app/(auth)/actions.ts`, `src/app/chat/actions.ts`) and are guarded by an auth check (`getRequiredUser()` or `supabase.auth.getUser()`). New actions must follow the same guard pattern.
