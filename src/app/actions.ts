@@ -1,6 +1,8 @@
 "use server";
 
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { allowAnonymousReport } from "@/lib/anon-report-gate";
 import { logError } from "@/lib/error-log";
 
 /**
@@ -17,19 +19,20 @@ import { logError } from "@/lib/error-log";
  * thật, gọi được bằng curl, nên mọi thứ đi vào đây đều là dữ liệu của người
  * lạ. Ba lớp chắn, theo đúng thứ tự đó:
  *
- *   1. PHẢI đăng nhập. Không có lớp này thì ai cũng bơm được rác vào bảng log
- *      cho tới khi nó vô dụng — mà bảng log vô dụng thì đúng bằng không có.
+ *   1. Đăng nhập, HOẶC nằm dưới trần theo IP dành cho người ẩn danh (xem
+ *      `@/lib/anon-report-gate`). Không có lớp nào thì ai cũng bơm được rác vào
+ *      bảng log cho tới khi nó vô dụng — mà bảng log vô dụng thì đúng bằng
+ *      không có.
  *   2. Nhãn ngữ cảnh LUÔN bị đóng dấu `client/`. Không đóng dấu thì một
  *      request tự ghép tay rải được hàng mang nhãn "api/chat", và bảng log
  *      không còn phân biệt nổi lỗi máy chủ thật với lỗi bịa.
  *   3. Nhãn bị cắt ngắn và bỏ xuống dòng: nó hiện thành một cột trên trang xem
  *      lỗi, và một chuỗi 10.000 ký tự ở đó làm cả bảng không đọc nổi.
  *
- * Cái giá của lớp 1: lỗi xảy ra lúc CHƯA đăng nhập (trang login, lỗi OAuth)
- * không vào được bảng, vẫn chỉ có console.error như trước. Đó là đánh đổi có
- * chủ ý — mở cửa cho người ẩn danh ghi vào database là cái giá đắt hơn. Nếu
- * sau này lỗi đăng nhập trở thành điểm mù thật sự, hướng đúng là một trần
- * theo IP dựng trên `usage_counters`, không phải bỏ lớp này đi.
+ * Lớp 1 từng là "PHẢI đăng nhập", không có ngoại lệ. Đã đổi, và lý do đáng ghi
+ * lại: trang chia sẻ công khai `/share/[shareId]` gần như luôn được xem bởi
+ * người không có tài khoản, nên với quy tắc cũ thì trang đó hỏng là hoàn toàn
+ * vô hình. Trần theo IP là cách mở cửa mà vẫn đóng được đường bơm rác.
  */
 
 /** Trần độ dài nhãn ngữ cảnh do client gửi. Đủ mô tả, không đủ phá bảng. */
@@ -64,7 +67,24 @@ export async function reportClientError({
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return;
+
+    // Người CHƯA đăng nhập vẫn được ghi, nhưng có trần theo IP.
+    //
+    // Bản đầu từ chối thẳng, và cái giá của nó lớn hơn tôi tưởng lúc đó: trang
+    // chia sẻ công khai `/share/[shareId]` gần như luôn được xem bởi người
+    // không có tài khoản, nên trang đó hỏng là hoàn toàn vô hình — người xem
+    // cũng chẳng có cách nào báo cho chủ app.
+    //
+    // Thứ giữ cho cửa này không thành chỗ bơm rác là `allowAnonymousReport`.
+    // KHÔNG cần thêm phép kiểm cùng-origin: Next đã so `Origin` với `Host` cho
+    // mọi server action và huỷ request nếu lệch.
+    if (!user) {
+      // `x-forwarded-for` có thể là một chuỗi nhiều IP (client, rồi từng proxy).
+      // Phần tử ĐẦU là client; lấy phần tử cuối là đo chính hạ tầng của mình.
+      const forwarded = (await headers()).get("x-forwarded-for");
+      const ip = forwarded?.split(",")[0]?.trim() || null;
+      if (!(await allowAnonymousReport(ip))) return;
+    }
 
     const label = (context ?? "")
       .replace(/\s+/g, " ")
@@ -82,7 +102,7 @@ export async function reportClientError({
       delete error.stack;
     }
 
-    await logError(`client/${label || "không rõ"}`, error, { userId: user.id, detail });
+    await logError(`client/${label || "không rõ"}`, error, { userId: user?.id ?? null, detail });
   } catch {
     // Không bao giờ ném: chỗ gọi là một khối catch trong trình duyệt, và một
     // promise bị reject ở đó biến lỗi đã xử lý thành lỗi chưa xử lý.

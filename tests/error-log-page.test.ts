@@ -135,6 +135,80 @@ describe("getErrorLogEntries", () => {
   });
 });
 
+describe("gợi ý nối hàng client với hàng server", () => {
+  const LUC = new Date("2026-08-30T10:00:00Z");
+
+  it("chỉ ra hàng của cùng người dùng xảy ra sát giờ", async () => {
+    // Khi một server action hỏng, phía client ghi một hàng kèm digest còn phía
+    // server ghi một hàng kèm nguyên nhân thật. Chúng KHÔNG nối được bằng
+    // digest — Next sinh digest sau khi mình đã bắt lỗi. Nhưng cả hai hàng đều
+    // có sẵn user_id và thời điểm, và đó là đủ cho một GỢI Ý.
+    await seedError({
+      fingerprint: "client",
+      context: "client/thanh bên/xoá đoạn chat",
+      message: "Server error — digest=1a2b",
+      userId: OWNER,
+      occurredAt: LUC,
+    });
+    await seedError({
+      fingerprint: "server",
+      context: "chat/xoá đoạn chat",
+      message: "database không trả lời",
+      userId: OWNER,
+      occurredAt: new Date(LUC.getTime() + 2000),
+    });
+
+    const groups = await (await actions()).getErrorLogEntries();
+    const cua_client = groups.find((g) => g.fingerprint === "client");
+
+    expect(cua_client?.related?.context).toBe("chat/xoá đoạn chat");
+    expect(cua_client?.related?.message).toContain("database không trả lời");
+  });
+
+  it("KHÔNG gợi ý khi cách nhau quá xa", async () => {
+    await seedError({ fingerprint: "a", userId: OWNER, occurredAt: LUC });
+    await seedError({
+      fingerprint: "b",
+      userId: OWNER,
+      occurredAt: new Date(LUC.getTime() + 60_000),
+    });
+
+    const groups = await (await actions()).getErrorLogEntries();
+
+    expect(groups.every((g) => g.related === null)).toBe(true);
+  });
+
+  it("KHÔNG gợi ý khi là hai người khác nhau", async () => {
+    // Hai người cùng gặp lỗi trong cùng một giây là chuyện thường; nối chúng
+    // lại là bịa ra một mối liên hệ không có.
+    await seedError({ fingerprint: "a", userId: OWNER, occurredAt: LUC });
+    await seedError({
+      fingerprint: "b",
+      userId: NGUOI_KHAC,
+      occurredAt: new Date(LUC.getTime() + 1000),
+    });
+
+    const groups = await (await actions()).getErrorLogEntries();
+
+    expect(groups.every((g) => g.related === null)).toBe(true);
+  });
+
+  it("KHÔNG gợi ý khi không biết đó là ai", async () => {
+    // Hàng không có user_id (lỗi ẩn danh, lỗi của proxy) không nối được với gì
+    // cả — trùng thời điểm với một hàng khác không nói lên điều gì.
+    await seedError({ fingerprint: "a", userId: null, occurredAt: LUC });
+    await seedError({
+      fingerprint: "b",
+      userId: null,
+      occurredAt: new Date(LUC.getTime() + 1000),
+    });
+
+    const groups = await (await actions()).getErrorLogEntries();
+
+    expect(groups.every((g) => g.related === null)).toBe(true);
+  });
+});
+
 describe("countUnseenErrors", () => {
   it("chỉ đếm những lần chưa xem", async () => {
     await seedError({ seen: true });

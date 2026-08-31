@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { errorLog } from "@/db/schema";
+import { ANON_REPORTS_PER_HOUR } from "@/lib/anon-report-gate";
 
 /**
  * Lỗi phía trình duyệt không tự đi được vào database — client không có kết nối
@@ -10,6 +11,12 @@ import { errorLog } from "@/db/schema";
  */
 
 let currentUser: { id: string } | null = null;
+
+// IP giả cho phần trần theo IP. Header thật do Vercel đặt.
+let forwardedFor: string | null = "1.2.3.4";
+vi.mock("next/headers", () => ({
+  headers: async () => ({ get: (name: string) => (name === "x-forwarded-for" ? forwardedFor : null) }),
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -28,6 +35,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetTables();
   currentUser = { id: USER_A };
+  forwardedFor = "1.2.3.4";
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -89,14 +97,40 @@ describe("reportClientError", () => {
     expect(row.message).toContain("digest=1a2b3c");
   });
 
-  it("không ghi gì khi chưa đăng nhập", async () => {
-    // Cửa này mở ra internet. Cho người chưa đăng nhập ghi nghĩa là ai cũng bơm
-    // được rác vào bảng log cho tới khi nó vô dụng.
+  it("VẪN ghi cho người chưa đăng nhập, nhưng không gắn ai vào", async () => {
+    // Đổi so với bản đầu, có chủ ý: trang chia sẻ công khai gần như luôn được
+    // xem bởi người không có tài khoản, nên nếu bỏ qua họ thì trang đó hỏng là
+    // hoàn toàn vô hình. Thứ giữ cho cửa này không thành chỗ bơm rác là TRẦN
+    // THEO IP ở bài kế tiếp, không phải việc từ chối thẳng.
     currentUser = null;
 
-    await report({ context: "thanh bên", message: "spam" });
+    await report({ context: "trang chia sẻ", message: "hỏng khi dựng trang" });
 
-    expect(await rows()).toHaveLength(0);
+    const [row] = await rows();
+    expect(row.context).toBe("client/trang chia sẻ");
+    expect(row.userId).toBeNull();
+  });
+
+  it("thôi ghi khi một IP ẩn danh vượt trần trong giờ đó", async () => {
+    currentUser = null;
+
+    for (let i = 0; i < ANON_REPORTS_PER_HOUR; i++) {
+      await report({ context: "trang chia sẻ", message: `lỗi ${i}` });
+    }
+    await report({ context: "trang chia sẻ", message: "giọt tràn ly" });
+
+    expect(await rows()).toHaveLength(ANON_REPORTS_PER_HOUR);
+  });
+
+  it("người ĐÃ đăng nhập không bị trần ẩn danh chạm tới", async () => {
+    // Trần đó để chặn người lạ, không phải để bóp người dùng thật.
+    currentUser = { id: USER_A };
+
+    for (let i = 0; i < ANON_REPORTS_PER_HOUR + 3; i++) {
+      await report({ context: "thanh bên", message: `lỗi ${i}` });
+    }
+
+    expect(await rows()).toHaveLength(ANON_REPORTS_PER_HOUR + 3);
   });
 
   it("không ném khi chưa đăng nhập, vì chỗ gọi đang nằm trong catch", async () => {
