@@ -142,6 +142,8 @@ export type SharedMessage = {
   role: "system" | "user" | "assistant" | "tool";
   content: string;
   attachments: MessageAttachment[] | null;
+  /** Nguồn tra cứu web, chép cứng lúc tạo link — xem `createSharedChat`. */
+  sources: MessageSource[] | null;
   createdAt: string;
 };
 

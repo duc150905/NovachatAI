@@ -42,6 +42,10 @@ export async function createSharedChat(chatId: string): Promise<string> {
       role: row.role,
       content: row.content,
       attachments: row.attachments ?? null,
+      // Cột mới KHÔNG tự đi theo vì phần chép này liệt kê từng trường một —
+      // chủ ý đó chặn việc rò cột mới ra trang công khai, nhưng cũng có nghĩa
+      // là mỗi thứ muốn ra ngoài đều phải thêm bằng tay.
+      sources: row.sources ?? null,
       createdAt: row.createdAt.toISOString(),
     }));
 

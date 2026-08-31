@@ -76,6 +76,32 @@ export default async function SharedChatPage({
               <div className="text-[15px] leading-relaxed break-words">
                 <MarkdownContent>{message.content}</MarkdownContent>
               </div>
+
+              {/* Nguồn tra cứu web. Đây là BẢN CHÉP THỨ HAI của khối chip trong
+                  `chat-message.tsx`, và nó có chủ ý: trang chia sẻ cố tình
+                  không dùng chung ChatMessage vì ở đây không có nút phản hồi,
+                  nút tạo lại hay ô sửa — gộp lại chỉ để tránh chép mười dòng
+                  sẽ kéo cả bộ máy đó sang một trang công khai không đăng nhập.
+                  Đổi khối này thì nhớ đổi cả bên kia. */}
+              {message.sources && message.sources.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[12px]" style={{ color: "var(--nc-sb-muted)" }}>
+                    Nguồn
+                  </span>
+                  {message.sources.map((nguon) => (
+                    <a
+                      key={nguon.url}
+                      href={nguon.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[12px] rounded-full border px-2 py-0.5 transition-colors hover:bg-nc-popup-hover"
+                      style={{ borderColor: "var(--nc-popup-border)" }}
+                    >
+                      {nguon.title}
+                    </a>
+                  ))}
+                </div>
+              )}
             </article>
           ))}
         </div>
