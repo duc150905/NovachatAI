@@ -104,6 +104,21 @@ export default function ChatInput({
   const dragDepth = useRef(0);
 
   const trimmedInput = input.trim();
+  const hasAttachments = pendingFiles.length > 0;
+
+  /**
+   * Có gì để gửi hay không — MỘT nguồn duy nhất cho cả nút gửi lẫn phím Enter.
+   *
+   * Hai chỗ đó từng khai luật riêng và đã lệch nhau thật: nút xét "có chữ HOẶC
+   * có tệp", còn Enter chỉ xét chữ. Hệ quả là đính kèm một tệp rồi gõ Enter thì
+   * không có gì xảy ra, trong khi bấm nút thì gửi được — người dùng không có
+   * cách nào đoán ra vì sao.
+   *
+   * Nó lệch vì lịch sử: luật của Enter viết từ lúc chưa có tính năng đính kèm
+   * (c947350), còn luật của nút được cập nhật khi thêm tính năng đó (98ca474).
+   * Một biến chung là cách duy nhất để lần sau chúng không thể lệch nữa.
+   */
+  const hasSomethingToSend = trimmedInput.length > 0 || hasAttachments;
 
   // Auto-resize textarea
   useEffect(() => {
@@ -117,7 +132,7 @@ export default function ChatInput({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       if (isUploading) return;
-      if (trimmedInput || isLoading) formRef.current?.requestSubmit();
+      if (hasSomethingToSend || isLoading) formRef.current?.requestSubmit();
     }
   };
 
@@ -323,7 +338,6 @@ export default function ChatInput({
     addFiles(named);
   };
 
-  const hasAttachments = pendingFiles.length > 0;
 
   return (
     // pb-4 (16px) chứ không phải pb-5: khoảng này giờ nằm DƯỚI dòng miễn trừ, và
@@ -490,15 +504,15 @@ export default function ChatInput({
           ) : (
             <button
               type="submit"
-              disabled={!trimmedInput && !hasAttachments}
+              disabled={!hasSomethingToSend}
               className="w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition-all disabled:pointer-events-none disabled:opacity-40 hover:opacity-90 active:scale-95"
               style={{
-                backgroundImage: (trimmedInput || hasAttachments)
+                backgroundImage: hasSomethingToSend
                   ? "linear-gradient(135deg, #8B5CF6 0%, #6366F1 50%, #3B82F6 100%)"
                   : "none",
-                backgroundColor: (trimmedInput || hasAttachments) ? "transparent" : "var(--nc-sidebar-hover)",
-                color: (trimmedInput || hasAttachments) ? "white" : "var(--nc-sidebar-muted)",
-                boxShadow: (trimmedInput || hasAttachments) ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
+                backgroundColor: hasSomethingToSend ? "transparent" : "var(--nc-sidebar-hover)",
+                color: hasSomethingToSend ? "white" : "var(--nc-sidebar-muted)",
+                boxShadow: hasSomethingToSend ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
               }}
               title="Gửi"
             >
