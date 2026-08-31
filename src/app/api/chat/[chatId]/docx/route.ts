@@ -118,6 +118,10 @@ export async function GET(
         role: row.role,
         content: row.content,
         attachments: row.attachments,
+        // Mối nối. Bộ dựng biết in nguồn, hàng database có nguồn — thiếu dòng
+        // này thì cả hai đầu vẫn đúng mà bản xuất vẫn trống, đúng hình dạng lỗi
+        // của vụ `attachmentSizes` trong AGENTS.md.
+        sources: row.sources,
       })),
       truncated,
       storedBytes,

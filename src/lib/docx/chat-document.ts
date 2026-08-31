@@ -8,7 +8,7 @@ import {
   Table,
   TextRun,
 } from "docx";
-import type { MessageAttachment } from "@/db/schema";
+import type { MessageAttachment, MessageSource } from "@/db/schema";
 import {
   attachmentBuffer,
   decodeTextAttachment,
@@ -27,6 +27,8 @@ export type DocxMessage = {
   role: string;
   content: string;
   attachments?: MessageAttachment[] | null;
+  /** Nguồn tra cứu web. Thiếu hoặc rỗng thì không in mục Nguồn nào. */
+  sources?: MessageSource[] | null;
 };
 
 /**
@@ -201,6 +203,22 @@ export async function buildChatDocx({
 
     if (message.content.trim()) {
       children.push(...renderMarkdownToDocx(message.content, listInstance));
+    }
+
+    // Nguồn tra cứu web, đặt CUỐI câu trả lời — cùng chỗ với trên màn hình.
+    //
+    // Chỉ in TÊN MIỀN, không in URL: địa chỉ Google trả về là link chuyển tiếp
+    // dài loằng ngoằng và giống hệt nhau ở mọi nguồn, in ra giấy thì vừa chiếm
+    // chỗ vừa không bấm được.
+    if (message.sources?.length) {
+      children.push(
+        new Paragraph({
+          children: [
+            new TextRun({ text: "Nguồn: ", bold: true }),
+            new TextRun({ text: message.sources.map((nguon) => nguon.title).join(", ") }),
+          ],
+        })
+      );
     }
   }
 
