@@ -392,6 +392,13 @@ export default function ChatMessages({
                   filename: part.filename,
                   url: part.url,
                 })),
+                // Nguồn tra cứu web đi cùng đường với tệp đính kèm: cả hai đều
+                // là part chuẩn của UIMessage, cả hai đều được `toUIMessage`
+                // dựng lại khi tải trang, nên chỗ này không cần biết tin nhắn
+                // đến từ luồng hay từ database.
+                sources: msg.parts
+                  .filter((part) => part.type === "source-url")
+                  .map((part) => ({ url: part.url, title: part.title ?? part.url })),
               }}
               isLast={isLast}
               isLoading={isLoading}

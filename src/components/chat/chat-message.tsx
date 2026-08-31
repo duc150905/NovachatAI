@@ -29,6 +29,8 @@ interface Message {
   isStreaming?: boolean;
   model?: string | null;
   attachments?: { mediaType: string; filename?: string; url: string }[];
+  /** Nguồn tra cứu web. Thiếu hoặc rỗng nghĩa là lượt đó không tra cứu gì. */
+  sources?: { url: string; title: string }[];
 }
 
 interface ChatMessageProps {
@@ -400,6 +402,32 @@ function ChatMessage({
           >
             <MarkdownContent>{markdownSource}</MarkdownContent>
           </div>
+
+          {/* Nguồn tra cứu web. Nhãn là TÊN MIỀN, không phải URL: Google trả về
+              link chuyển tiếp của chính họ, nên in địa chỉ ra thì người đọc chỉ
+              thấy "vertexaisearch.cloud.google.com" ở mọi nguồn.
+
+              Hiện HẾT, không cắt bớt — đo thực tế Google chỉ trả về vài nguồn,
+              và cắt bớt là bỏ đi đúng thứ người ta cần để kiểm chứng. */}
+          {message.sources && message.sources.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[12px]" style={{ color: "var(--nc-sidebar-muted)" }}>
+                Nguồn
+              </span>
+              {message.sources.map((nguon) => (
+                <a
+                  key={nguon.url}
+                  href={nguon.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[12px] rounded-full border px-2 py-0.5 transition-colors hover:bg-nc-popup-hover"
+                  style={{ borderColor: "var(--nc-popup-border)" }}
+                >
+                  {nguon.title}
+                </a>
+              ))}
+            </div>
+          )}
 
           {/* Feedback bar — chỉ hiện khi đã hiện xong chữ, tránh nút nhấp nháy
               rồi lại đổi vị trí khi phần chữ còn lại hiện nốt */}
