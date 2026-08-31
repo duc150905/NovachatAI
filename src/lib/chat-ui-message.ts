@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import type { MessageAttachment, MessageFeedback } from "@/db/schema";
+import type { MessageAttachment, MessageFeedback, MessageSource } from "@/db/schema";
 import { attachmentHref } from "@/lib/attachment-source";
 
 /**
@@ -20,6 +20,8 @@ export interface DBMessage {
   createdAt: Date;
   feedback?: MessageFeedback | null;
   feedbackReason?: string | null;
+  /** Nguồn tra cứu web. NULL/thiếu nghĩa là lượt đó không có nguồn nào. */
+  sources?: MessageSource[] | null;
   model?: string | null;
 }
 
@@ -62,6 +64,15 @@ export function toUIMessage(m: DBMessage): UIMessage {
           },
         ];
       }),
+      // Dựng lại nguồn để một câu trả lời cũ vẫn kiểm chứng được sau khi tải
+      // lại trang. `sourceId` chỉ cần duy nhất trong phạm vi một tin nhắn, mà
+      // URL đã đủ làm khoá — `messageSources` đã lọc trùng trước khi ghi.
+      ...(m.sources ?? []).map((nguon) => ({
+        type: "source-url" as const,
+        sourceId: nguon.url,
+        url: nguon.url,
+        title: nguon.title,
+      })),
     ],
   };
 }
