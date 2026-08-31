@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
-import { uploadAttachments } from "@/lib/upload-attachment";
 import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
@@ -11,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { useMessageFeedback } from "@/hooks/use-message-feedback";
 import { useOlderMessages } from "@/hooks/use-older-messages";
+import { useMessageComposer } from "@/hooks/use-message-composer";
 import {
   isChatUIMessage,
   toUIMessage,
@@ -120,8 +120,6 @@ export default function ChatClient({
   // để biết vì sao hai trường hợp đó KHÔNG giống nhau ở component này).
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const titleRefreshTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [input, setInput] = useState("");
-  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
 
   // Bậc chất lượng sống trong một kho ở MODULE-LEVEL (src/hooks/use-model-tier.ts),
   // không phải useState + useEffect đọc localStorage. Lý do không chỉ để tránh
@@ -281,14 +279,6 @@ export default function ChatClient({
     showToast,
   });
 
-  /**
-   * Tệp đang bay lên Storage.
-   *
-   * GIỮ RIÊNG, không gộp vào `isLoading`. Gộp thì nút gửi biến thành nút Dừng
-   * trong lúc nạp tệp — mà `stop()` của AI SDK lúc đó không có luồng nào để
-   * dừng, nên người dùng bấm vào và không có gì xảy ra.
-   */
-  const [isUploading, setIsUploading] = useState(false);
 
   const { hasOlder, isLoadingOlder, olderError, loadOlderMessages } = useOlderMessages({
     chatId,
@@ -298,52 +288,14 @@ export default function ChatClient({
   });
 
   const isLoading = status === "submitted" || status === "streaming";
-  //  hàm gửi tin nhắn thật sự (được handleSubmit của ChatInput gọi)
-  const submitText = useCallback(
-    async (text: string, filesOverride?: File[]) => {
-      const trimmedText = text.trim();
-      // `filesOverride` dùng cho tệp bàn giao từ trang /chat: truyền thẳng vào
-      // thay vì set state rồi gọi lại, vì hàm này đã "chụp" lại `pendingFiles`
-      // từ lúc được tạo — set state xong gọi ngay vẫn đọc phải mảng cũ.
-      const filesToSend = filesOverride ?? pendingFiles;
-      if ((!trimmedText && filesToSend.length === 0) || isLoading || isUploading) return;
-
-      if (filesToSend.length > 0) {
-        // Nạp tệp lên TRƯỚC khi dọn ô nhập. Dọn trước rồi nạp hỏng là người
-        // dùng mất cả câu vừa gõ lẫn tệp vừa chọn, và không có gì lấy lại được.
-        setIsUploading(true);
-        let parts;
-        try {
-          parts = await uploadAttachments(filesToSend, chatId);
-        } catch (error) {
-          reportError("chat/nạp tệp đính kèm", error);
-          showToast(
-            error instanceof Error ? error.message : "Không tải lên được tệp đính kèm."
-          );
-          return;
-        } finally {
-          setIsUploading(false);
-        }
-
-        setInput("");
-        if (!filesOverride) setPendingFiles([]);
-
-        // `sendMessage` không nhận `text` rỗng, nên gửi kèm tệp không lời nhắn
-        // phải bỏ hẳn trường text ra.
-        if (trimmedText) {
-          sendMessage({ text: trimmedText, files: parts }, { body: { tier: getModelTier() } });
-        } else {
-          sendMessage({ files: parts }, { body: { tier: getModelTier() } });
-        }
-        return;
-      }
-
-      setInput("");
-      if (!filesOverride) setPendingFiles([]);
-      sendMessage({ text: trimmedText }, { body: { tier: getModelTier() } });
-    },
-    [isLoading, isUploading, pendingFiles, sendMessage, chatId, showToast]
-  );
+  const {
+    input,
+    setInput,
+    pendingFiles,
+    setPendingFiles,
+    isUploading,
+    submitText,
+  } = useMessageComposer({ chatId, isLoading, sendMessage, showToast });
 
   // `messages` đổi theo từng token khi đang stream. Giữ nó trong ref để
   // handleEditMessage có tham chiếu ổn định, nhờ đó memo của ChatMessage
@@ -399,7 +351,12 @@ export default function ChatClient({
     // thao tác người dùng nào để móc vào: điều kiện kích hoạt là trang được mở
     // kèm `?prompt=`, nên buộc phải nằm trong effect. `didSendInitialPrompt`
     // bảo đảm chỉ chạy đúng một lần.
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- xem ghi chú trên
+    //
+    // Dòng `eslint-disable react-hooks/set-state-in-effect` từng nằm ở đây đã
+    // được bỏ vì luật đó KHÔNG còn kêu: `submitText` nay đến từ một hook nên
+    // luật không nhìn thấy lệnh đặt state bên trong nó nữa. Nguy cơ thì vẫn y
+    // nguyên — effect này vẫn kích hoạt một chuỗi đặt state — chỉ là công cụ
+    // hết thấy. Đừng đọc việc luật im lặng thành việc vấn đề đã biến mất.
     submitText(promptParam ?? "", handedOverFiles.length > 0 ? handedOverFiles : undefined);
     window.history.replaceState({}, "", window.location.pathname);
   }, [promptParam, submitText, initialMessages.length]);
