@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getChatMessages } from "../actions";
 import ChatClient from "@/components/chat/chat-client";
 import { logError } from "@/lib/error-log";
+import { NotSignedInError } from "@/lib/action-errors";
 
 interface ChatPageProps {
   params: Promise<{ chatId: string }>;
@@ -22,6 +23,12 @@ export default async function ChatPage({ params }: ChatPageProps) {
   try {
     page = await getChatMessages(chatId);
   } catch (error) {
+    // Chưa đăng nhập là chuyện bình thường, không phải app hỏng: phiên hết hạn
+    // là đủ. Nó tới được đây vì layout của /chat và trang này dựng song song,
+    // nên trang có thể chạy trước lần chuyển hướng của layout. Ghi log ở đây
+    // là rải rác vào bảng đúng thứ ai cũng kích được.
+    if (error instanceof NotSignedInError) redirect("/login");
+
     // Ghi TRƯỚC khi chuyển hướng, và await hẳn hoi: `redirect` hoạt động bằng
     // cách ném ra một lỗi điều khiển, nên mọi thứ sau nó không bao giờ chạy.
     //

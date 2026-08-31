@@ -51,16 +51,18 @@ async function rows() {
 }
 
 describe("proxy hỏng", () => {
-  it("ghi lại lỗi rồi VẪN ném tiếp", async () => {
-    // Ném tiếp chứ không nuốt: nuốt ở đây nghĩa là phiên đăng nhập không được
-    // làm mới mà request vẫn đi tiếp như bình thường — hỏng im lặng ở đúng
-    // tầng canh cửa.
+  it("ghi lại lỗi rồi CHO REQUEST ĐI TIẾP thay vì 500 cả app", async () => {
+    // Supabase Auth chết mà proxy ném tiếp thì MỌI trang đều trắng, kể cả
+    // trang công khai. Cho đi tiếp thì người dùng gặp màn hình đăng nhập —
+    // vì chốt chặn thật nằm ở layout của /chat (xem tests/chat-layout.test.ts),
+    // không phải ở đây. Hai lớp, và lớp còn lại không phụ thuộc vào lớp này.
     sessionImpl = async () => {
       throw new Error("Supabase không trả lời");
     };
 
-    await expect(goi()).rejects.toThrow("Supabase không trả lời");
+    const res = await goi();
 
+    expect(res.status).toBe(200);
     const [row] = await rows();
     expect(row.context).toBe("proxy/làm mới phiên");
     expect(row.message).toContain("Supabase không trả lời");
@@ -71,7 +73,7 @@ describe("proxy hỏng", () => {
       throw new Error("hỏng");
     };
 
-    await expect(goi("/chat/abc")).rejects.toThrow();
+    await goi("/chat/abc");
 
     const [row] = await rows();
     expect(row.message).toContain("/chat/abc");
@@ -88,7 +90,7 @@ describe("proxy hỏng", () => {
     };
 
     for (let i = 0; i < 5; i++) {
-      await expect(goi()).rejects.toThrow();
+      await goi();
     }
 
     expect(await rows()).toHaveLength(1);
@@ -99,9 +101,9 @@ describe("proxy hỏng", () => {
       throw new Error("hỏng");
     };
 
-    await expect(goi()).rejects.toThrow();
+    await goi();
     vi.setSystemTime(new Date("2026-08-30T10:05:00Z"));
-    await expect(goi()).rejects.toThrow();
+    await goi();
 
     expect(await rows()).toHaveLength(2);
   });

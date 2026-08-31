@@ -4,6 +4,7 @@ import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/server";
 import { isOwner } from "@/lib/owner";
+import { redirect } from "next/navigation";
 import type { ChatSession } from "@/components/chat/sidebar-chat-item";
 import { logError } from "@/lib/error-log";
 
@@ -19,7 +20,18 @@ export default async function ChatLayout({
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  const owner = isOwner(user?.id);
+  // CHỐT CHẶN THẬT của mọi trang dưới /chat.
+  //
+  // Trước đây việc này do `proxy.ts` làm một mình. Từ khi proxy đổi thành
+  // "hỏng thì cho request đi tiếp" — để Supabase chết không kéo cả app xuống
+  // trắng — chốt phải có ở đây, nếu không thì đúng lúc Supabase hỏng cũng là
+  // lúc mọi trang /chat mở được mà không cần đăng nhập.
+  //
+  // Đặt ở layout vì nó là chỗ DUY NHẤT phủ được cả /chat lẫn /chat/[chatId];
+  // hai trang đó không tự kiểm quyền (account, errors và feedback thì có).
+  if (!user) redirect("/login");
+
+  const owner = isOwner(user.id);
 
   // CHỈ trang đầu. Trước đây chỗ này kéo về mọi đoạn chat của người dùng —
   // một truy vấn không trần trên bảng chỉ tăng, không bao giờ giảm.

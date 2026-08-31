@@ -1,4 +1,4 @@
-import { type NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/session";
 import { logError } from "@/lib/error-log";
 
@@ -60,14 +60,19 @@ export async function proxy(request: NextRequest) {
       });
     }
 
-    // NÉM TIẾP. Nuốt ở đây nghĩa là phiên đăng nhập không được làm mới mà
-    // request vẫn đi tiếp như thường — hỏng im lặng ở đúng tầng canh cửa.
+    // CHO REQUEST ĐI TIẾP, không ném.
     //
-    // (Có một lựa chọn khác: bắt lỗi rồi cho request đi tiếp như người chưa
-    // đăng nhập, để Supabase chết không kéo cả app xuống 500. Đó là một thay
-    // đổi HÀNH VI ở tầng canh quyền, không phải việc của một commit về ghi
-    // log, nên cố ý không làm ở đây.)
-    throw error;
+    // Ném tiếp nghĩa là Supabase Auth chết thì MỌI trang đều trắng, kể cả
+    // trang công khai và trang đăng nhập — người dùng không còn đường nào vào.
+    // Cho đi tiếp thì họ gặp màn hình đăng nhập, thứ tệ hơn nhiều nhưng vẫn
+    // dùng được.
+    //
+    // Điều này CHỈ an toàn vì chốt chặn thật không nằm ở đây: layout của
+    // /chat tự chuyển hướng khi không có người dùng, /chat/account tự chuyển
+    // hướng, /chat/errors và /chat/feedback tự trả 404 cho người không phải
+    // chủ app. Đã rà từng trang trước khi đổi. Thêm một trang mới dưới /chat
+    // mà không có chốt riêng thì layout vẫn phủ — đừng bỏ chốt ở layout đi.
+    return NextResponse.next({ request });
   }
 }
 
