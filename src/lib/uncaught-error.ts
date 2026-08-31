@@ -30,8 +30,16 @@ type Reporter = (context: string, error: unknown, detail?: string) => void;
  * thứ cho phép test bắn sự kiện thật vào một cái window giả.
  */
 type Listenable = {
-  addEventListener(type: string, handler: (event: Event) => void): void;
-  removeEventListener(type: string, handler: (event: Event) => void): void;
+  addEventListener(
+    type: string,
+    handler: (event: Event) => void,
+    options?: { capture?: boolean }
+  ): void;
+  removeEventListener(
+    type: string,
+    handler: (event: Event) => void,
+    options?: { capture?: boolean }
+  ): void;
 };
 
 type ErrorEventish = {
@@ -52,7 +60,20 @@ type RejectionEventish = { reason?: unknown };
  */
 const OPAQUE_MESSAGE = /^script error\.?$/i;
 
-export function installUncaughtErrorReporting(target: Listenable, report: Reporter): () => void {
+/**
+ * Loại thẻ mà việc tải hỏng làm HỎNG APP, chứ không chỉ xấu đi.
+ *
+ * Thiếu một chunk JS thì trang không dựng nổi — người dùng thấy màn hình
+ * trắng, và trước file này thì không có dấu vết nào ở đâu. Thiếu một ảnh thì
+ * chỉ là một ô vỡ, mà ảnh hỏng lại xảy ra thường xuyên (một tệp đính kèm bị
+ * xoá là đủ). Đẩy ảnh vào bảng chỉ dìm chết những lỗi đáng đọc.
+ */
+const CRITICAL_TAGS = new Set(["SCRIPT", "LINK"]);
+
+export function installUncaughtErrorReporting(
+  listenTarget: Listenable,
+  report: Reporter
+): () => void {
   let sent = 0;
   const seen = new Set<string>();
 
@@ -101,15 +122,46 @@ export function installUncaughtErrorReporting(target: Listenable, report: Report
     send("lỗi không ai bắt", event.error ?? message, where);
   };
 
+  /**
+   * Lỗi TẢI tài nguyên. Chỉ pha `capture` mới thấy chúng: sự kiện lỗi của
+   * <script>, <link>, <img> không nổi bọt, nên một listener thường trên window
+   * không bao giờ nhận được.
+   *
+   * Ở pha capture, listener trên window thấy CẢ những lỗi mà `onError` đã xử
+   * lý, nên phải có gì đó chặn việc báo hai lần. Thứ chặn được là phép kiểm
+   * `tagName`: window không có tagName, phần tử thì có.
+   *
+   * Bản đầu còn thêm một dòng `target !== listenTarget` cho đúng ý định. Phá
+   * dòng đó đi thì không test nào đỏ — phép kiểm tagName đã bao trùm nó. Lần
+   * thứ ba trong đợt này một dòng "phòng thủ" hoá ra là code chết, nên nó bị
+   * bỏ như hai lần trước: giữ lại chỉ tạo cảm giác an toàn mà không có phép
+   * kiểm nào canh.
+   */
+  const onResourceError = (raw: Event) => {
+    const target = (raw as ErrorEventish).target as
+      | { tagName?: unknown; src?: unknown; href?: unknown }
+      | undefined;
+
+    if (!target || typeof target.tagName !== "string") return;
+    if (!CRITICAL_TAGS.has(target.tagName)) return;
+
+    const url = typeof target.src === "string" ? target.src : String(target.href ?? "");
+    // Dựng một Error mang URL trong câu lỗi, không phải trong `detail`: phần
+    // gộp nhóm tính theo câu lỗi, nên hai chunk khác nhau phải là hai dòng.
+    send("tài nguyên không tải được", new Error(`Không tải được: ${url}`));
+  };
+
   const onRejection = (raw: Event) => {
     send("promise không ai bắt", (raw as RejectionEventish).reason);
   };
 
-  target.addEventListener("error", onError);
-  target.addEventListener("unhandledrejection", onRejection);
+  listenTarget.addEventListener("error", onError);
+  listenTarget.addEventListener("unhandledrejection", onRejection);
+  listenTarget.addEventListener("error", onResourceError, { capture: true });
 
   return () => {
-    target.removeEventListener("error", onError);
-    target.removeEventListener("unhandledrejection", onRejection);
+    listenTarget.removeEventListener("error", onError);
+    listenTarget.removeEventListener("unhandledrejection", onRejection);
+    listenTarget.removeEventListener("error", onResourceError, { capture: true });
   };
 }

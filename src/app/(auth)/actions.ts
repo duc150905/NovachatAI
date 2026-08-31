@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { logError } from "@/lib/error-log";
+import { loggedAction } from "@/lib/logged-action";
 
 // Đăng nhập bằng Email/Password.
 // KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
@@ -160,68 +161,74 @@ export async function requestPasswordReset(email: string, origin: string) {
  * công khai của Supabase.
  */
 export async function changePassword(currentPassword: string, newPassword: string) {
-  if (newPassword.length < 6) {
-    return { error: "Mật khẩu mới phải có ít nhất 6 ký tự." };
-  }
+  return loggedAction("auth/đổi mật khẩu", async () => {
+    if (newPassword.length < 6) {
+      return { error: "Mật khẩu mới phải có ít nhất 6 ký tự." };
+    }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user?.email) {
-    return { error: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." };
-  }
+    if (!user?.email) {
+      return { error: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." };
+    }
 
-  const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
-    email: user.email,
-    password: currentPassword,
+    const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: currentPassword,
+    });
+
+    if (wrongCurrent) {
+      return { error: "Mật khẩu hiện tại không đúng." };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { error: authErrorMessage(error) };
+    }
+
+    return { success: true, message: "Đã đổi mật khẩu." };
   });
-
-  if (wrongCurrent) {
-    return { error: "Mật khẩu hiện tại không đúng." };
-  }
-
-  const { error } = await supabase.auth.updateUser({ password: newPassword });
-  if (error) {
-    return { error: authErrorMessage(error) };
-  }
-
-  return { success: true, message: "Đã đổi mật khẩu." };
 }
 
 // Đặt mật khẩu mới (chỉ chạy được khi đã có phiên đăng nhập từ link khôi phục)
 export async function updatePassword(password: string) {
-  if (password.length < 6) {
-    return { error: "Mật khẩu phải có ít nhất 6 ký tự." };
-  }
+  return loggedAction("auth/đặt mật khẩu mới", async () => {
+    if (password.length < 6) {
+      return { error: "Mật khẩu phải có ít nhất 6 ký tự." };
+    }
 
-  const supabase = await createClient();
+    const supabase = await createClient();
 
-  // Phải kiểm tra có phiên đăng nhập: nếu không, bất kỳ ai mở /reset-password
-  // cũng gọi được hàm này. Link trong email mới tạo ra phiên đó.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    // Phải kiểm tra có phiên đăng nhập: nếu không, bất kỳ ai mở /reset-password
+    // cũng gọi được hàm này. Link trong email mới tạo ra phiên đó.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  if (!user) {
-    return { error: "Link đặt lại mật khẩu đã hết hạn. Hãy yêu cầu link mới." };
-  }
+    if (!user) {
+      return { error: "Link đặt lại mật khẩu đã hết hạn. Hãy yêu cầu link mới." };
+    }
 
-  const { error } = await supabase.auth.updateUser({ password });
+    const { error } = await supabase.auth.updateUser({ password });
 
-  if (error) {
-    return { error: authErrorMessage(error) };
-  }
+    if (error) {
+      return { error: authErrorMessage(error) };
+    }
 
-  revalidatePath("/", "layout");
-  return { success: true };
+    revalidatePath("/", "layout");
+    return { success: true };
+  });
 }
 
 // Đăng xuất
 export async function logout() {
-  const supabase = await createClient();
-  await supabase.auth.signOut();
-  revalidatePath("/", "layout");
-  redirect("/login");
+  return loggedAction("auth/đăng xuất", async () => {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+    revalidatePath("/", "layout");
+    redirect("/login");
+  });
 }

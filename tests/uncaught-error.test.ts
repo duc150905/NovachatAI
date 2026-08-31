@@ -20,21 +20,36 @@ import {
 type Handler = (event: Event) => void;
 
 function fakeWindow() {
+  // Khoá theo cả pha: một listener bật `capture` và một listener thường là hai
+  // đăng ký khác nhau, và trong trình duyệt chúng nhận những sự kiện khác nhau
+  // — lỗi tải tài nguyên KHÔNG nổi bọt nên chỉ pha capture mới thấy.
   const handlers = new Map<string, Handler[]>();
-  return {
-    addEventListener(type: string, handler: Handler) {
-      handlers.set(type, [...(handlers.get(type) ?? []), handler]);
+  const key = (type: string, options?: { capture?: boolean }) =>
+    options?.capture ? `${type}!capture` : type;
+
+  const self = {
+    addEventListener(type: string, handler: Handler, options?: { capture?: boolean }) {
+      const k = key(type, options);
+      handlers.set(k, [...(handlers.get(k) ?? []), handler]);
     },
-    removeEventListener(type: string, handler: Handler) {
-      handlers.set(type, (handlers.get(type) ?? []).filter((h) => h !== handler));
+    removeEventListener(type: string, handler: Handler, options?: { capture?: boolean }) {
+      const k = key(type, options);
+      handlers.set(k, (handlers.get(k) ?? []).filter((h) => h !== handler));
     },
     dispatch(type: string, event: Record<string, unknown>) {
       for (const handler of handlers.get(type) ?? []) handler(event as unknown as Event);
     },
-    count(type: string) {
-      return (handlers.get(type) ?? []).length;
+    /** Sự kiện chỉ tới được pha capture: lỗi tải của <script>, <img>, <link>. */
+    dispatchCapture(type: string, event: Record<string, unknown>) {
+      const full = { target: self, ...event };
+      for (const handler of handlers.get(`${type}!capture`) ?? [])
+        handler(full as unknown as Event);
+    },
+    count(type: string, options?: { capture?: boolean }) {
+      return (handlers.get(key(type, options)) ?? []).length;
     },
   };
+  return self;
 }
 
 type Report = { context: string; error: unknown; detail?: string };
@@ -126,6 +141,61 @@ describe("những thứ CỐ Ý không báo", () => {
     win.dispatch("error", { message: "Script error.", target: undefined });
 
     expect(reports).toHaveLength(0);
+  });
+});
+
+describe("tài nguyên tải hỏng", () => {
+  it("báo khi một chunk JS không tải được", async () => {
+    // Đây là lỗi làm TRẮNG app: thiếu một chunk thì trang không dựng nổi. Nó
+    // chỉ tới được pha capture, vì sự kiện lỗi của tài nguyên không nổi bọt.
+    const { win, reports } = setup();
+
+    win.dispatchCapture("error", {
+      target: { tagName: "SCRIPT", src: "http://localhost:3000/_next/static/chunks/app.js" },
+    });
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0].context).toBe("tài nguyên không tải được");
+    expect(String((reports[0].error as Error).message)).toContain("chunks/app.js");
+  });
+
+  it("báo cả stylesheet hỏng", async () => {
+    const { win, reports } = setup();
+
+    win.dispatchCapture("error", {
+      target: { tagName: "LINK", href: "http://localhost:3000/_next/static/css/app.css" },
+    });
+
+    expect(reports).toHaveLength(1);
+  });
+
+  it("KHÔNG báo ảnh 404", async () => {
+    // Ảnh hỏng không làm app ngừng chạy, và nó xảy ra thường xuyên — một tệp
+    // đính kèm bị xoá là đủ. Đẩy vào bảng chỉ dìm chết những lỗi đáng đọc.
+    const { win, reports } = setup();
+
+    win.dispatchCapture("error", { target: { tagName: "IMG", src: "/anh-da-xoa.png" } });
+
+    expect(reports).toHaveLength(0);
+  });
+
+  it("KHÔNG báo hai lần khi lỗi thường đi qua pha capture", async () => {
+    // Ở pha capture, listener trên window cũng thấy chính những lỗi mà listener
+    // thường đã xử lý. Không phân biệt theo target thì mỗi lỗi vào bảng hai lần
+    // với hai nhãn khác nhau.
+    const { win, reports } = setup();
+
+    win.dispatchCapture("error", { message: "hỏng", error: new Error("hỏng") });
+
+    expect(reports).toHaveLength(0);
+  });
+
+  it("gỡ cả listener pha capture khi dọn dẹp", async () => {
+    const { win, stop } = setup();
+
+    stop();
+
+    expect(win.count("error", { capture: true })).toBe(0);
   });
 });
 
