@@ -2,7 +2,8 @@
 
 import { useState, useTransition, useCallback, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { createSharedChat, deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import { deleteChatSession, renameChatSession, togglePinChatSession } from "@/app/chat/actions";
+import { createSharedChat } from "@/app/chat/share-actions";
 import type { ChatSession } from "./sidebar-chat-item";
 import ChatFilesDialog from "./chat-files-dialog";
 import ShareChatDialog from "./share-chat-dialog";

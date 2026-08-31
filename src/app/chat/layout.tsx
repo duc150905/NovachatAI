@@ -1,4 +1,5 @@
-import { countUnseenErrors, getChatSessions } from "./actions";
+import { getChatSessions } from "./actions";
+import { countUnseenErrors } from "./error-log-actions";
 import ChatShell from "@/components/chat/chat-shell";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";

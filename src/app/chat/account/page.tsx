@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AccountSettings from "@/components/account/account-settings";
-import { getCustomInstructions } from "@/app/chat/actions";
+import { getCustomInstructions } from "@/app/chat/settings-actions";
 
 /**
  * Trang tài khoản.

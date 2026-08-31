@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ThumbsDown, ThumbsUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { isOwner } from "@/lib/owner";
-import { getFeedbackEntries } from "../actions";
+import { getFeedbackEntries } from "../feedback-actions";
 import { getModelDisplayName } from "@/lib/models";
 
 /**

@@ -40,7 +40,7 @@ afterAll(async () => {
 });
 
 function actions() {
-  return import("@/app/chat/actions");
+  return import("@/app/chat/error-log-actions");
 }
 
 async function seedError(overrides: Partial<typeof errorLog.$inferInsert> = {}) {

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { isOwner } from "@/lib/owner";
-import { getErrorLogEntries, markErrorsSeen } from "../actions";
+import { getErrorLogEntries, markErrorsSeen } from "../error-log-actions";
 
 /**
  * Nơi chủ app đọc những gì đã hỏng.

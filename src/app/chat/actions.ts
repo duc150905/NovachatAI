@@ -2,23 +2,16 @@
 
 import { db } from "@/db";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
-import { isOwner } from "@/lib/owner";
+import { getRequiredUser } from "@/lib/require-user";
 import {
   chats,
-  errorLog,
   messages,
-  MESSAGE_FEEDBACK_VALUES,
   type MessageAttachment,
-  type MessageFeedback,
-  sharedChats,
-  type SharedMessage,
-  userSettings,
 } from "@/db/schema";
-import { eq, and, desc, asc, lt, isNotNull, ilike, sql } from "drizzle-orm";
+import { eq, and, desc, asc, lt, ilike, sql } from "drizzle-orm";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 import { snippetAround } from "@/lib/search-snippet";
 import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
 import {
@@ -26,40 +19,9 @@ import {
   CHAT_SESSIONS_PAGE_SIZE,
   type ChatSessionCursor,
 } from "@/lib/chat-paging";
-import { normalizeCustomInstructions } from "@/lib/system-prompt";
 import { logError } from "@/lib/error-log";
 import { loggedAction } from "@/lib/logged-action";
-import { ForbiddenError, NotSignedInError } from "@/lib/action-errors";
 
-// Lấy thông tin user hiện tại từ Supabase Auth
-async function getRequiredUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
-
-  if (!error && user) return user;
-
-  // Middleware, layout và page đều tự gọi getUser() độc lập trong cùng 1 lượt
-  // tải trang. Nếu access token vừa hết hạn, các lệnh gọi này có thể đụng độ
-  // khi cùng dùng refresh token (chỉ dùng được 1 lần) của Supabase, khiến một
-  // trong số đó tạm thời báo lỗi dù phiên đăng nhập vẫn hợp lệ. Thử lại 1 lần
-  // với client mới (đọc cookie mới nhất) trước khi kết luận là chưa đăng nhập.
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  const retrySupabase = await createClient();
-  const {
-    data: { user: retryUser },
-    error: retryError,
-  } = await retrySupabase.auth.getUser();
-
-  if (retryError || !retryUser) {
-    // Lớp lỗi riêng chứ không phải Error trần: `loggedAction` phải phân biệt
-    // được "chưa đăng nhập" với "app hỏng" để không ghi cái trước vào bảng.
-    throw new NotSignedInError();
-  }
-  return retryUser;
-}
 
 // 1. Tạo một phiên chat mới
 //
@@ -405,81 +367,11 @@ export async function deleteChatSession(chatId: string) {
   });
 }
 
-/**
- * Lưu hoặc xoá phản hồi thích / không thích của một câu trả lời.
- *
- * `value === null` nghĩa là người dùng bấm lại đúng nút đang sáng để bỏ dấu.
- *
- * CỐ TÌNH không gọi revalidatePath: client đã tự cập nhật trạng thái nút ngay khi
- * bấm, nên làm mới lại server component chỉ tốn một vòng và có nguy cơ dựng lại
- * cây tin nhắn giữa lúc đang trò chuyện.
- */
-export async function setMessageFeedback(
-  messageId: string,
-  value: MessageFeedback | null,
-  reason?: string
-) {
-  return loggedAction("chat/phản hồi", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-
-    // `value` khai kiểu MessageFeedback | null, nhưng đây là server action — tức
-    // một HTTP endpoint bình thường — nên kiểu khai báo chỉ là lời hứa của một
-    // caller tử tế (client TypeScript của chính app), không phải điều gì được đảm
-    // bảo lúc chạy. Ai đó copy lại request POST này từ DevTools rồi tự đổi value
-    // thành "wat" vẫn gọi tới được đây, vì không còn trình biên dịch nào đứng giữa
-    // để chặn nữa. Kiểm lại đúng với MESSAGE_FEEDBACK_VALUES trước khi ghi, giống
-    // cách renameChatSession không tin `title` truyền vào — ép kiểu về string[] để
-    // so sánh không dựa vào việc TS đã "thu hẹp" value theo hướng có lợi cho ta.
-    if (value !== null && !(MESSAGE_FEEDBACK_VALUES as readonly string[]).includes(value)) {
-      throw new Error("Giá trị feedback không hợp lệ");
-    }
-
-    // messageId đến từ client nên không được tin: nếu không kiểm, bất kỳ ai cũng
-    // đặt được phản hồi lên tin nhắn trong đoạn chat của người khác. Bảng messages
-    // không giữ user_id, nên quyền sở hữu phải tra qua chats — cùng cách mà
-    // api/chat/route.ts kiểm truncateAfterMessageId.
-    const owned = await db
-      .select({ id: messages.id })
-      .from(messages)
-      .innerJoin(chats, eq(messages.chatId, chats.id))
-      .where(and(eq(messages.id, messageId), eq(chats.userId, user.id)))
-      .limit(1);
-
-    if (owned.length === 0) {
-      throw new Error("Không tìm thấy tin nhắn hoặc không có quyền truy cập");
-    }
-
-    // Cùng cách renameChatSession giới hạn `title`: cắt về một trần cứng để một
-    // request tự ghép tay không nhét được vào DB một chuỗi vài trăm KB. Con số
-    // lấy từ MAX_FEEDBACK_REASON_LENGTH — CÙNG hằng số mà ô nhập ở client dùng,
-    // nên không bao giờ có chuyện client cho gõ nhiều hơn server giữ. Chuỗi rỗng
-    // sau khi trim (kể cả chuỗi toàn khoảng trắng) trở thành null thay vì "" — để
-    // không tồn tại một "lý do" rỗng khác với việc không có lý do.
-    const trimmedReason = reason?.trim().slice(0, MAX_FEEDBACK_REASON_LENGTH) || null;
-
-    await db
-      .update(messages)
-      .set({
-        feedback: value,
-        // Lý do chỉ thuộc về "down". Bỏ dấu hay chuyển sang "up" mà giữ lại lý do
-        // cũ sẽ để trong DB một câu giải thích mồ côi, không còn gắn với gì cả.
-        feedbackReason: value === "down" ? trimmedReason : null,
-      })
-      .where(eq(messages.id, messageId));
-  });
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Chia sẻ cuộc trò chuyện bằng link công khai
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type SharedChatSummary = {
-  id: string;
-  chatId: string;
-  title: string;
-  createdAt: Date;
-};
 
 /**
  * Chép cuộc trò chuyện thành một bản công khai đông cứng, trả về mã link.
@@ -565,340 +457,21 @@ export async function searchChats(query: string): Promise<ChatSearchResult[]> {
   });
 }
 
-export type FeedbackEntry = {
-  messageId: string;
-  chatId: string;
-  chatTitle: string;
-  content: string;
-  feedback: MessageFeedback;
-  feedbackReason: string | null;
-  model: string | null;
-  createdAt: Date;
-};
 
-/** Số phản hồi đọc một lần. Đủ nhiều để thấy xu hướng, đủ ít để trang không ì. */
-const FEEDBACK_PAGE_SIZE = 100;
 
-/**
- * Mọi phản hồi like/dislike trong app, mới nhất trước — CHỈ chủ app đọc được.
- *
- * Có hàm này vì hộp thoại phản hồi nói với người dùng rằng ý kiến của họ "được
- * gửi tới người phát triển NovaChat". Trước đó câu ấy gần như là nói dối: giá
- * trị nằm im trong một cột và cách duy nhất để đọc là mở thẳng database.
- *
- * Trả về nội dung câu TRẢ LỜI của model, không trả về câu hỏi của người dùng.
- * Phản hồi là ý kiến về câu trả lời, nên câu trả lời là thứ cần đọc; kéo theo
- * cả phần người dùng gõ là đọc nhiều hơn mức việc này cần.
- *
- * Guard nằm ngay đây chứ không chỉ ở trang: server action là một endpoint, gọi
- * thẳng được từ bên ngoài mà không đi qua trang nào.
- */
-export async function getFeedbackEntries(): Promise<FeedbackEntry[]> {
-  return loggedAction("chat/đọc phản hồi", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    if (!isOwner(user.id)) {
-      throw new ForbiddenError();
-    }
 
-    const rows = await db
-      .select({
-        messageId: messages.id,
-        chatId: messages.chatId,
-        chatTitle: chats.title,
-        content: messages.content,
-        feedback: messages.feedback,
-        feedbackReason: messages.feedbackReason,
-        model: messages.model,
-        createdAt: messages.createdAt,
-      })
-      .from(messages)
-      .innerJoin(chats, eq(chats.id, messages.chatId))
-      .where(isNotNull(messages.feedback))
-      .orderBy(desc(messages.createdAt))
-      .limit(FEEDBACK_PAGE_SIZE);
 
-    // Cột feedback là text ở tầng DB nên kiểu suy ra là string | null; ràng buộc
-    // CHECK trong migration mới là thứ bảo đảm nó chỉ có thể là "up" hoặc "down".
-    return rows.map((row) => ({ ...row, feedback: row.feedback as MessageFeedback }));
-  });
-}
 
-export async function createSharedChat(chatId: string): Promise<string> {
-  return loggedAction("chat/tạo link chia sẻ", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
 
-    // Kiểm quyền sở hữu TRƯỚC khi đọc tin nhắn: không có bước này thì ai biết
-    // chatId của người khác cũng chép được cuộc trò chuyện của họ ra link công khai.
-    const [chat] = await db
-      .select()
-      .from(chats)
-      .where(and(eq(chats.id, chatId), eq(chats.userId, user.id)))
-      .limit(1);
-
-    if (!chat) throw new Error("Không tìm thấy cuộc trò chuyện");
-
-    const rows = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.chatId, chatId))
-      .orderBy(asc(messages.createdAt));
-
-    // Liệt kê từng trường thay vì trải cả hàng: `feedback` và `feedbackReason`
-    // không được đi ra ngoài, và cách viết này khiến việc thêm cột mới vào bảng
-    // messages KHÔNG tự động rò rỉ cột đó ra trang công khai.
-    const snapshot: SharedMessage[] = rows.map((row) => ({
-      id: row.id,
-      role: row.role,
-      content: row.content,
-      attachments: row.attachments ?? null,
-      createdAt: row.createdAt.toISOString(),
-    }));
-
-    const [share] = await db
-      .insert(sharedChats)
-      .values({
-        userId: user.id,
-        chatId,
-        title: chat.title,
-        messages: snapshot,
-      })
-      .returning({ id: sharedChats.id });
-
-    return share.id;
-  });
-}
-
-/** Danh sách link công khai của người đang đăng nhập, mới nhất trước. */
-export async function getSharedChats(): Promise<SharedChatSummary[]> {
-  return loggedAction("chat/danh sách link chia sẻ", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-
-    return db
-      .select({
-        id: sharedChats.id,
-        chatId: sharedChats.chatId,
-        title: sharedChats.title,
-        createdAt: sharedChats.createdAt,
-      })
-      .from(sharedChats)
-      .where(eq(sharedChats.userId, user.id))
-      .orderBy(desc(sharedChats.createdAt));
-  });
-}
-
-/**
- * Xoá một link. Điều kiện `userId` nằm ngay trong câu WHERE chứ không phải một
- * lệnh kiểm riêng phía trên: gộp vào một câu thì không có khe hở nào giữa lúc
- * kiểm và lúc xoá, và xoá nhầm là mất vĩnh viễn.
- *
- * CỐ TÌNH không gọi revalidatePath, giống setMessageFeedback: không có gì render
- * phía server đọc bảng này — hộp thoại quản lý tự gọi getSharedChats từ client
- * rồi tự bỏ dòng vừa xoá khỏi danh sách. Gọi revalidate ở đây chỉ dựng lại layout
- * chat cho một thứ layout đó không hề hiển thị.
- */
-export async function deleteSharedChat(shareId: string): Promise<void> {
-  return loggedAction("chat/xoá link chia sẻ", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    await db
-      .delete(sharedChats)
-      .where(and(eq(sharedChats.id, shareId), eq(sharedChats.userId, user.id)));
-  });
-}
-
-/** Xoá mọi link của người đang đăng nhập. */
-export async function deleteAllSharedChats(): Promise<void> {
-  return loggedAction("chat/xoá tất cả link chia sẻ", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    await db.delete(sharedChats).where(eq(sharedChats.userId, user.id));
-  });
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Lời dặn riêng cho model
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** null = chưa đặt gì. Chuỗi rỗng không bao giờ được ghi xuống, xem bên dưới. */
-export async function getCustomInstructions(): Promise<string | null> {
-  return loggedAction("chat/đọc lời dặn", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
 
-    const [row] = await db
-      .select({ customInstructions: userSettings.customInstructions })
-      .from(userSettings)
-      .where(eq(userSettings.userId, user.id))
-      .limit(1);
 
-    return row?.customInstructions ?? null;
-  });
-}
 
-/**
- * Lưu lời dặn riêng. Tạo hàng nếu chưa có, ghi đè nếu đã có.
- *
- * `normalizeCustomInstructions` chạy Ở ĐÂY chứ không chỉ ở client: đây là server
- * action, tức một HTTP endpoint bình thường, nên trần độ dài của ô nhập chỉ là
- * lời hứa của một caller tử tế. Cùng lý do mà `setMessageFeedback` kiểm lại
- * `value` và `renameChatSession` cắt lại `title`.
- *
- * Xoá trắng ô nhập là một lần UPDATE về NULL, không phải xoá hàng — hàng còn
- * lại chẳng tốn gì, mà xoá thì phải nghĩ thêm về việc tạo lại.
- */
-export async function saveCustomInstructions(raw: string | null) {
-  return loggedAction("chat/lưu lời dặn", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    const customInstructions = normalizeCustomInstructions(raw);
 
-    await db
-      .insert(userSettings)
-      .values({ userId: user.id, customInstructions })
-      .onConflictDoUpdate({
-        target: userSettings.userId,
-        set: { customInstructions, updatedAt: new Date() },
-      });
 
-    return { success: true, customInstructions };
-  });
-}
 
-/**
- * Bao lâu thì một hàng log hết giá trị.
- *
- * Ba mươi ngày vì một lỗi chưa ai nhìn tới sau một tháng thì hoặc đã tự hết,
- * hoặc sẽ xảy ra lại — trong cả hai trường hợp, hàng cũ không giúp gì thêm mà
- * chỉ làm bảng nặng lên. Bảng này KHÔNG có ai dọn hộ: không cron, không job
- * nền, nên chính lượt mở trang phải làm việc đó (xem `getErrorLogEntries`).
- */
-const ERROR_LOG_RETENTION_DAYS = 30;
 
-/**
- * Trần số NHÓM hiển thị, không phải số hàng. Gom nhóm đã ép một lỗi lặp năm
- * trăm lần xuống còn một dòng, nên hai trăm nhóm là hai trăm lỗi KHÁC NHAU —
- * nhiều hơn thế thì vấn đề không nằm ở trang này nữa.
- */
-const ERROR_LOG_PAGE_SIZE = 200;
-
-export type ErrorLogGroup = {
-  fingerprint: string;
-  context: string;
-  message: string;
-  stack: string | null;
-  /** Lần xảy ra gần nhất của nhóm. */
-  occurredAt: Date;
-  /** Tổng số lần đã ghi được. */
-  total: number;
-  /** Trong đó bao nhiêu lần chủ app chưa xem. */
-  unseen: number;
-};
-
-/**
- * Danh sách lỗi để chủ app đọc, ĐÃ GOM NHÓM theo fingerprint.
- *
- * Gom nhóm không phải để cho đẹp: một lỗi lặp năm trăm lần mà hiện năm trăm
- * dòng sẽ đẩy mọi lỗi khác ra khỏi tầm mắt, và trang này chỉ còn nói được
- * đúng một điều — chính là điều đã biết ngay từ dòng đầu.
- *
- * Nội dung lấy từ lần xảy ra GẦN NHẤT của nhóm (DISTINCT ON): stack cũ nhất
- * thường trỏ vào code đã sửa rồi.
- */
-export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
-  return loggedAction("chat/đọc bảng lỗi", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    if (!isOwner(user.id)) {
-      throw new ForbiddenError();
-    }
-
-    // Dọn TRƯỚC khi đọc, ngay trong lượt mở trang. Không có cron nào chạy trên
-    // bản triển khai này, nên đây là chỗ duy nhất bảng có thể nhỏ lại.
-    const cutoff = new Date(Date.now() - ERROR_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-    await db.delete(errorLog).where(lt(errorLog.occurredAt, cutoff));
-
-    // Viết thẳng SQL vì DISTINCT ON và hàm cửa sổ là thứ query builder không
-    // diễn đạt nổi. Gom nhóm PHẢI nằm trong database: kéo hết hàng về rồi gom
-    // bằng JavaScript nghĩa là đúng lúc bảng đầy lỗi nhất thì trang nặng nhất.
-    // Thời điểm lấy về dưới dạng SỐ MILI GIÂY, không phải timestamptz, và đó là
-    // điều dễ sai nhất ở đây.
-    //
-    // `db.execute` với SQL thô không đi qua phần ánh xạ kiểu của drizzle, nên
-    // timestamptz về nguyên dạng chuỗi của Postgres — "2026-08-30 15:15:26+00",
-    // dấu cách thay vì T và offset "+00" thiếu phút. Khai đại kiểu generic là
-    // Date thì tsc tin ngay, và trang chết lúc chạy thật ở
-    // `occurredAt.toISOString()`; đã xảy ra đúng như vậy một lần. Vá bằng
-    // `new Date(chuỗi)` thì còn tệ hơn: chuỗi đó cho ra Invalid Date, mà Invalid
-    // Date VẪN qua được `instanceof Date`, nên lỗi chỉ dời sang chỗ khác.
-    // Đổi ở tầng SQL là hết đường sai: float8 luôn về JavaScript như một số.
-    const rows = await db.execute<{
-      fingerprint: string;
-      context: string;
-      message: string;
-      stack: string | null;
-      occurred_ms: number;
-      total: number;
-      unseen: number;
-    }>(sql`
-      select * from (
-        select distinct on (fingerprint)
-          fingerprint,
-          context,
-          message,
-          stack,
-          (extract(epoch from occurred_at) * 1000)::float8 as occurred_ms,
-          count(*) over (partition by fingerprint)::int as total,
-          count(*) filter (where seen = false) over (partition by fingerprint)::int as unseen
-        from error_log
-        order by fingerprint, occurred_at desc
-      ) nhom
-      order by occurred_ms desc
-      limit ${ERROR_LOG_PAGE_SIZE}
-    `);
-
-    return rows.map((row) => ({
-      fingerprint: row.fingerprint,
-      context: row.context,
-      message: row.message,
-      stack: row.stack,
-      occurredAt: new Date(row.occurred_ms),
-      total: row.total,
-      unseen: row.unseen,
-    }));
-  });
-}
-
-/**
- * Số lần lỗi chủ app chưa xem — nguồn cho huy hiệu trên thanh bên.
- *
- * TRẢ 0 thay vì ném lỗi khi người gọi không phải chủ app: hàm này chạy trong
- * layout của MỌI trang chat, nên ném ở đây là làm hỏng cả app cho người dùng
- * bình thường chỉ vì một huy hiệu họ không bao giờ thấy.
- */
-export async function countUnseenErrors(): Promise<number> {
-  const user = await getRequiredUser();
-  if (!isOwner(user.id)) return 0;
-
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(errorLog)
-    .where(eq(errorLog.seen, false));
-
-  return row?.count ?? 0;
-}
-
-/** Đánh dấu đã xem hết. Gọi khi chủ app mở trang lỗi. */
-export async function markErrorsSeen(): Promise<void> {
-  return loggedAction("chat/đánh dấu đã xem lỗi", async (ctx) => {
-    const user = await getRequiredUser();
-    ctx.userId = user.id;
-    if (!isOwner(user.id)) {
-      throw new ForbiddenError();
-    }
-
-    await db.update(errorLog).set({ seen: true }).where(eq(errorLog.seen, false));
-  });
-}

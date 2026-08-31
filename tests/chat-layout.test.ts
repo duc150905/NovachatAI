@@ -24,6 +24,9 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/app/chat/actions", () => ({
   getChatSessions: async () => ({ sessions: [], hasMore: false }),
+}));
+
+vi.mock("@/app/chat/error-log-actions", () => ({
   countUnseenErrors: async () => 0,
 }));
 
