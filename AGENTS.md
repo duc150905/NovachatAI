@@ -47,6 +47,20 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Exports embed PNG, JPEG and webp. webp is not readable by react-pdf or docx — it is converted to PNG in `prepareForEmbedding` before it reaches either. That means two places must agree: the conversion, and `RENDERABLE_MEDIA_TYPES` in both builders. Drop webp from the latter and the picture is rejected before the conversion ever runs, so the feature looks finished while doing nothing. `sharp` is a real dependency for this, not a transitive one.
 - Deleting a chat, all chats, or an account must delete the objects too (`removeStoredAttachments`). Nothing links `storage.objects` back to `chats`, so CASCADE does not cover this. `scripts/sweep-orphan-attachments.mjs` mops up files whose upload succeeded but whose message never landed.
 
+# Web search grounding
+
+- `google.tools.googleSearch({})` is enabled in `src/app/api/chat/route.ts` **only when the selected model carries `supportsSearch`** (`src/lib/models.ts`). Never enable it unconditionally: measured on AI Studio 2026-08-31, only the Gemini 2.5 family has Search-grounding quota (1.5K/day) — **all of Gemini 3.x is 0/0**. Sending the tool to a model with no quota returns 429 on every turn, `recordCooldown` reads that as "this model is broken" and bans each chain link in turn until the user gets `ALL_MODELS_EXHAUSTED`. One unconditional `tools:` line takes the whole app down.
+- The `0 / 500` rows in the same dashboard table are **Map grounding**, a different tool. Easy to misread; read the second column.
+- `gemini-2.5-flash` sits at the HEAD of the smart chain even though it is not the newest model — anywhere else in the chain and search would almost never run, because the chain only falls through when a link fails. The accepted cost: the smart tier answers every question with an older model. The fast tier has no search at all (both links are Gemini 3.x Flash-Lite).
+- The tool name MUST be `google_search`; the provider requires it.
+- `sendSources: true` in `toUIMessageStream` is **not optional**. It defaults to false, and without it the model still searches and the answer is still current, but no source ever reaches the client — no error, nothing red. `tests/chat-route-sources.test.ts` fails when that line is removed.
+- Sources ride the normal message pipeline as `source-url` parts; there is no separate channel. `messageSources()` (`src/lib/message-sources.ts`) is the only place that decides what gets stored, and it de-duplicates by URL.
+- `messages.sources` is NULL when a turn had no sources — never an empty array. From the parts list you cannot tell "did not search" from "searched and found nothing", so the column carries only one meaning.
+- A source `url` is Google's redirect (`vertexaisearch.cloud.google.com/...`), never the origin site. The chip label comes from `title`, which Google fills with the domain — that is why every surface shows the domain and never the URL.
+- The chip block exists **twice**: `chat-message.tsx` and `share/[shareId]/page.tsx`. That is deliberate (the share page has no feedback/regenerate/edit machinery and must not import it), so a change to one needs the same change to the other.
+- `searchEntryPoint` (Google's "Search suggestions" HTML) is **not displayed**. Google's Grounding terms require showing it. BLOCKING item before any public deploy.
+- Quota accounting is unchanged: search adds no model call, so `rate-limit.ts` is untouched. If Google's separate grounding quota ever runs out first, the symptom is a 429 only on questions that need lookup, and `model-cooldown.ts` will misread it as a broken model.
+
 # Error logging lives in this project's own Postgres
 
 - `logError(context, error, meta?)` in `src/lib/error-log.ts` writes to the `error_log` table. **It must never throw.** It runs inside the `catch` block of a path that is already failing, so throwing turns a handled error into a 500 — the diagnostic tool breaking the very thing it watches. The whole body sits in a swallowing try/catch, and the likeliest failure is the database itself. `tests/error-log.test.ts` proves this by renaming the table away, not by mocking.
