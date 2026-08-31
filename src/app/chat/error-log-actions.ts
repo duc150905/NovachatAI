@@ -36,6 +36,18 @@ export type ErrorLogGroup = {
   total: number;
   /** Trong đó bao nhiêu lần chủ app chưa xem. */
   unseen: number;
+  /**
+   * Một lỗi KHÁC của cùng người dùng, xảy ra sát ngay lúc đó.
+   *
+   * Là GỢI Ý, không phải bằng chứng — trang hiển thị phải nói đúng như vậy.
+   * Nó có mặt vì khi một server action hỏng, phía client ghi một hàng chỉ có
+   * `digest` còn phía server ghi một hàng có nguyên nhân thật. Hai hàng đó
+   * KHÔNG nối được bằng digest: Next sinh digest sau khi mình đã bắt lỗi, và
+   * cách sinh không được tài liệu hoá — dựa vào đó là chọn một thứ sẽ hỏng
+   * trong im lặng ở bản Next kế tiếp. Cái nối được là thứ cả hai hàng đều đã
+   * có sẵn: cùng một người, cách nhau vài giây.
+   */
+  related: { context: string; message: string } | null;
 };
 
 /**
@@ -83,20 +95,52 @@ export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
       occurred_ms: number;
       total: number;
       unseen: number;
+      related_context: string | null;
+      related_message: string | null;
     }>(sql`
-      select * from (
+      select
+        nhom.*,
+        lien_quan.context as related_context,
+        lien_quan.message as related_message
+      from (
         select distinct on (fingerprint)
           fingerprint,
           context,
           message,
           stack,
+          user_id,
+          occurred_at,
           (extract(epoch from occurred_at) * 1000)::float8 as occurred_ms,
           count(*) over (partition by fingerprint)::int as total,
           count(*) filter (where seen = false) over (partition by fingerprint)::int as unseen
         from error_log
         order by fingerprint, occurred_at desc
       ) nhom
-      order by occurred_ms desc
+      -- Gợi ý "có thể cùng lúc với": một lỗi KHÁC của CÙNG người dùng, cách vài
+      -- giây.
+      --
+      -- Hàng ẩn danh (user_id NULL) tự động bị loại, và loại nhờ chính phép so
+      -- bằng: trong SQL, NULL = NULL cho ra NULL chứ không phải true. Bản đầu
+      -- có thêm một dòng "e.user_id is not null" cho rõ ý — phá nó đi thì
+      -- không test nào đỏ, nên đó là code chết và đã bỏ (lần thứ tư trong đợt
+      -- này). Điều đó chỉ đúng chừng nào phép so vẫn là dấu bằng; đổi sang
+      -- "is not distinct from" thì hai hàng ẩn danh trùng giờ sẽ nối vào nhau,
+      -- tức là bịa ra một mối liên hệ không có.
+      --
+      -- (Chú thích này KHÔNG được chứa dấu backtick: cả câu SQL nằm trong một
+      -- template literal, một dấu backtick lạc vào là đóng chuỗi ngay giữa
+      -- chừng. Đã vấp đúng một lần.)
+      left join lateral (
+        select e.context, e.message
+        from error_log e
+        where e.user_id = nhom.user_id
+          and e.fingerprint <> nhom.fingerprint
+          and e.occurred_at between nhom.occurred_at - interval '10 seconds'
+                                and nhom.occurred_at + interval '10 seconds'
+        order by abs(extract(epoch from (e.occurred_at - nhom.occurred_at))) asc
+        limit 1
+      ) lien_quan on true
+      order by nhom.occurred_ms desc
       limit ${ERROR_LOG_PAGE_SIZE}
     `);
 
@@ -108,6 +152,10 @@ export async function getErrorLogEntries(): Promise<ErrorLogGroup[]> {
       occurredAt: new Date(row.occurred_ms),
       total: row.total,
       unseen: row.unseen,
+      related:
+        row.related_context && row.related_message
+          ? { context: row.related_context, message: row.related_message }
+          : null,
     }));
   });
 }

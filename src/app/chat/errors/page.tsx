@@ -98,6 +98,18 @@ export default async function ErrorLogPage() {
                     {group.message}
                   </p>
 
+                  {/* Gợi ý nối hàng, KHÔNG phải khẳng định — và chữ trên màn
+                      hình phải nói đúng như vậy. Nó dựa vào "cùng người dùng,
+                      cách nhau vài giây", đủ để lần ra nhưng không đủ để tin. */}
+                  {group.related && (
+                    <p className="text-[12px]" style={{ color: "var(--nc-sb-muted)" }}>
+                      Có thể cùng lúc với{" "}
+                      <span className="font-medium">{group.related.context}</span>
+                      {" — "}
+                      <span className="italic">{group.related.message.slice(0, 120)}</span>
+                    </p>
+                  )}
+
                   {/* Stack gập lại: nó dài và gần như luôn thừa cho tới đúng lúc
                       cần, và mở sẵn thì một lỗi đẩy mọi lỗi khác khỏi màn hình. */}
                   {group.stack && (
