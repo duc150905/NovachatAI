@@ -1,0 +1,67 @@
+import type { UIMessage } from "ai";
+import type { MessageAttachment, MessageFeedback } from "@/db/schema";
+import { attachmentHref } from "@/lib/attachment-source";
+
+/**
+ * Hình dạng tin nhắn ĐỌC TỪ DATABASE, và cách quy nó về `UIMessage` của AI SDK.
+ *
+ * Tách khỏi `chat-client.tsx` vì từ nay có hai chỗ cần: chính component, và
+ * hook tải tin nhắn cũ. Hai bản chép riêng sẽ lệch nhau ngay lần đầu ai đó sửa
+ * một bên — và triệu chứng sẽ là ảnh hoặc nhãn model chỉ hỏng ở phần cuộn lên,
+ * đúng cảnh báo đã ghi sẵn trong chú thích của `toUIMessage` bên dưới.
+ */
+
+export interface DBMessage {
+  id: string;
+  chatId: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  attachments?: MessageAttachment[] | null;
+  createdAt: Date;
+  feedback?: MessageFeedback | null;
+  feedbackReason?: string | null;
+  model?: string | null;
+}
+
+export type ChatUIRole = UIMessage["role"];
+
+export function isChatUIMessage(message: DBMessage): message is DBMessage & { role: ChatUIRole } {
+  return message.role === "system" || message.role === "user" || message.role === "assistant";
+}
+
+/**
+ * Một hàng trong database thành một tin nhắn mà AI SDK hiểu.
+ *
+ * Ở phạm vi module, KHÔNG nằm trong component: cùng phép đổi này dùng cho tin
+ * nhắn tải lúc mở trang và cho tin nhắn cũ tải thêm khi cuộn lên. Hai bản chép
+ * riêng sẽ lệch nhau ngay lần đầu ai đó sửa một bên — và triệu chứng sẽ là ảnh
+ * hoặc nhãn model chỉ hỏng ở phần cuộn lên.
+ */
+export function toUIMessage(m: DBMessage): UIMessage {
+  return {
+    id: m.id,
+    role: m.role as UIMessage["role"],
+    // Cùng hình dạng với metadata mà server gắn lúc stream, nên
+    // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn này
+    // đến từ luồng hay từ database.
+    metadata: m.model ? { model: m.model } : undefined,
+    parts: [
+      { type: "text" as const, text: m.content },
+      // Quy CẢ HAI dạng đính kèm về một địa chỉ dùng được: data URL giữ nguyên,
+      // đường dẫn Storage thành `/api/attachments/...` (route tự ký URL ngắn
+      // hạn ở mỗi lượt tải).
+      ...(m.attachments ?? []).flatMap((att) => {
+        const href = attachmentHref(att);
+        if (!href) return [];
+        return [
+          {
+            type: "file" as const,
+            mediaType: att.mediaType,
+            filename: att.filename,
+            url: href,
+          },
+        ];
+      }),
+    ],
+  };
+}
