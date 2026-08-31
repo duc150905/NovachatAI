@@ -18,6 +18,10 @@ Spec: `docs/superpowers/specs/2026-08-31-tim-kiem-web-design.md`.
 
 ## Ràng buộc chung
 
+- **CHỈ `gemini-2.5-flash` có hạn mức tìm kiếm.** Toàn bộ Gemini 3.x là 0/0 —
+  đo trên AI Studio ngày 31/08. Bật tool cho model không có hạn mức thì 429, và
+  `recordCooldown` sẽ cấm lần lượt cả chuỗi cho tới `ALL_MODELS_EXHAUSTED`. Tool
+  phải bật **có điều kiện theo model**, không bao giờ vô điều kiện.
 - Tên tool **bắt buộc** là `google_search`. Provider quy định, không đổi được.
 - `sendSources: true` **bắt buộc** trong `toUIMessageStream` — mặc định là
   `false`, thiếu nó thì nguồn không bao giờ tới client và không có lỗi nào báo.
@@ -144,13 +148,15 @@ git commit -m "Thêm cột sources cho tin nhắn"
 
 ---
 
-### Task 2: Bật tìm kiếm và ghi nguồn xuống database
+### Task 2: Cờ model, đổi chuỗi, bật tìm kiếm và ghi nguồn
 
 **Tệp:**
 - Tạo: `src/lib/message-sources.ts`
+- Sửa: `src/lib/models.ts` (`ModelChainLink` + chuỗi bậc Thông minh)
 - Sửa: `src/app/api/chat/route.ts` (`streamText` ~dòng 354, `toUIMessageStream`
   ~dòng 385, khối insert trong `onFinish` ~dòng 444)
-- Test: `tests/message-sources.test.ts` (thêm), `tests/chat-route-sources.test.ts`
+- Test: `tests/message-sources.test.ts` (thêm), `tests/chat-route-sources.test.ts`,
+  `tests/models.test.ts` (thêm)
 
 **Giao diện:**
 - Tiêu thụ: `MessageSource` từ Task 1.
@@ -351,7 +357,60 @@ Ba chỗ, trong `src/app/api/chat/route.ts`:
 // (a) trong streamText({ ... }), thêm sau `system:`
       // Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt, đúng như
       // Gemini. Tên tool bắt buộc là `google_search`, provider quy định.
-      tools: { google_search: google.tools.googleSearch({}) },
+      //
+      // CÓ ĐIỀU KIỆN, không bao giờ vô điều kiện: chỉ gemini-2.5-flash có hạn
+      // mức Search grounding (đo trên AI Studio 31/08 — toàn bộ Gemini 3.x là
+      // 0/0). Gửi tool cho model không có hạn mức thì lượt nào cũng 429, và
+      // recordCooldown sẽ đọc 429 thành "model này hỏng" rồi cấm lần lượt cả
+      // chuỗi cho tới ALL_MODELS_EXHAUSTED — một dòng này làm sập cả app.
+      ...(selectedModel.supportsSearch
+        ? { tools: { google_search: google.tools.googleSearch({}) } }
+        : {}),
+```
+
+Và trước đó, trong `src/lib/models.ts`:
+
+```ts
+// thêm vào ModelChainLink
+  /**
+   * Model này có hạn mức Search grounding hay không.
+   *
+   * Đo trên AI Studio ngày 31/08/2026: chỉ họ Gemini 2.5 có (1,5K/ngày), toàn
+   * bộ Gemini 3.x là 0/0. Những dòng "0 / 500" trong cùng bảng là của Map
+   * grounding — tool khác, rất dễ nhìn nhầm.
+   *
+   * Đừng bật cờ này theo phỏng đoán: gửi tool cho model không có hạn mức thì
+   * mọi lượt chat 429 và chuỗi dự phòng tự cấm sạch chính nó.
+   */
+  supportsSearch?: boolean;
+```
+
+```ts
+// chuỗi bậc Thông minh — 2.5-flash lên ĐẦU vì nó là model duy nhất tra cứu được
+    chain: [
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsSearch: true },
+      { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
+      { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
+      { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
+    ],
+```
+
+Kèm một bài test trong `tests/models.test.ts`:
+
+```ts
+it("chỉ model có hạn mức tìm kiếm mới được gắn cờ supportsSearch", () => {
+  // Gắn cờ nhầm cho một model Gemini 3.x nghĩa là mọi lượt chat 429 và chuỗi
+  // dự phòng tự cấm sạch chính nó. Bài test này là hàng rào cuối.
+  const coCo = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].filter(
+    (link) => link.supportsSearch
+  );
+
+  expect(coCo.map((l) => l.id)).toEqual(["gemini-2.5-flash"]);
+});
+
+it("mắt xích đầu của bậc Thông minh phải tra cứu được", () => {
+  expect(MODEL_TIERS.smart.chain[0].supportsSearch).toBe(true);
+});
 ```
 
 ```ts
@@ -383,9 +442,11 @@ Xoá dòng `sendSources: true` rồi chạy lại. **Phải ĐỎ.** Nếu nó v
 test đang đo nhầm thứ, và cái bẫy lớn nhất của tính năng này vẫn còn nguyên —
 sửa bài test cho tới khi nó bắt được. Sau đó đặt lại dòng đã xoá.
 
-Làm tiếp hai phép phá nữa, mỗi lần khôi phục xong mới sang phép sau:
-- Bỏ `tools: { google_search: ... }` → phải đỏ.
+Làm tiếp ba phép phá nữa, mỗi lần khôi phục xong mới sang phép sau:
+- Bỏ nhánh `tools` → phải đỏ.
 - Bỏ `sources: messageSources(responseMessage)` khỏi insert → phải đỏ.
+- Gắn `supportsSearch: true` cho một model Gemini 3.x → bài test trong
+  `tests/models.test.ts` phải đỏ.
 
 - [ ] **Bước 10: Chạy toàn bộ và commit**
 

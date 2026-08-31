@@ -31,6 +31,51 @@ Hai điều bất ngờ, cả hai đều ảnh hưởng thiết kế:
    (`vertexaisearch.cloud.google.com/grounding-api-redirect/...`), không phải URL
    gốc. Không đổi được, nên giao diện phải chấp nhận điều đó.
 
+## CẬP NHẬT 31/08 — hạn mức đổi hẳn thiết kế
+
+Chủ dự án mở AI Studio và con số ở đó lật ngược một kết luận trong spec này.
+Phần **Tools → Search grounding** không liệt kê theo model mà theo HỌ:
+
+    Gemini 2      0 / 1.5K
+    Gemini 2.5    3 / 1.5K
+    Gemini 3      0 / 0
+    Default       0 / 1.5K
+
+**Toàn bộ Gemini 3.x có 0 hạn mức tìm kiếm.** Những dòng `0 / 500` trong cùng
+bảng là của **Map grounding**, một tool khác — rất dễ nhìn nhầm.
+
+Đã kiểm bằng thí nghiệm tách biến, cùng model cùng câu hỏi:
+
+    OK    gemini-3.5-flash-lite KHÔNG tool  → "Chào"
+    HỎNG  gemini-3.5-flash-lite CÓ tool     → "You exceeded your current quota"
+
+Nên phần "5/6 model cạn hạn mức ngày" ở mục đo bên dưới là **kết luận sai** —
+chúng không cạn, chúng chưa từng có hạn mức tìm kiếm. Giữ nguyên đoạn đó để
+thấy sai ở đâu.
+
+### Hệ quả: KHÔNG bật tool vô điều kiện
+
+Bật cho mọi model thì mọi lượt chat trả 429, `recordCooldown` đọc 429 thành
+"model này hỏng" rồi cấm lần lượt từng mắt xích cho tới khi cạn chuỗi, và người
+dùng thấy `ALL_MODELS_EXHAUSTED` — app chết hoàn toàn vì đúng một dòng `tools:`.
+
+### Thiết kế đã sửa
+
+1. `ModelChainLink` thêm cờ `supportsSearch?: boolean`, đặt `true` cho **duy
+   nhất** `gemini-2.5-flash`.
+2. Chuỗi bậc **Thông minh** đưa `gemini-2.5-flash` lên **đầu**, ba model cũ lùi
+   xuống làm dự phòng. Bậc Thông minh vì thế luôn tra cứu được, không cần nút.
+3. Route chỉ gửi `tools` khi model được chọn có cờ đó. Chuỗi rơi xuống mắt xích
+   không hỗ trợ thì lượt đó không tìm kiếm — vẫn trả lời bình thường.
+4. Bậc **Nhanh** không đổi và không có tìm kiếm.
+
+Cái giá, nói rõ: bậc Thông minh nay dùng một model cũ hơn cho **mọi** câu hỏi,
+kể cả câu không cần tra cứu. Chủ dự án đã chọn đánh đổi đó để giữ được hành vi
+"model tự quyết, không có nút bật/tắt".
+
+Hạn mức 1,5K lượt tìm kiếm/ngày rộng hơn nhiều so với trần 80 lượt Thông
+minh/ngày của `rate-limit.ts`, nên tìm kiếm sẽ không phải chỗ cạn trước.
+
 ## Cái bẫy lớn nhất của món này
 
 `sendSources` trong `toUIMessageStream` **mặc định là `false`**.
