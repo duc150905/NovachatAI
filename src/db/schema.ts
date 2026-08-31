@@ -35,6 +35,15 @@ export const chats = pgTable(
  * chính chuỗi base64, còn với đường dẫn thì không có gì để suy — mà cả trần
  * 15MB trong route lẫn cửa sổ lịch sử đều cần con số đó.
  */
+/**
+ * Một nguồn mà Google Search trả về khi model tra cứu web.
+ *
+ * `url` KHÔNG phải địa chỉ gốc của trang: Google trả về link chuyển tiếp
+ * (`vertexaisearch.cloud.google.com/grounding-api-redirect/...`). Không đổi
+ * được, nên giao diện lấy `title` — thứ Google điền bằng TÊN MIỀN — làm nhãn.
+ */
+export type MessageSource = { url: string; title: string };
+
 export type MessageAttachment = {
   mediaType: string;
   filename?: string;
@@ -66,6 +75,15 @@ export const messages = pgTable(
     role: text("role", { enum: ["system", "user", "assistant", "tool"] }).notNull(), // Vai trò của người gửi
     content: text("content").notNull(), // Nội dung văn bản của tin nhắn
     attachments: jsonb("attachments").$type<MessageAttachment[]>(), // Ảnh đính kèm (nếu có)
+    /**
+     * Nguồn tra cứu web của lượt trả lời này.
+     *
+     * NULL nghĩa là "không có nguồn nào để hiện" — và đó là nghĩa DUY NHẤT nó
+     * mang. Không dùng mảng rỗng để phân biệt "model không tra cứu" với "tra
+     * cứu mà không ra": nhìn từ danh sách part thì hai trường hợp đó giống hệt
+     * nhau, nên một cột mang hai nghĩa sẽ có một nghĩa không ai điền đúng được.
+     */
+    sources: jsonb("sources").$type<MessageSource[]>(),
     feedback: text("feedback", { enum: MESSAGE_FEEDBACK_VALUES }), // null = chưa bấm
     // Chỉ có nghĩa khi feedback = "down". Bỏ dấu hoặc đổi sang "up" thì phải xoá
     // cột này cùng lúc, xem setMessageFeedback.
