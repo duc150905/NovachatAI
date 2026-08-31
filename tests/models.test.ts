@@ -112,3 +112,28 @@ describe("getModelDisplayName", () => {
     expect(getModelDisplayName("gemini-1.0-nonexistent")).toBe("gemini-1.0-nonexistent");
   });
 });
+
+describe("cờ tra cứu web", () => {
+  it("chỉ ĐÚNG MỘT model được gắn supportsSearch", () => {
+    // Gắn cờ nhầm cho một model Gemini 3.x là đủ để sập app: mọi lượt chat trả
+    // 429 (họ Gemini 3 có 0 hạn mức Search grounding, đo trên AI Studio ngày
+    // 31/08/2026), recordCooldown đọc 429 thành "model này hỏng" rồi cấm lần
+    // lượt từng mắt xích cho tới khi cạn chuỗi. Bài test này là hàng rào cuối.
+    const coCo = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].filter(
+      (link) => link.supportsSearch
+    );
+
+    expect(coCo.map((link) => link.id)).toEqual(["gemini-2.5-flash"]);
+  });
+
+  it("mắt xích ĐẦU của bậc Thông minh phải tra cứu được", () => {
+    // Nếu nó không nằm đầu chuỗi thì gần như không lượt nào tra cứu được, và
+    // tính năng coi như không tồn tại.
+    expect(MODEL_TIERS.smart.chain[0].supportsSearch).toBe(true);
+  });
+
+  it("bậc Nhanh KHÔNG có model nào tra cứu", () => {
+    // Cả hai đều là Flash-Lite họ Gemini 3 — 0 hạn mức.
+    expect(MODEL_TIERS.fast.chain.every((link) => !link.supportsSearch)).toBe(true);
+  });
+});
