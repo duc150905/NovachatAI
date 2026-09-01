@@ -101,3 +101,41 @@ describe("buildSystemPrompt", () => {
   });
 
 });
+
+describe("lời dặn về tìm kiếm web", () => {
+  it("KHÔNG nhắc gì tới tìm kiếm khi model không có tool", () => {
+    // Bậc Nhanh không được gắn tool. Dặn nó về một công cụ nó không có là mời
+    // model bịa ra rằng nó đã tra cứu.
+    const prompt = buildSystemPrompt(null, { canSearch: false });
+
+    expect(prompt).not.toMatch(/tìm kiếm|tra cứu/i);
+  });
+
+  it("dặn chỉ tra cứu khi câu hỏi cần thông tin thay đổi theo thời gian", () => {
+    const prompt = buildSystemPrompt(null, { canSearch: true });
+
+    expect(prompt).toMatch(/tra cứu/i);
+    expect(prompt).toMatch(/giá|tin tức/i);
+  });
+
+  it("nêu rõ những thứ KHÔNG được tra cứu", () => {
+    // Đo ngày 01/09/2026: hỏi "Closure trong JavaScript là gì" thì model chạy
+    // tìm kiếm và lấy về 5 nguồn — kiến thức nó biết thừa, tra cứu chỉ làm
+    // chậm câu trả lời và tốn hạn mức.
+    const prompt = buildSystemPrompt(null, { canSearch: true });
+
+    expect(prompt).toMatch(/lập trình|thuật toán/i);
+  });
+
+  it("vẫn ghép được lời dặn riêng của người dùng", () => {
+    const prompt = buildSystemPrompt("Trả lời ngắn gọn.", { canSearch: true });
+
+    expect(prompt).toContain("Trả lời ngắn gọn.");
+    expect(prompt).toMatch(/tra cứu/i);
+  });
+
+  it("gọi không kèm tuỳ chọn thì giữ nguyên hành vi cũ", () => {
+    // Có chỗ gọi khác trong dự án; đổi chữ ký mà làm hỏng chúng thì không đáng.
+    expect(buildSystemPrompt(null)).toBe(BASE_SYSTEM_PROMPT);
+  });
+});

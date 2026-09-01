@@ -365,7 +365,11 @@ export async function POST(req: Request) {
       messages: modelMessages,
       // Prompt gốc và luật ghép lời dặn riêng nằm ở @/lib/system-prompt —
       // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
-      system: buildSystemPrompt(chatSession.customInstructions),
+      // Lời dặn về tìm kiếm chỉ ghép vào khi model THẬT SỰ được gắn tool ngay
+      // bên dưới — hai chỗ này phải luôn cùng một điều kiện.
+      system: buildSystemPrompt(chatSession.customInstructions, {
+        canSearch: selectedModel.supportsSearch === true,
+      }),
       // Tìm kiếm web. Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt.
       //
       // CÓ ĐIỀU KIỆN, và điều kiện này là thứ giữ cho app sống: chỉ
