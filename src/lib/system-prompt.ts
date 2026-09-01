@@ -78,11 +78,45 @@ export function normalizeCustomInstructions(raw: string | null | undefined): str
  * tin về bản thân là thứ dùng ngầm, còn yêu cầu về văn phong mới là thứ phải
  * thể hiện. Đừng gộp lại cho gọn.
  */
-export function buildSystemPrompt(customInstructions: string | null | undefined): string {
-  const custom = normalizeCustomInstructions(customInstructions);
-  if (!custom) return BASE_SYSTEM_PROMPT;
+/**
+ * Lời dặn về công cụ tìm kiếm web, CHỈ ghép vào khi model thật sự được gắn tool.
+ *
+ * Vì sao cần: để mặc thì model tra cứu cả những câu nó biết thừa. Đo ngày
+ * 01/09/2026 trên gemini-2.5-flash — hỏi "Closure trong JavaScript là gì" thì
+ * nó chạy tìm kiếm và lấy về 5 nguồn. Cái giá là ba thứ cùng lúc: câu trả lời
+ * chậm thêm vài giây, tốn hạn mức tìm kiếm thật, và bày ra một hàng nguồn cho
+ * thứ vốn không cần nguồn nào.
+ *
+ * Và chỉ ghép khi CÓ tool: dặn một model không có công cụ rằng nó có công cụ là
+ * mời nó bịa ra rằng nó đã tra cứu.
+ *
+ * Đây là LỜI DẶN, không phải luật — model vẫn có quyền không nghe. Sửa đoạn này
+ * thì phải đo lại bằng vài câu hỏi kiến thức thuần, đừng tin bằng mắt.
+ */
+const SEARCH_GUIDANCE = `Bạn có công cụ tìm kiếm web. CHỈ tra cứu khi câu trả lời phụ thuộc vào thông tin
+THAY ĐỔI THEO THỜI GIAN hoặc xảy ra gần đây: giá cả, tỉ giá, thời tiết, tin tức,
+kết quả thể thao, phiên bản mới nhất của một phần mềm, sự kiện sau thời điểm bạn
+được huấn luyện, hoặc khi người dùng hỏi thẳng "hôm nay", "mới nhất", "hiện tại".
+KHÔNG tra cứu cho kiến thức ổn định: lập trình, thuật toán, toán học, giải thích
+khái niệm, dịch thuật, viết lách, hay phân tích văn bản người dùng đưa vào. Những
+thứ đó bạn đã biết; tra cứu chỉ làm câu trả lời chậm hơn chứ không đúng hơn.`;
 
-  return `${BASE_SYSTEM_PROMPT}
+export function buildSystemPrompt(
+  customInstructions: string | null | undefined,
+  options?: { canSearch?: boolean }
+): string {
+  // Ghép phần tìm kiếm TRƯỚC phần lời dặn riêng: lời dặn của người dùng là thứ
+  // sát với câu hỏi nhất nên để gần cuối, còn đây là luật chung của công cụ.
+  const base = options?.canSearch
+    ? `${BASE_SYSTEM_PROMPT}
+
+${SEARCH_GUIDANCE}`
+    : BASE_SYSTEM_PROMPT;
+
+  const custom = normalizeCustomInstructions(customInstructions);
+  if (!custom) return base;
+
+  return `${base}
 
 Người dùng đã đặt sẵn một số điều muốn bạn ghi nhớ. Chúng thuộc hai loại khác
 nhau, và bạn phải xử lý khác nhau:

@@ -6,7 +6,11 @@ import NovaLogo from "@/components/nova-logo";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import type { MessageFeedback } from "@/db/schema";
-import { isPendingAssistantMessage, shouldShowTypingDots } from "@/lib/typing-indicator";
+import {
+  isPendingAssistantMessage,
+  shouldShowSearchingLabel,
+  shouldShowTypingDots,
+} from "@/lib/typing-indicator";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 
@@ -287,6 +291,15 @@ export default function ChatMessages({
   // src/lib/typing-indicator.ts để biết vì sao cách cũ để lộ một khoảng chết.
   const showTypingDots = shouldShowTypingDots(messages, isLoading);
 
+  // Server báo xuống lượt này CÓ tra cứu hay không, ngay ở phần mở đầu luồng —
+  // xem `messageMetadata` trong api/chat/route.ts. Không còn hẹn giờ, không còn
+  // đoán: bản đầu đoán theo thời gian và hiện nhầm với mọi câu trả lời chậm.
+  const tinCuoi = messages[messages.length - 1];
+  const dangTimKiem = shouldShowSearchingLabel({
+    showingDots: showTypingDots,
+    serverSaysSearching: (tinCuoi?.metadata as { searching?: boolean } | undefined)?.searching,
+  });
+
   // Chỉ số của tin nhắn assistant rỗng đang chờ chữ, hoặc -1 nếu không có.
   // Nó bị BỎ QUA khi vẽ: khối dấu chấm bên dưới đứng thay chỗ cho nó. Vẽ cả hai
   // thì màn hình có một avatar trống ở trên và ba dấu chấm ở hàng dưới.
@@ -436,6 +449,18 @@ export default function ChatMessages({
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
+                {/* Giữ NGUYÊN ba dấu chấm và chỉ thêm chữ bên cạnh: dấu chấm là
+                    thứ nói "vẫn đang chạy", còn dòng chữ nói "vì sao lâu". Thay
+                    hẳn dấu chấm bằng chữ thì mất phần chuyển động, và một dòng
+                    chữ đứng im lại giống app treo hơn. */}
+                {dangTimKiem && (
+                  <span
+                    className="ml-1.5 text-[13px]"
+                    style={{ color: "var(--nc-sidebar-muted)" }}
+                  >
+                    Đang tìm kiếm trên web
+                  </span>
+                )}
               </div>
             </div>
           </div>

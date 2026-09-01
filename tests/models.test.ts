@@ -126,10 +126,13 @@ describe("cờ tra cứu web", () => {
     expect(coCo.map((link) => link.id)).toEqual(["gemini-2.5-flash"]);
   });
 
-  it("mắt xích ĐẦU của bậc Thông minh phải tra cứu được", () => {
-    // Nếu nó không nằm đầu chuỗi thì gần như không lượt nào tra cứu được, và
-    // tính năng coi như không tồn tại.
-    expect(MODEL_TIERS.smart.chain[0].supportsSearch).toBe(true);
+  it("bậc Thông minh có model tra cứu được, nhưng KHÔNG đặt nó lên đầu", () => {
+    // Thiết kế đã đổi. Bản đầu bắt mắt xích đầu phải tra cứu được, và cái giá
+    // là MỌI câu hỏi — kể cả "viết quicksort" — đều bị trả lời bằng model cũ
+    // hơn. Nay thứ tự giữ nguyên "mới nhất trước", còn việc đẩy mắt xích tra
+    // cứu lên đầu do `pickModel(..., { preferSearch })` làm theo TỪNG câu hỏi.
+    expect(MODEL_TIERS.smart.chain.some((link) => link.supportsSearch)).toBe(true);
+    expect(MODEL_TIERS.smart.chain[0].supportsSearch).toBeUndefined();
   });
 
   it("bậc Nhanh KHÔNG có model nào tra cứu", () => {

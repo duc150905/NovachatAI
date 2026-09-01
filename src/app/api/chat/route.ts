@@ -28,6 +28,7 @@ import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 import { messageSources } from "@/lib/message-sources";
 import { searchEntryPointFrom } from "@/lib/search-entry-point";
+import { needsWebSearch } from "@/lib/needs-web-search";
 import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
@@ -241,7 +242,21 @@ export async function POST(req: Request) {
     // Cả chuỗi cạn thì trả lỗi ngay tại đây — đây là đường báo lỗi DUY NHẤT còn
     // đặt được HTTP status, vì mọi lỗi sau khi streamText chạy đều xảy ra khi
     // header đã gửi đi rồi.
-    const selectedModel = await pickModel(modelTier);
+    // Câu hỏi này có cần thông tin thay đổi theo thời gian không — quyết TRƯỚC
+    // khi chọn model, vì chính nó quyết định chọn model nào.
+    //
+    // Chỉ nhìn tin nhắn CUỐI của người dùng, không nhìn cả lịch sử: hỏi "giá
+    // vàng hôm nay" rồi hỏi tiếp "viết hàm sắp xếp" thì lượt sau không còn cần
+    // tra cứu nữa, mà quét cả lịch sử sẽ giữ nguyên trạng thái "đang tra cứu"
+    // tới hết cuộc trò chuyện.
+    const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
+    const lastUserMessageText = getMessageText(lastUserMessage);
+    const canTraCuu = needsWebSearch(lastUserMessageText);
+
+    // `preferSearch` chỉ SẮP LẠI thứ tự, không lọc bỏ mắt xích nào — model tra
+    // cứu được có thể đang bị cấm hoặc cạn hạn mức, và lúc đó thà một câu trả
+    // lời không nguồn còn hơn không có câu nào.
+    const selectedModel = await pickModel(modelTier, new Date(), { preferSearch: canTraCuu });
     if (!selectedModel) {
       return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
@@ -259,8 +274,6 @@ export async function POST(req: Request) {
      */
     let liveSearchEntryPoint: string | null = null;
 
-    const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
-    const lastUserMessageText = getMessageText(lastUserMessage);
     // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
     // Giữ lại file part khi nó là data URL hợp lệ HOẶC là một địa chỉ
     // /api/attachments trỏ tới thư mục của chính người gửi. Mọi thứ khác bị
@@ -362,6 +375,11 @@ export async function POST(req: Request) {
       )
     );
     // Gọi AI Stream (streamText) & Cấu hình
+    // Lượt này CÓ tra cứu hay không — một biến duy nhất cho cả ba chỗ dùng tới
+    // nó: gắn tool, ghép lời dặn, và báo xuống client để hiện nhãn. Ba chỗ đó
+    // mà tính riêng thì sớm muộn sẽ lệch nhau, và nhãn sẽ nói dối.
+    const dangTraCuu = canTraCuu && selectedModel.supportsSearch === true;
+
     const result = streamText({
       model: google(selectedModel.id),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
@@ -375,7 +393,9 @@ export async function POST(req: Request) {
       messages: modelMessages,
       // Prompt gốc và luật ghép lời dặn riêng nằm ở @/lib/system-prompt —
       // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
-      system: buildSystemPrompt(chatSession.customInstructions),
+      // Lời dặn về tìm kiếm chỉ ghép vào khi model THẬT SỰ được gắn tool ngay
+      // bên dưới — hai chỗ này phải luôn cùng một điều kiện.
+      system: buildSystemPrompt(chatSession.customInstructions, { canSearch: dangTraCuu }),
       // Tìm kiếm web. Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt.
       //
       // CÓ ĐIỀU KIỆN, và điều kiện này là thứ giữ cho app sống: chỉ
@@ -384,9 +404,7 @@ export async function POST(req: Request) {
       // cũng 429, `recordCooldown` đọc 429 thành "model này hỏng" rồi cấm lần
       // lượt từng mắt xích cho tới khi cạn chuỗi — người dùng nhận
       // ALL_MODELS_EXHAUSTED. Một dòng `tools:` vô điều kiện làm sập cả app.
-      ...(selectedModel.supportsSearch
-        ? { tools: { google_search: google.tools.googleSearch({}) } }
-        : {}),
+      ...(dangTraCuu ? { tools: { google_search: google.tools.googleSearch({}) } } : {}),
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
@@ -412,16 +430,21 @@ export async function POST(req: Request) {
         // Model THẬT SỰ trả lời đi kèm sự kiện `finish` để client hiện nhãn
         // ngay, không phải đợi tải lại trang.
         //
-        // Khối gợi ý tìm kiếm đi kèm ở đây chứ không qua một part riêng: nó chỉ
-        // nằm trong `providerMetadata`, mà thứ đó tới ở part `finish-step` —
-        // sớm hơn `finish` một nhịp. Bắt lấy tại đó rồi phát CÙNG `model` ở
-        // `finish`, để metadata chỉ được phát đúng MỘT lần; phát ở hai chỗ thì
-        // kết quả phụ thuộc vào cách SDK trộn hai object, thứ không có gì bảo
-        // đảm và sẽ hỏng lặng lẽ khi SDK đổi.
+        // `searching` gửi ngay ở phần MỞ ĐẦU luồng, trước khi có chữ nào: đó
+        // chính là khoảng người dùng phải chờ và cần được giải thích. Nhãn nhờ
+        // vậy dựa trên điều server BIẾT, không phải đoán theo thời gian như bản
+        // đầu — bản đó hiện nhầm với mọi câu trả lời chậm.
         //
-        // Không có đoạn này thì khối gợi ý chỉ xuất hiện sau khi tải lại trang —
-        // tức là vắng mặt đúng lúc người dùng đang đọc câu trả lời vừa hiện ra.
+        // Khối gợi ý tìm kiếm thì đi kèm `finish`, không qua part riêng: nó chỉ
+        // nằm trong `providerMetadata`, mà thứ đó tới ở `finish-step` — sớm hơn
+        // `finish` một nhịp. Bắt tại đó rồi phát CÙNG `model`, để mỗi loại
+        // metadata chỉ phát đúng một lần; phát `model` ở hai chỗ thì kết quả
+        // phụ thuộc cách SDK trộn hai object, thứ không có gì bảo đảm.
+        //
+        // Không có nhánh `finish-step` thì khối gợi ý chỉ hiện sau khi tải lại
+        // trang — vắng mặt đúng lúc người dùng đang đọc câu trả lời vừa xong.
         messageMetadata: ({ part }) => {
+          if (part.type === "start") return { searching: dangTraCuu };
           if (part.type === "finish-step") {
             liveSearchEntryPoint = searchEntryPointFrom(part.providerMetadata);
             return undefined;

@@ -65,3 +65,29 @@ export function shouldShowTypingDots(
   // Có tin nhắn assistant rồi, nhưng nó rỗng thì model vẫn đang nghĩ.
   return !hasVisibleContent(last);
 }
+
+/**
+ * Có đổi ba dấu chấm thành "Đang tìm kiếm trên web" hay không.
+ *
+ * BẢN ĐẦU ĐOÁN THEO THỜI GIAN — chờ quá 2,5 giây chưa thấy chữ thì coi là đang
+ * tra cứu. Nó SAI trong thực tế: chủ dự án hỏi "viết quicksort bằng C++" và
+ * thấy nhãn hiện, dù database chứng minh lượt đó không hề tra cứu (cột
+ * `sources` rỗng). Model nghĩ lâu trước khi viết, mà thời gian nghĩ và thời
+ * gian tìm trộn vào nhau — đo được quicksort 1785ms KHÔNG tìm, closure JS
+ * 3257ms CÓ tìm. Không con số nào tách được hai thứ đó.
+ *
+ * Nay server quyết định có tra cứu hay không TRƯỚC khi gọi model
+ * (`needsWebSearch` + model có `supportsSearch`), rồi báo xuống trong
+ * `messageMetadata` của phần mở đầu luồng. Nhãn dựa trên điều đã biết.
+ *
+ * `undefined` nghĩa là metadata chưa về: im lặng, đừng đoán.
+ */
+export function shouldShowSearchingLabel({
+  showingDots,
+  serverSaysSearching,
+}: {
+  showingDots: boolean;
+  serverSaysSearching: boolean | undefined;
+}): boolean {
+  return showingDots && serverSaysSearching === true;
+}
