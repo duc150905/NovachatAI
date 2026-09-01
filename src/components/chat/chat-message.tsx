@@ -21,6 +21,7 @@ import ImageLightbox from "./image-lightbox";
 import FeedbackDialog from "./feedback-dialog";
 import ConfirmDialog from "./confirm-dialog";
 import MarkdownContent from "./markdown-content";
+import SearchEntryPoint from "./search-entry-point";
 
 interface Message {
   id?: string;
@@ -31,6 +32,13 @@ interface Message {
   attachments?: { mediaType: string; filename?: string; url: string }[];
   /** Nguồn tra cứu web. Thiếu hoặc rỗng nghĩa là lượt đó không tra cứu gì. */
   sources?: { url: string; title: string }[];
+  /**
+   * Khối "Google Search Suggestions", HTML nguyên bản của Google.
+   *
+   * Khác `sources`: cột kia nói model đã ĐỌC trang nào, cái này nói model đã TÌM
+   * bằng câu gì. Điều khoản Grounding đòi hiển thị nó nguyên bản.
+   */
+  searchEntryPoint?: string | null;
 }
 
 interface ChatMessageProps {
@@ -428,6 +436,10 @@ function ChatMessage({
               ))}
             </div>
           )}
+
+          {/* Gợi ý tìm kiếm của Google, ngay dưới khối nguồn. Bản chép thứ hai
+              nằm ở `share/[shareId]/page.tsx` — đổi bên này thì đổi cả bên kia. */}
+          <SearchEntryPoint html={message.searchEntryPoint} />
 
           {/* Feedback bar — chỉ hiện khi đã hiện xong chữ, tránh nút nhấp nháy
               rồi lại đổi vị trí khi phần chữ còn lại hiện nốt */}

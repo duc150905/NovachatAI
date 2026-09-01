@@ -82,6 +82,7 @@ describe("bảng shared_chats", () => {
             content: "Xin chào",
             attachments: null,
             sources: null,
+            searchEntryPoint: null,
             createdAt: new Date().toISOString(),
           },
         ],

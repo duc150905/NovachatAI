@@ -387,6 +387,13 @@ export default function ChatMessages({
                 // trọn nội dung ngay lập tức.
                 isStreaming: isLast && msg.role === "assistant" && status === "streaming",
                 model: (msg.metadata as { model?: string } | undefined)?.model ?? null,
+                // Khối gợi ý tìm kiếm đi cùng metadata thay vì part, và server
+                // gắn nó theo đúng hình dạng này ở cả lượt stream lẫn lúc dựng
+                // lại từ database — nên chỗ này không cần biết tin nhắn đến từ
+                // đâu, y như nhãn model ngay trên.
+                searchEntryPoint:
+                  (msg.metadata as { searchEntryPoint?: string } | undefined)
+                    ?.searchEntryPoint ?? null,
                 attachments: msg.parts.filter(isFileUIPart).map((part) => ({
                   mediaType: part.mediaType,
                   filename: part.filename,

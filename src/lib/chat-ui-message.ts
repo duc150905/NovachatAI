@@ -22,6 +22,8 @@ export interface DBMessage {
   feedbackReason?: string | null;
   /** Nguồn tra cứu web. NULL/thiếu nghĩa là lượt đó không có nguồn nào. */
   sources?: MessageSource[] | null;
+  /** Khối gợi ý tìm kiếm của Google, HTML nguyên bản. NULL nghĩa là không có. */
+  searchEntryPoint?: string | null;
   model?: string | null;
 }
 
@@ -46,7 +48,16 @@ export function toUIMessage(m: DBMessage): UIMessage {
     // Cùng hình dạng với metadata mà server gắn lúc stream, nên
     // chat-messages.tsx chỉ đọc `msg.metadata` và không cần biết tin nhắn này
     // đến từ luồng hay từ database.
-    metadata: m.model ? { model: m.model } : undefined,
+    // Khối gợi ý tìm kiếm đi CÙNG metadata chứ không thành một part riêng, vì
+    // nó không phải part chuẩn nào của UIMessage — và vì server lúc stream cũng
+    // gửi nó qua đúng đường này, nên hai nguồn dữ liệu có cùng hình dạng.
+    metadata:
+      m.model || m.searchEntryPoint
+        ? {
+            ...(m.model ? { model: m.model } : {}),
+            ...(m.searchEntryPoint ? { searchEntryPoint: m.searchEntryPoint } : {}),
+          }
+        : undefined,
     parts: [
       { type: "text" as const, text: m.content },
       // Quy CẢ HAI dạng đính kèm về một địa chỉ dùng được: data URL giữ nguyên,

@@ -155,6 +155,13 @@
       "when": 1788171231893,
       "tag": "0021_bright_nightcrawler",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1788279303164,
+      "tag": "0022_spicy_bloodscream",
+      "breakpoints": true
     }
   ]
 }

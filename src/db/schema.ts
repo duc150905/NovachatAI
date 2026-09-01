@@ -84,6 +84,22 @@ export const messages = pgTable(
      * nhau, nên một cột mang hai nghĩa sẽ có một nghĩa không ai điền đúng được.
      */
     sources: jsonb("sources").$type<MessageSource[]>(),
+    /**
+     * Khối "Google Search Suggestions" của lượt này, là HTML Google dựng sẵn.
+     *
+     * KHÁC với `sources`: cột kia nói model đã ĐỌC trang nào, cột này nói model
+     * đã TÌM bằng câu gì. Google gửi về nguyên một đoạn HTML kèm `<style>` của
+     * họ, và điều khoản Grounding đòi hiển thị nó NGUYÊN BẢN mỗi khi hiện câu
+     * trả lời — đó là phần ghi công, đổi lại việc được dùng Google Search trong
+     * hạn mức.
+     *
+     * Lưu chuỗi thô thay vì cả cụm `groundingMetadata` dạng jsonb: cụm đó còn
+     * `groundingSupports` dùng được cho chú thích [1][2], nhưng đó là thứ chưa
+     * ai cần, và nó phình bảng lớn nhất hệ thống vì một khả năng chưa chắc dùng.
+     *
+     * NULL, không phải chuỗi rỗng — cùng luật với `sources` ngay trên.
+     */
+    searchEntryPoint: text("search_entry_point"),
     feedback: text("feedback", { enum: MESSAGE_FEEDBACK_VALUES }), // null = chưa bấm
     // Chỉ có nghĩa khi feedback = "down". Bỏ dấu hoặc đổi sang "up" thì phải xoá
     // cột này cùng lúc, xem setMessageFeedback.
@@ -144,6 +160,14 @@ export type SharedMessage = {
   attachments: MessageAttachment[] | null;
   /** Nguồn tra cứu web, chép cứng lúc tạo link — xem `createSharedChat`. */
   sources: MessageSource[] | null;
+  /**
+   * Khối gợi ý tìm kiếm của Google, cũng chép cứng.
+   *
+   * PHẢI đi ra ngoài, khác `feedback`: điều khoản Grounding đòi hiển thị nó mỗi
+   * khi hiện một câu trả lời có tra web, mà trang chia sẻ chính là nơi người lạ
+   * đọc câu trả lời đó — tức nơi yêu cầu này quan trọng nhất.
+   */
+  searchEntryPoint: string | null;
   createdAt: string;
 };
 

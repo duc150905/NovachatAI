@@ -27,6 +27,7 @@ import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 import { messageSources } from "@/lib/message-sources";
+import { searchEntryPointFrom } from "@/lib/search-entry-point";
 import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
@@ -249,6 +250,15 @@ export async function POST(req: Request) {
     // — xem chú thích tại chỗ await để biết lý do.
     let cooldownWrite: Promise<unknown> | null = null;
 
+    /**
+     * Khối gợi ý tìm kiếm của lượt này, bắt được từ luồng để gửi kèm metadata.
+     *
+     * Cần biến ngoài vì nó tới ở part `finish-step` (nơi duy nhất mang
+     * `providerMetadata`) còn metadata thì phát ở part `finish`, muộn hơn một
+     * nhịp. Xem chú thích tại `messageMetadata` bên dưới.
+     */
+    let liveSearchEntryPoint: string | null = null;
+
     const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
     const lastUserMessageText = getMessageText(lastUserMessage);
     // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
@@ -401,8 +411,27 @@ export async function POST(req: Request) {
         generateMessageId: () => crypto.randomUUID(),
         // Model THẬT SỰ trả lời đi kèm sự kiện `finish` để client hiện nhãn
         // ngay, không phải đợi tải lại trang.
-        messageMetadata: ({ part }) =>
-          part.type === "finish" ? { model: selectedModel.id } : undefined,
+        //
+        // Khối gợi ý tìm kiếm đi kèm ở đây chứ không qua một part riêng: nó chỉ
+        // nằm trong `providerMetadata`, mà thứ đó tới ở part `finish-step` —
+        // sớm hơn `finish` một nhịp. Bắt lấy tại đó rồi phát CÙNG `model` ở
+        // `finish`, để metadata chỉ được phát đúng MỘT lần; phát ở hai chỗ thì
+        // kết quả phụ thuộc vào cách SDK trộn hai object, thứ không có gì bảo
+        // đảm và sẽ hỏng lặng lẽ khi SDK đổi.
+        //
+        // Không có đoạn này thì khối gợi ý chỉ xuất hiện sau khi tải lại trang —
+        // tức là vắng mặt đúng lúc người dùng đang đọc câu trả lời vừa hiện ra.
+        messageMetadata: ({ part }) => {
+          if (part.type === "finish-step") {
+            liveSearchEntryPoint = searchEntryPointFrom(part.providerMetadata);
+            return undefined;
+          }
+          if (part.type !== "finish") return undefined;
+          return {
+            model: selectedModel.id,
+            ...(liveSearchEntryPoint ? { searchEntryPoint: liveSearchEntryPoint } : {}),
+          };
+        },
 
         // BẮT BUỘC. Mặc định của SDK là `false`, và thiếu dòng này thì model
         // vẫn tra cứu, câu trả lời vẫn đúng và vẫn mới — nhưng nguồn KHÔNG BAO
@@ -458,6 +487,22 @@ export async function POST(req: Request) {
           try {
             const responseText = getMessageText(responseMessage);
             const responseAttachments = getMessageAttachments(responseMessage, user.id, new Map());
+
+            // Khối gợi ý tìm kiếm KHÔNG đi theo đường của nguồn. Nguồn xuống
+            // client dưới dạng part `source-url` nhờ `sendSources`, còn khối này
+            // chỉ nằm trong providerMetadata của kết quả streamText — không có
+            // part nào mang nó đi, nên phải đọc riêng ở đây.
+            //
+            // `.catch` KHÔNG tuỳ chọn: trên nhánh 429 → MODEL_EXHAUSTED promise
+            // này reject, và một unhandled rejection ở runtime serverless có thể
+            // giết tiến trình trước khi lệnh ghi bên dưới chạm được database —
+            // đúng cái bẫy mà `await cooldownWrite` phía trên đã phải xử lý.
+            // `Promise.resolve` bọc ngoài vì `providerMetadata` là PromiseLike,
+            // không phải Promise thật — nó không có `.catch`.
+            const providerMeta = await Promise.resolve(result.providerMetadata).catch(
+              () => undefined
+            );
+
             if (responseText || responseAttachments) {
               await db
                 .insert(dbMessages)
@@ -468,6 +513,7 @@ export async function POST(req: Request) {
                   content: responseText,
                   attachments: responseAttachments,
                   sources: messageSources(responseMessage),
+                  searchEntryPoint: searchEntryPointFrom(providerMeta),
                   model: selectedModel.id,
                 })
                 .onConflictDoNothing();
