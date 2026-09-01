@@ -17,6 +17,7 @@ import {
   type DBMessage,
 } from "@/lib/chat-ui-message";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
+import { tierCanSearch } from "@/lib/models";
 import { decideRetry } from "@/lib/chat-retry";
 import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 import { reportError } from "@/lib/report-error";
@@ -445,6 +446,9 @@ export default function ChatClient({
         onEdit={handleEditMessage}
         feedback={feedback}
         onFeedback={handleFeedback}
+        // Hỏi từ dữ liệu thật thay vì so tên bậc: thêm cờ cho một model mà
+        // quên sửa chỗ này thì nhãn "đang tìm kiếm" sẽ im lặng sai.
+        canSearch={tierCanSearch(tier)}
         hasOlder={hasOlder}
         isLoadingOlder={isLoadingOlder}
         olderError={olderError}

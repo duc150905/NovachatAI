@@ -65,3 +65,40 @@ export function shouldShowTypingDots(
   // Có tin nhắn assistant rồi, nhưng nó rỗng thì model vẫn đang nghĩ.
   return !hasVisibleContent(last);
 }
+
+/**
+ * Chờ bao lâu chưa thấy chữ thì coi là model đang đi tra cứu web.
+ *
+ * Đây là một phép SUY ĐOÁN, không phải một tín hiệu, và điều đó cần nói thẳng:
+ * luồng KHÔNG phát ra phần nào báo "bắt đầu tìm". Đo ngày 01/09/2026 trên
+ * gemini-2.5-flash, thời gian tới chữ ĐẦU TIÊN:
+ *
+ *     có tool, câu CẦN tra cứu        4245ms
+ *     có tool, câu không cần tra cứu  1486ms
+ *     không tool                       976ms
+ *
+ * Ngưỡng đặt giữa hai con số đầu. Cái giá phải chấp nhận: một câu trả lời chậm
+ * bất thường mà không hề tra cứu vẫn sẽ hiện nhãn này. Đổi lại là người dùng
+ * hiểu vì sao lần này phải chờ lâu hơn hẳn, thay vì nhìn ba dấu chấm năm giây
+ * và nghĩ app treo.
+ */
+export const SEARCH_LABEL_DELAY_MS = 2500;
+
+/**
+ * Có đổi ba dấu chấm thành "Đang tìm kiếm trên web" hay không.
+ *
+ * `canSearch` phải hỏi từ `tierCanSearch` chứ không gõ tay tên bậc: hiện nhãn ở
+ * một bậc không có model tra cứu được là nói dối trắng trợn, vì ở đó không có
+ * lượt tìm nào xảy ra cả.
+ */
+export function shouldShowSearchingLabel({
+  showingDots,
+  canSearch,
+  msWaited,
+}: {
+  showingDots: boolean;
+  canSearch: boolean;
+  msWaited: number;
+}): boolean {
+  return showingDots && canSearch && msWaited >= SEARCH_LABEL_DELAY_MS;
+}

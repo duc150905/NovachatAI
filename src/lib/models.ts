@@ -151,3 +151,18 @@ export function getModelDisplayName(modelId: string): string {
   }
   return RETIRED_MODEL_NAMES[modelId] ?? modelId;
 }
+
+/**
+ * Bậc này có model nào tra cứu web được không.
+ *
+ * Đọc từ chính `MODEL_TIERS` chứ không gõ tay tên bậc: thêm cờ cho một model
+ * mà quên sửa chỗ này thì giao diện sẽ im lặng sai — hoặc giấu nhãn ở bậc có
+ * tra cứu, hoặc hiện nhãn ở bậc không có.
+ *
+ * Dùng `some` chứ không phải mắt xích đầu: chuỗi có thể tụt xuống mắt xích
+ * không tra cứu được, nên đây là câu trả lời cho "bậc này CÓ THỂ tìm không",
+ * không phải "lượt này có tìm không" — thứ mà client không có cách nào biết.
+ */
+export function tierCanSearch(tier: ModelTier): boolean {
+  return MODEL_TIERS[tier].chain.some((link) => link.supportsSearch === true);
+}

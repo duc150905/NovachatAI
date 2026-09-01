@@ -1,12 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import NovaLogo from "@/components/nova-logo";
 import type { ChatStatus, UIMessage } from "ai";
 import { isFileUIPart } from "ai";
 import type { MessageFeedback } from "@/db/schema";
-import { isPendingAssistantMessage, shouldShowTypingDots } from "@/lib/typing-indicator";
+import {
+  isPendingAssistantMessage,
+  SEARCH_LABEL_DELAY_MS,
+  shouldShowSearchingLabel,
+  shouldShowTypingDots,
+} from "@/lib/typing-indicator";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 
@@ -26,6 +31,11 @@ interface ChatMessagesProps {
   /** `true` = tải trọn cuộc trò chuyện trong một lượt. */
   onLoadOlder?: (all?: boolean) => void;
   onFeedback: (messageId: string, value: MessageFeedback | null, reason?: string) => void;
+  /**
+   * Bậc đang chọn có model tra cứu web được hay không — hỏi từ `tierCanSearch`.
+   * Quyết định có được phép đổi ba dấu chấm thành "Đang tìm kiếm trên web".
+   */
+  canSearch?: boolean;
 }
 
 export default function ChatMessages({
@@ -41,6 +51,7 @@ export default function ChatMessages({
   olderError = false,
   onLoadOlder,
   onFeedback,
+  canSearch = false,
 }: ChatMessagesProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -287,6 +298,32 @@ export default function ChatMessages({
   // src/lib/typing-indicator.ts để biết vì sao cách cũ để lộ một khoảng chết.
   const showTypingDots = shouldShowTypingDots(messages, isLoading);
 
+  // Đã chờ quá ngưỡng mà vẫn chưa có chữ nào chưa.
+  //
+  // Một hẹn giờ chứ không phải một bộ đếm chạy liên tục: chỉ cần biết đã VƯỢT
+  // ngưỡng hay chưa, nên vẽ lại đúng một lần thay vì mỗi khung hình.
+  const [quaNguongCho, setQuaNguongCho] = useState(false);
+  useEffect(() => {
+    if (!showTypingDots) return;
+
+    const hen = setTimeout(() => setQuaNguongCho(true), SEARCH_LABEL_DELAY_MS);
+    // Đặt lại cờ trong phần DỌN DẸP, không phải trong thân effect: đặt lại
+    // đồng bộ ngay trong thân là thứ luật `set-state-in-effect` chặn, và chặn
+    // có lý — nó kích một lượt vẽ nữa ngay giữa lượt vẽ đang chạy. Ở đây không
+    // cần vội: `dangTimKiem` vốn đã đòi `showTypingDots`, nên một cờ còn sót
+    // lại giữa hai lượt chờ không hiện ra gì cả.
+    return () => {
+      clearTimeout(hen);
+      setQuaNguongCho(false);
+    };
+  }, [showTypingDots]);
+
+  const dangTimKiem = shouldShowSearchingLabel({
+    showingDots: showTypingDots,
+    canSearch: canSearch === true,
+    msWaited: quaNguongCho ? SEARCH_LABEL_DELAY_MS : 0,
+  });
+
   // Chỉ số của tin nhắn assistant rỗng đang chờ chữ, hoặc -1 nếu không có.
   // Nó bị BỎ QUA khi vẽ: khối dấu chấm bên dưới đứng thay chỗ cho nó. Vẽ cả hai
   // thì màn hình có một avatar trống ở trên và ba dấu chấm ở hàng dưới.
@@ -429,6 +466,18 @@ export default function ChatMessages({
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
                 <span className="typing-dot h-2 w-2 rounded-full" style={{ backgroundColor: "var(--nc-sidebar-muted)" }} />
+                {/* Giữ NGUYÊN ba dấu chấm và chỉ thêm chữ bên cạnh: dấu chấm là
+                    thứ nói "vẫn đang chạy", còn dòng chữ nói "vì sao lâu". Thay
+                    hẳn dấu chấm bằng chữ thì mất phần chuyển động, và một dòng
+                    chữ đứng im lại giống app treo hơn. */}
+                {dangTimKiem && (
+                  <span
+                    className="ml-1.5 text-[13px]"
+                    style={{ color: "var(--nc-sidebar-muted)" }}
+                  >
+                    Đang tìm kiếm trên web
+                  </span>
+                )}
               </div>
             </div>
           </div>
