@@ -6,6 +6,7 @@ import MarkdownContent from "@/components/chat/markdown-content";
 import type { Metadata } from "next";
 import type { MessageAttachment } from "@/db/schema";
 import { attachmentHref } from "@/lib/attachment-source";
+import SearchEntryPoint from "@/components/chat/search-entry-point";
 
 // Trang công khai KHÔNG được lập chỉ mục. Gửi link cho một người không có nghĩa
 // là muốn cả thế giới tra ra — ChatGPT từng để hàng nghìn đoạn chat riêng tư bị
@@ -102,6 +103,12 @@ export default async function SharedChatPage({
                   ))}
                 </div>
               )}
+
+              {/* Gợi ý tìm kiếm của Google. Bản chép thứ hai của khối trong
+                  `chat-message.tsx`, cùng lý do với khối nguồn ngay trên: trang
+                  này cố tình không dùng chung ChatMessage. Đổi bên này thì nhớ
+                  đổi cả bên kia. */}
+              <SearchEntryPoint html={message.searchEntryPoint} />
             </article>
           ))}
         </div>

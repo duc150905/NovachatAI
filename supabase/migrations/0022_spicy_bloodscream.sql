@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "search_entry_point" text;

@@ -46,6 +46,7 @@ export async function createSharedChat(chatId: string): Promise<string> {
       // chủ ý đó chặn việc rò cột mới ra trang công khai, nhưng cũng có nghĩa
       // là mỗi thứ muốn ra ngoài đều phải thêm bằng tay.
       sources: row.sources ?? null,
+      searchEntryPoint: row.searchEntryPoint ?? null,
       createdAt: row.createdAt.toISOString(),
     }));
 
