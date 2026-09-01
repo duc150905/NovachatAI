@@ -148,6 +148,13 @@
       "when": 1788100247358,
       "tag": "0020_error_log_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1788171231893,
+      "tag": "0021_bright_nightcrawler",
+      "breakpoints": true
     }
   ]
 }

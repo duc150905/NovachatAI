@@ -26,6 +26,7 @@ import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
+import { messageSources } from "@/lib/message-sources";
 import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
@@ -365,6 +366,17 @@ export async function POST(req: Request) {
       // Prompt gốc và luật ghép lời dặn riêng nằm ở @/lib/system-prompt —
       // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
       system: buildSystemPrompt(chatSession.customInstructions),
+      // Tìm kiếm web. Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt.
+      //
+      // CÓ ĐIỀU KIỆN, và điều kiện này là thứ giữ cho app sống: chỉ
+      // `gemini-2.5-flash` có hạn mức Search grounding (xem `supportsSearch`
+      // trong models.ts). Gửi tool cho một model họ Gemini 3.x thì lượt nào
+      // cũng 429, `recordCooldown` đọc 429 thành "model này hỏng" rồi cấm lần
+      // lượt từng mắt xích cho tới khi cạn chuỗi — người dùng nhận
+      // ALL_MODELS_EXHAUSTED. Một dòng `tools:` vô điều kiện làm sập cả app.
+      ...(selectedModel.supportsSearch
+        ? { tools: { google_search: google.tools.googleSearch({}) } }
+        : {}),
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
@@ -391,6 +403,13 @@ export async function POST(req: Request) {
         // ngay, không phải đợi tải lại trang.
         messageMetadata: ({ part }) =>
           part.type === "finish" ? { model: selectedModel.id } : undefined,
+
+        // BẮT BUỘC. Mặc định của SDK là `false`, và thiếu dòng này thì model
+        // vẫn tra cứu, câu trả lời vẫn đúng và vẫn mới — nhưng nguồn KHÔNG BAO
+        // GIỜ tới client. Không lỗi, không cảnh báo, không gì đỏ. Tính năng
+        // trông như đã xong trong khi phần kiểm chứng thì không tồn tại.
+        // `tests/chat-route-sources.test.ts` tồn tại để đỏ khi dòng này mất.
+        sendSources: true,
 
         // Lỗi hạn mức xuất hiện Ở ĐÂY, sau khi Response đã trả và header đã gửi
         // — không đặt được status nữa. Chuỗi trả về từ callback này chính là
@@ -448,6 +467,7 @@ export async function POST(req: Request) {
                   role: "assistant",
                   content: responseText,
                   attachments: responseAttachments,
+                  sources: messageSources(responseMessage),
                   model: selectedModel.id,
                 })
                 .onConflictDoNothing();

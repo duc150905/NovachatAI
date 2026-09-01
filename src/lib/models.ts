@@ -22,6 +22,21 @@ export type ModelChainLink = {
   id: string;
   /** Tên hiện cho người đọc, dùng cả trong menu lẫn nhãn dưới câu trả lời. */
   name: string;
+  /**
+   * Model này có hạn mức Search grounding hay không.
+   *
+   * Đo trên AI Studio ngày 31/08/2026: mục Tools gộp theo HỌ, và chỉ họ Gemini
+   * 2.5 có hạn mức (1,5K lượt/ngày). Toàn bộ Gemini 3.x là 0/0. Những dòng
+   * "0 / 500" trong cùng bảng là của Map grounding — tool KHÁC, rất dễ nhìn
+   * nhầm. Đã kiểm bằng thí nghiệm tách biến: cùng một model, cùng một câu hỏi,
+   * không tool thì trả lời bình thường, bật google_search thì 429 ngay.
+   *
+   * ĐỪNG bật cờ này theo phỏng đoán. Gửi tool cho model không có hạn mức thì
+   * mọi lượt chat trả 429, `recordCooldown` đọc 429 thành "model này hỏng" rồi
+   * cấm lần lượt từng mắt xích cho tới khi cạn chuỗi — người dùng nhận
+   * ALL_MODELS_EXHAUSTED, tức app chết hoàn toàn vì đúng một dòng cờ.
+   */
+  supportsSearch?: boolean;
 };
 
 /**
@@ -63,10 +78,18 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   // được xử lý như "bỏ qua model này" (xem model-cooldown.ts).
   smart: {
     label: "Thông minh",
+    // `gemini-2.5-flash` đứng ĐẦU dù không phải model mới nhất, vì nó là model
+    // DUY NHẤT trong cả hai chuỗi vừa trả lời được vừa tra cứu web được. Để nó
+    // ở giữa chuỗi thì gần như không lượt nào tra cứu được — chuỗi chỉ tụt
+    // xuống mắt xích sau khi mắt xích trước hỏng, mà điều đó hiếm khi xảy ra.
+    //
+    // Cái giá, đã cân nhắc và chấp nhận: bậc Thông minh dùng một model cũ hơn
+    // cho MỌI câu hỏi, kể cả câu không cần tra cứu. Đổi lại là giữ được hành vi
+    // "model tự quyết khi nào cần tìm", không phải thêm nút bật/tắt.
     chain: [
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsSearch: true },
       { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
       { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
-      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
       { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
     ],
   },

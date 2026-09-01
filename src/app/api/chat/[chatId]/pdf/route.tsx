@@ -143,6 +143,8 @@ export async function GET(
           role: row.role,
           content: row.content,
           attachments: row.attachments,
+          // Mối nối — xem chú thích cùng chỗ ở route .docx.
+          sources: row.sources,
         }))}
         truncated={truncated}
         storedBytes={storedBytes}

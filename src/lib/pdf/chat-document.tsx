@@ -1,5 +1,5 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
-import type { MessageAttachment } from "@/db/schema";
+import type { MessageAttachment, MessageSource } from "@/db/schema";
 import {
   attachmentBuffer,
   decodeTextAttachment,
@@ -16,6 +16,8 @@ export type PdfMessage = {
   role: string;
   content: string;
   attachments?: MessageAttachment[] | null;
+  /** Nguồn tra cứu web. Thiếu hoặc rỗng thì không in dòng Nguồn nào. */
+  sources?: MessageSource[] | null;
 };
 
 /**
@@ -185,6 +187,15 @@ export function ChatDocument({
               ) : (
                 renderMarkdown(message.content)
               )}
+              {/* Nguồn tra cứu web, cuối câu trả lời — cùng chỗ với trên màn
+                  hình và với bản Word. Chỉ TÊN MIỀN: địa chỉ Google trả về là
+                  link chuyển tiếp dài loằng ngoằng, giống hệt nhau ở mọi nguồn,
+                  in ra giấy thì vừa chiếm chỗ vừa không bấm được. */}
+              {message.sources?.length ? (
+                <Text style={pdfStyles.placeholder}>
+                  Nguồn: {message.sources.map((nguon) => nguon.title).join(", ")}
+                </Text>
+              ) : null}
               {attachmentDecisions[messageIndex].map((decision, attachmentIndex) => {
                 const key = `${message.id}-att-${attachmentIndex}`;
 

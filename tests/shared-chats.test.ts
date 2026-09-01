@@ -81,6 +81,7 @@ describe("bảng shared_chats", () => {
             role: "user",
             content: "Xin chào",
             attachments: null,
+            sources: null,
             createdAt: new Date().toISOString(),
           },
         ],
@@ -100,6 +101,30 @@ describe("bảng shared_chats", () => {
 });
 
 describe("createSharedChat", () => {
+  it("chép NGUỒN vào bản sao đông cứng", async () => {
+    // `shared_chats.messages` là bản CHÉP chứ không phải view (xem AGENTS.md),
+    // và phần chép liệt kê từng trường một CÓ CHỦ Ý để cột mới không tự rò ra
+    // trang công khai. Mặt trái của chủ ý đó: cột mới cũng không tự đi theo,
+    // nên phải thêm bằng tay — và phải có bài test canh, vì quên thì người xem
+    // link thấy số liệu mà không có gì kiểm chứng.
+    currentUserId = USER_A;
+    const chatId = await seedConversation(USER_A);
+    await testDb.insert(messages).values({
+      id: "m-nguon",
+      chatId,
+      role: "assistant",
+      content: "Giá vàng hôm nay là 145 triệu.",
+      sources: [{ url: "https://g/x", title: "giavang.org" }],
+    });
+
+    const { createSharedChat } = await import("@/app/chat/share-actions");
+    const shareId = await createSharedChat(chatId);
+
+    const [row] = await testDb.select().from(sharedChats).where(eq(sharedChats.id, shareId));
+    const coNguon = row.messages.find((m) => m.id === "m-nguon");
+    expect(coNguon?.sources).toEqual([{ url: "https://g/x", title: "giavang.org" }]);
+  });
+
   it("chép đúng tiêu đề và tin nhắn, theo đúng thứ tự", async () => {
     currentUserId = USER_A;
     const chatId = await seedConversation(USER_A);
