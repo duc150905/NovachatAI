@@ -301,11 +301,22 @@ export async function deleteAllChatSessions() {
  * Xoá TÀI KHOẢN kèm toàn bộ dữ liệu, rồi đăng xuất.
  *
  * Vì sao xoá thẳng `auth.users` bằng SQL thay vì gọi API admin của Supabase:
- * `supabase.auth.admin.deleteUser` đòi service role key, mà dự án này cố ý
- * không giữ khoá đó (xem AGENTS.md). `DATABASE_URL` dùng vai trò `postgres`
- * nên xoá thẳng được — và đã kiểm: cả 8 khoá ngoại trỏ tới `auth.users`
- * (identities, sessions, one_time_tokens, mfa_factors, webauthn…) đều
- * ON DELETE CASCADE, nên không sót lại gì trong schema auth.
+ * `supabase.auth.admin.deleteUser` đòi `SUPABASE_SERVICE_ROLE_KEY`, mà khoá đó
+ * KHÔNG được phép đi vào `src/` — nó bỏ qua RLS hoàn toàn, nên một đường xử lý
+ * request cầm nó trong tay là mất sạch lớp bảo vệ theo hàng. Khoá vẫn tồn tại
+ * (`.env.local`, dùng cho các script một lần trong `scripts/`), nhưng cố tình
+ * vắng mặt trong `.env.example`: người mới clone repo về chạy app không bao giờ
+ * cần tới, nên một nhánh code phụ thuộc vào nó sẽ hỏng với chính họ.
+ *
+ * ĐỪNG thiết kế vòng quanh giả định "dự án không có khoá này" — đoạn chú thích
+ * này từng viết đúng như vậy và nó SAI; xem AGENTS.md, niềm tin đó đã một lần
+ * khiến cả một bước của phần Storage bị làm vòng vo. Muốn biết một khoá có tồn
+ * tại hay không thì mở `.env.local` ra xem, đừng suy từ việc grep không thấy.
+ *
+ * `DATABASE_URL` dùng vai trò `postgres` nên xoá thẳng được — và đã kiểm: cả 8
+ * khoá ngoại trỏ tới `auth.users` (identities, sessions, one_time_tokens,
+ * mfa_factors, webauthn…) đều ON DELETE CASCADE, nên không sót lại gì trong
+ * schema auth.
  *
  * Vì sao cần tính năng này: trước migration 0016, `chats.user_id` KHÔNG có
  * khoá ngoại tới `auth.users`, nên xoá tài khoản bằng dashboard để lại toàn bộ
