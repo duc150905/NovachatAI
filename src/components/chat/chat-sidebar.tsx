@@ -219,10 +219,21 @@ export default function ChatSidebar({
     applyTheme(saved);
   }, []);
 
+  /**
+   * Đồng bộ lại từ server sau mỗi `revalidatePath("/chat")`.
+   *
+   * `hasMore` phải đi CÙNG `sessions`, không được để lại. Server luôn trả về
+   * TRANG ĐẦU, nên sau khi người dùng đã cuộn tới đáy (state lúc đó là "hết
+   * rồi") mà đổi tên / ghim / xoá một đoạn chat bất kỳ, danh sách co lại còn
+   * một trang trong khi `hasMore` vẫn là false — mốc tải thêm biến mất và
+   * những đoạn chat cũ hơn không còn cách nào với tới, trừ khi tải lại cả
+   * trang. `tests/sidebar-hasmore-sync.test.tsx` canh cả hai chiều.
+   */
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- đồng bộ khi server trả danh sách mới
     setSessions(initialSessions);
-  }, [initialSessions]);
+    setHasMore(initialHasMore);
+  }, [initialSessions, initialHasMore]);
 
   // Nguồn quyết định duy nhất cho isCollapsed lúc tải trang và mỗi lần vượt
   // ngưỡng: màn hình hẹp thì ép thu lại, rộng trở lại thì trả về đúng tuỳ chọn

@@ -16,7 +16,7 @@ import { snippetAround } from "@/lib/search-snippet";
 import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
 import {
   CHAT_MESSAGES_PAGE_SIZE,
-  CHAT_SESSIONS_PAGE_SIZE,
+  clampSessionLimit,
   type ChatSessionCursor,
 } from "@/lib/chat-paging";
 import { logError } from "@/lib/error-log";
@@ -69,7 +69,8 @@ export async function getChatSessions(options?: {
   before?: ChatSessionCursor;
 }): Promise<{ sessions: (typeof chats.$inferSelect)[]; hasMore: boolean }> {
   const user = await getRequiredUser();
-  const limit = options?.limit ?? CHAT_SESSIONS_PAGE_SIZE;
+  // Kẹp lại vì `limit` đến từ client — xem `clampSessionLimit`.
+  const limit = clampSessionLimit(options?.limit);
   const before = options?.before;
 
   // Lấy dư MỘT hàng để biết còn nữa hay không, thay vì một câu COUNT riêng.
