@@ -239,9 +239,17 @@ export async function recordCooldown(
  */
 export async function pickModel(
   tier: ModelTier,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options?: { preferSearch?: boolean }
 ): Promise<ModelChainLink | null> {
-  const chain = MODEL_TIERS[tier].chain;
+  // `preferSearch` đẩy những mắt xích tra cứu web được lên ĐẦU, giữ nguyên thứ
+  // tự tương đối của phần còn lại. KHÔNG lọc bỏ mắt xích nào: nếu model tra
+  // cứu được đang bị cấm hoặc cạn hạn mức thì vẫn phải có model trả lời, thà
+  // một câu trả lời không nguồn còn hơn không có câu nào.
+  const goc = MODEL_TIERS[tier].chain;
+  const chain = options?.preferSearch
+    ? [...goc].sort((a, b) => Number(b.supportsSearch ?? false) - Number(a.supportsSearch ?? false))
+    : goc;
 
   // Chỉ hỏi về đúng những model của bậc này, và chỉ những cooldown còn hiệu
   // lực. Hàng hết hạn không cần xoá — chúng đơn giản là không khớp `gt`.

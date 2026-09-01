@@ -623,3 +623,32 @@ describe("messages.model phải mang model THẬT SỰ được pickModel() ch�
     expect(row.model).not.toBe(MODEL_TIERS.fast.chain[0].id);
   });
 });
+
+describe("pickModel với preferSearch", () => {
+  it("đẩy model tra cứu được lên đầu khi câu hỏi cần tra cứu", async () => {
+    const chon = await pickModel("smart", new Date(), { preferSearch: true });
+
+    expect(chon?.supportsSearch).toBe(true);
+  });
+
+  it("giữ thứ tự mới-nhất-trước khi không cần tra cứu", async () => {
+    const chon = await pickModel("smart", new Date());
+
+    expect(chon?.id).toBe(MODEL_TIERS.smart.chain[0].id);
+    expect(chon?.supportsSearch).toBeUndefined();
+  });
+
+  it("KHÔNG loại mắt xích nào — model tra cứu bị cấm thì vẫn có model trả lời", async () => {
+    // Thà một câu trả lời không nguồn còn hơn không có câu nào. Nếu preferSearch
+    // lọc bỏ thay vì sắp lại thứ tự, cạn hạn mức 2.5-flash là bậc Thông minh
+    // chết hẳn với mọi câu hỏi thực tế.
+    const timKiem = MODEL_TIERS.smart.chain.find((link) => link.supportsSearch)!;
+    const until = new Date(Date.now() + 60 * 60 * 1000);
+    await testDb.insert(modelCooldowns).values({ model: timKiem.id, until, reason: "thử" });
+
+    const chon = await pickModel("smart", new Date(), { preferSearch: true });
+
+    expect(chon).not.toBeNull();
+    expect(chon?.id).not.toBe(timKiem.id);
+  });
+});

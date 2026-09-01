@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, messages } from "@/db/schema";
+import { chats, messages, modelCooldowns } from "@/db/schema";
 
 /**
  * Đường đi trọn vẹn của một nguồn: model phát ra → luồng mang về → hàng trong
@@ -82,7 +82,7 @@ afterAll(async () => {
   await closeTestDb();
 });
 
-async function goiChat(tier: "fast" | "smart") {
+async function goiChat(tier: "fast" | "smart", cauHoi = "giá vàng hôm nay?") {
   // Tiêu đề KHÁC mặc định: tiêu đề mặc định sẽ kích hoạt phần đặt tên bằng AI,
   // tức thêm một lượt gọi model không liên quan gì tới bài test này.
   const [chat] = await testDb
@@ -98,14 +98,15 @@ async function goiChat(tier: "fast" | "smart") {
       body: JSON.stringify({
         chatId: chat.id,
         tier,
-        messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "giá vàng?" }] }],
+        messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: cauHoi }] }],
       }),
     })
   );
 
-  // Đọc hết luồng: `onFinish` chỉ chạy khi luồng đóng lại.
-  await res.text();
-  return chat.id;
+  // Đọc hết luồng: `onFinish` chỉ chạy khi luồng đóng lại. Giữ luôn phần thân
+  // để kiểm những gì server báo xuống client.
+  const than = await res.text();
+  return { chatId: chat.id, than };
 }
 
 async function traLoiCua(chatId: string) {
@@ -115,7 +116,7 @@ async function traLoiCua(chatId: string) {
 
 describe("nguồn đi từ luồng xuống database", () => {
   it("lưu nguồn của lượt trả lời có tra cứu web", async () => {
-    const chatId = await goiChat("smart");
+    const { chatId } = await goiChat("smart");
 
     expect(await traLoiCua(chatId).then((r) => r?.sources)).toEqual([
       { url: "https://vertexaisearch.cloud.google.com/x", title: "giavang.org" },
@@ -123,7 +124,7 @@ describe("nguồn đi từ luồng xuống database", () => {
   });
 
   it("vẫn lưu đúng nội dung câu trả lời", async () => {
-    const chatId = await goiChat("smart");
+    const { chatId } = await goiChat("smart");
 
     expect((await traLoiCua(chatId))?.content).toContain("145 triệu");
   });
@@ -134,6 +135,43 @@ describe("tool tìm kiếm chỉ gửi cho model có hạn mức", () => {
     await goiChat("smart");
 
     expect(toolDaGui).toContain("google_search");
+  });
+
+  it("KHÔNG gửi khi câu hỏi không cần tra cứu, dù bậc có model tra cứu được", async () => {
+    // Đây là điều chủ dự án yêu cầu: hỏi "viết quicksort" thì đừng đụng tới
+    // tool, và đừng tiêu một lượt trong 20 lượt/ngày của gemini-2.5-flash.
+    await goiChat("smart", "Viết thuật toán quicksort bằng C++");
+
+    expect(toolDaGui).toEqual([]);
+  });
+
+  it("KHÔNG gửi ngay cả khi chuỗi tụt xuống đúng model tra cứu được", async () => {
+    // Ca này chỉ xảy ra khi hai model mới hơn đang bị cấm: chuỗi rơi xuống
+    // gemini-2.5-flash cho một câu hỏi lập trình. Model ấy tra cứu được, nhưng
+    // câu hỏi thì không cần — gắn tool vào là tiêu một lượt trong 20 lượt/ngày
+    // để đổi lấy đúng không gì cả.
+    const until = new Date(Date.now() + 60 * 60 * 1000);
+    for (const id of ["gemini-3.6-flash", "gemini-3.5-flash"]) {
+      await testDb.insert(modelCooldowns).values({ model: id, until, reason: "thử" });
+    }
+
+    await goiChat("smart", "Viết thuật toán quicksort bằng C++");
+
+    expect(toolDaGui).toEqual([]);
+  });
+
+  it("báo xuống client rằng lượt này CÓ tra cứu", async () => {
+    // Không có dòng này thì nhãn "Đang tìm kiếm trên web" không bao giờ hiện —
+    // và bản trước đã phải đoán theo thời gian vì thiếu đúng tín hiệu này.
+    const { than } = await goiChat("smart", "giá vàng hôm nay?");
+
+    expect(than).toContain('"searching":true');
+  });
+
+  it("báo xuống client rằng lượt này KHÔNG tra cứu", async () => {
+    const { than } = await goiChat("smart", "Viết thuật toán quicksort bằng C++");
+
+    expect(than).toContain('"searching":false');
   });
 
   it("KHÔNG gửi ở bậc Nhanh — hai model Flash-Lite đều có 0 hạn mức", async () => {

@@ -78,18 +78,18 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   // được xử lý như "bỏ qua model này" (xem model-cooldown.ts).
   smart: {
     label: "Thông minh",
-    // `gemini-2.5-flash` đứng ĐẦU dù không phải model mới nhất, vì nó là model
-    // DUY NHẤT trong cả hai chuỗi vừa trả lời được vừa tra cứu web được. Để nó
-    // ở giữa chuỗi thì gần như không lượt nào tra cứu được — chuỗi chỉ tụt
-    // xuống mắt xích sau khi mắt xích trước hỏng, mà điều đó hiếm khi xảy ra.
+    // Thứ tự MỚI NHẤT TRƯỚC, như mọi bậc khác. `gemini-2.5-flash` nằm cuối dù
+    // nó là model duy nhất tra cứu web được — và đó là chủ ý.
     //
-    // Cái giá, đã cân nhắc và chấp nhận: bậc Thông minh dùng một model cũ hơn
-    // cho MỌI câu hỏi, kể cả câu không cần tra cứu. Đổi lại là giữ được hành vi
-    // "model tự quyết khi nào cần tìm", không phải thêm nút bật/tắt.
+    // Bản đầu đặt nó lên đầu để bậc này luôn tra cứu được, nhưng cái giá quá
+    // đắt: MỌI câu hỏi, kể cả "viết quicksort", đều bị trả lời bằng một model
+    // cũ hơn. Nay việc chọn model do `pickModel(..., { preferSearch })` quyết
+    // theo từng câu hỏi: câu cần thông tin thực tế thì đẩy mắt xích tra cứu
+    // được lên đầu, còn lại giữ nguyên thứ tự này.
     chain: [
-      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsSearch: true },
       { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
       { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
+      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsSearch: true },
       { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
     ],
   },

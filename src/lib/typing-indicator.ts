@@ -67,38 +67,27 @@ export function shouldShowTypingDots(
 }
 
 /**
- * Chờ bao lâu chưa thấy chữ thì coi là model đang đi tra cứu web.
- *
- * Đây là một phép SUY ĐOÁN, không phải một tín hiệu, và điều đó cần nói thẳng:
- * luồng KHÔNG phát ra phần nào báo "bắt đầu tìm". Đo ngày 01/09/2026 trên
- * gemini-2.5-flash, thời gian tới chữ ĐẦU TIÊN:
- *
- *     có tool, câu CẦN tra cứu        4245ms
- *     có tool, câu không cần tra cứu  1486ms
- *     không tool                       976ms
- *
- * Ngưỡng đặt giữa hai con số đầu. Cái giá phải chấp nhận: một câu trả lời chậm
- * bất thường mà không hề tra cứu vẫn sẽ hiện nhãn này. Đổi lại là người dùng
- * hiểu vì sao lần này phải chờ lâu hơn hẳn, thay vì nhìn ba dấu chấm năm giây
- * và nghĩ app treo.
- */
-export const SEARCH_LABEL_DELAY_MS = 2500;
-
-/**
  * Có đổi ba dấu chấm thành "Đang tìm kiếm trên web" hay không.
  *
- * `canSearch` phải hỏi từ `tierCanSearch` chứ không gõ tay tên bậc: hiện nhãn ở
- * một bậc không có model tra cứu được là nói dối trắng trợn, vì ở đó không có
- * lượt tìm nào xảy ra cả.
+ * BẢN ĐẦU ĐOÁN THEO THỜI GIAN — chờ quá 2,5 giây chưa thấy chữ thì coi là đang
+ * tra cứu. Nó SAI trong thực tế: chủ dự án hỏi "viết quicksort bằng C++" và
+ * thấy nhãn hiện, dù database chứng minh lượt đó không hề tra cứu (cột
+ * `sources` rỗng). Model nghĩ lâu trước khi viết, mà thời gian nghĩ và thời
+ * gian tìm trộn vào nhau — đo được quicksort 1785ms KHÔNG tìm, closure JS
+ * 3257ms CÓ tìm. Không con số nào tách được hai thứ đó.
+ *
+ * Nay server quyết định có tra cứu hay không TRƯỚC khi gọi model
+ * (`needsWebSearch` + model có `supportsSearch`), rồi báo xuống trong
+ * `messageMetadata` của phần mở đầu luồng. Nhãn dựa trên điều đã biết.
+ *
+ * `undefined` nghĩa là metadata chưa về: im lặng, đừng đoán.
  */
 export function shouldShowSearchingLabel({
   showingDots,
-  canSearch,
-  msWaited,
+  serverSaysSearching,
 }: {
   showingDots: boolean;
-  canSearch: boolean;
-  msWaited: number;
+  serverSaysSearching: boolean | undefined;
 }): boolean {
-  return showingDots && canSearch && msWaited >= SEARCH_LABEL_DELAY_MS;
+  return showingDots && serverSaysSearching === true;
 }
