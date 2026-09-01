@@ -20,6 +20,7 @@ import {
   Share2,
   Download,
   FileText,
+  FileCode,
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
@@ -143,7 +144,7 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
    */
   const downloadExport = useCallback(
     (
-      format: "pdf" | "docx",
+      format: "pdf" | "docx" | "md",
       fallbackName: string,
       pendingMessage: string,
       failureMessage: string
@@ -367,6 +368,19 @@ export default function ChatMenu({ sessions }: ChatMenuProps) {
                     "cuoc-tro-chuyen.docx",
                     "Đang tạo tài liệu Word…",
                     "Không xuất được tài liệu. Vui lòng thử lại."
+                  )
+                }
+              />
+              <MenuItem
+                icon={<FileCode className="h-4 w-4" />}
+                label="Xuất Markdown"
+                disabled={isPending}
+                onClick={() =>
+                  downloadExport(
+                    "md",
+                    "cuoc-tro-chuyen.md",
+                    "Đang tạo tệp Markdown…",
+                    "Không xuất được tệp Markdown. Vui lòng thử lại."
                   )
                 }
               />
