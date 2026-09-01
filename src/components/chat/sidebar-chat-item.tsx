@@ -117,11 +117,14 @@ export default function SidebarChatItem({
 
   return (
     <div className="relative">
-      <Link
-        href={`/chat/${session.id}`}
-        // Bắt ở đây chứ không ở pathname trong ChatShell: bấm lại đúng đoạn chat
-        // đang mở thì pathname không đổi, nên ngăn kéo sẽ nằm ì đó che màn hình.
-        onClick={onNavigate}
+      {/* Liên kết và nút tuỳ chọn là ANH EM, không lồng nhau.
+          HTML không cho đặt phần tử tương tác bên trong `<a>`: trình đọc màn
+          hình xử lý mỗi công cụ một kiểu, và thứ tự Tab thành khó đoán vì tiêu
+          điểm phải đi qua liên kết cha rồi mới tới nút con. Cái bọc ngoài là
+          một `<div>` KHÔNG tương tác, chỉ lo phần nhìn của cả hàng: nền hover,
+          trạng thái đang mở, và `group` cho nút hiện theo hover.
+          `tests/sidebar-chat-item-structure.test.tsx` canh việc này. */}
+      <div
         className={`group flex items-center gap-2 rounded-lg pl-2 pr-1 h-9 max-sm:h-11 text-[14px] transition-colors ${
           isDeleting ? "opacity-50 pointer-events-none" : ""
         }`}
@@ -145,29 +148,40 @@ export default function SidebarChatItem({
           setTooltipPos(null);
         }}
       >
-        <LeadingIcon className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
-
-        {/* Mờ dần thay vì cắt bằng dấu ba chấm: `truncate` của Tailwind kèm sẵn
-            text-overflow: ellipsis. Mask theo kênh alpha nên không phụ thuộc màu
-            nền, dùng chung được cho cả chế độ sáng và tối. Tên ngắn nằm gọn
-            trước vùng mờ nên không bị ảnh hưởng. */}
-        <span
-          ref={titleRef}
-          className="flex-1 min-w-0 whitespace-nowrap overflow-hidden"
-          style={{
-            maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
-            WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
-          }}
+        <Link
+          href={`/chat/${session.id}`}
+          // Bắt ở đây chứ không ở pathname trong ChatShell: bấm lại đúng đoạn chat
+          // đang mở thì pathname không đổi, nên ngăn kéo sẽ nằm ì đó che màn hình.
+          onClick={onNavigate}
+          // Chiếm hết phần còn lại của hàng: vùng bấm được phải là cả dải chứ
+          // không co lại vừa chữ, nếu không thì khoảng trống sau một cái tên
+          // ngắn trở thành chỗ bấm không ăn.
+          className="flex flex-1 min-w-0 items-center gap-2 h-full"
+          style={{ color: "var(--nc-msg-text)" }}
         >
-          {session.title}
-        </span>
+          <LeadingIcon className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-msg-text)" }} />
+
+          {/* Mờ dần thay vì cắt bằng dấu ba chấm: `truncate` của Tailwind kèm sẵn
+              text-overflow: ellipsis. Mask theo kênh alpha nên không phụ thuộc màu
+              nền, dùng chung được cho cả chế độ sáng và tối. Tên ngắn nằm gọn
+              trước vùng mờ nên không bị ảnh hưởng. */}
+          <span
+            ref={titleRef}
+            className="flex-1 min-w-0 whitespace-nowrap overflow-hidden"
+            style={{
+              maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
+              WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)",
+            }}
+          >
+            {session.title}
+          </span>
+        </Link>
 
         <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onToggleMenu(isMenuOpen ? null : session.id);
-          }}
+          type="button"
+          // Không còn cần preventDefault/stopPropagation: nút đã ra khỏi thẻ
+          // liên kết nên cú bấm không đi qua nó nữa.
+          onClick={() => onToggleMenu(isMenuOpen ? null : session.id)}
           // Giữ nút hiện khi menu đang mở, nếu không nó biến mất ngay lúc chuột
           // rời hàng để đi xuống menu.
           // Trên màn hình cảm ứng KHÔNG có hover, nên `opacity-0
@@ -187,7 +201,7 @@ export default function SidebarChatItem({
             <MoreHorizontal className="h-4 w-4" />
           )}
         </button>
-      </Link>
+      </div>
 
       {tooltipPos && (
         <div

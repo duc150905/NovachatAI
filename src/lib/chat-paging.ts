@@ -17,6 +17,33 @@
 export const CHAT_SESSIONS_PAGE_SIZE = 40;
 
 /**
+ * Trần cứng cho `limit` của `getChatSessions`.
+ *
+ * `limit` đến TỪ CLIENT, và một server action là endpoint HTTP thật — gọi bằng
+ * curl được, không cần đi qua giao diện. Không có trần thì `{ limit: 5000000 }`
+ * là một câu truy vấn hợp lệ kéo cả bảng chat của người gọi vào bộ nhớ máy chủ
+ * trong một lần.
+ *
+ * Trần này không giam ai lại: nó chỉ giới hạn MỘT trang, còn muốn đọc hết danh
+ * sách thì vẫn cuộn tiếp bằng con trỏ như thường. Đặt rộng hơn cỡ trang mặc
+ * định để còn chỗ xoay xở, đủ hẹp để một trang luôn là một trang.
+ */
+export const MAX_CHAT_SESSIONS_LIMIT = 100;
+
+/**
+ * Đưa `limit` do client gửi lên về một con số dùng được.
+ *
+ * Không nhánh nào được phép trả về 0 hay số âm: `.limit(0)` trả danh sách rỗng,
+ * và người dùng chỉ thấy thanh bên trống trơn mà không có lý do nào hiện ra.
+ * Thiếu hoặc không phải số thì rơi về cỡ trang mặc định.
+ */
+export function clampSessionLimit(raw?: number): number {
+  if (typeof raw !== "number" || Number.isNaN(raw)) return CHAT_SESSIONS_PAGE_SIZE;
+  if (raw >= MAX_CHAT_SESSIONS_LIMIT) return MAX_CHAT_SESSIONS_LIMIT;
+  return Math.max(Math.trunc(raw), 1);
+}
+
+/**
  * Vị trí dừng của trang trước.
  *
  * Gồm CẢ HAI cột của thứ tự sắp xếp. Chỉ mang `createdAt` sẽ sai ngay tại ranh
