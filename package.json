@@ -33,6 +33,7 @@
     "remark-math": "^6.0.0",
     "remark-parse": "^11.0.0",
     "sharp": "^0.34.5",
+    "three": "0.187.0",
     "unified": "^11.0.5"
   },
   "devDependencies": {
@@ -42,6 +43,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "0.187.0",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
