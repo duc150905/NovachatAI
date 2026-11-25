@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Sparkles, ArrowRight, Shield, MessageSquare, Cpu } from "lucide-react";
 import NovaLogo from "@/components/nova-logo";
+import NovaEmblem from "@/components/landing/nova-emblem";
 
 export default function Home() {
   return (
@@ -10,23 +11,23 @@ export default function Home() {
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/10 rounded-full blur-[120px] pointer-events-none" />
 
       {/* Navigation */}
-      <header className="max-w-7xl w-full mx-auto px-6 py-6 flex items-center justify-between z-10">
-        <div className="flex items-center gap-3">
+      <header className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex items-center justify-between z-10">
+        <div className="flex items-center gap-2 sm:gap-3">
           <NovaLogo size={36} className="rounded-[25%] shadow-lg shadow-purple-500/20" />
-          <span className="font-extrabold text-lg tracking-wide bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
+          <span className="font-extrabold text-sm sm:text-lg whitespace-nowrap tracking-wide bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
             NovaChat AI
           </span>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-2 sm:gap-4">
           <Link
             href="/login"
-            className="text-sm font-semibold text-slate-300 hover:text-white transition"
+            className="text-sm whitespace-nowrap font-semibold text-slate-300 hover:text-white transition"
           >
             Đăng nhập
           </Link>
           <Link
             href="/login"
-            className="text-sm font-semibold bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl px-4 py-2 transition"
+            className="text-sm whitespace-nowrap font-semibold bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl px-3 sm:px-4 py-2 transition"
           >
             Đăng ký
           </Link>
@@ -34,11 +35,13 @@ export default function Home() {
       </header>
 
       {/* Hero Section */}
-      <main className="max-w-4xl mx-auto px-6 text-center py-20 md:py-32 flex flex-col items-center justify-center space-y-8 z-10">
+      <main className="max-w-4xl mx-auto px-6 text-center py-12 md:py-16 flex flex-col items-center justify-center space-y-7 z-10">
         <div className="inline-flex items-center gap-2 px-3 py-1 bg-purple-500/10 border border-purple-500/20 rounded-full text-xs font-semibold text-purple-300">
           <Sparkles className="h-3.5 w-3.5" />
           Trải nghiệm Trí Tuệ Nhân Tạo chuẩn chỉnh nhất
         </div>
+
+        <NovaEmblem />
 
         <h1 className="text-4xl md:text-6xl font-black tracking-tight leading-tight max-w-3xl">
           Trò chuyện thông minh cùng{" "}
@@ -54,7 +57,7 @@ export default function Home() {
         <div className="flex flex-col sm:flex-row gap-4 pt-4">
           <Link
             href="/login"
-            className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-xl px-8 py-4 cursor-pointer shadow-lg shadow-purple-600/20 hover:shadow-purple-600/30 active:scale-[0.98] transition-all"
+            className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-xl px-8 py-4 cursor-pointer shadow-lg shadow-purple-600/20 hover:shadow-purple-600/30 transition-[transform,box-shadow,background-image] duration-200 motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-[0.98] motion-reduce:transition-none"
           >
             Trò chuyện ngay bây giờ
             <ArrowRight className="h-5 w-5" />
