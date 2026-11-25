@@ -105,7 +105,8 @@ describe("getErrorLogEntries", () => {
     // Mốc thời gian cụ thể, không phải "bất kỳ": `new Date(chuỗi)` với định
     // dạng Postgres trả về ("2026-08-30 15:15:26.299331+00", có dấu cách thay
     // vì T) có thể ra Invalid Date — mà Invalid Date VẪN là instanceof Date.
-    const luc = new Date("2026-08-30T15:15:26.000Z");
+    // Giữ fixture trong cửa sổ 30 ngày; mốc cố định sẽ bị dọn khi test chạy về sau.
+    const luc = new Date(Date.now() - 60_000);
     await seedError({ occurredAt: luc });
 
     const [group] = await (await actions()).getErrorLogEntries();
@@ -136,7 +137,7 @@ describe("getErrorLogEntries", () => {
 });
 
 describe("gợi ý nối hàng client với hàng server", () => {
-  const LUC = new Date("2026-08-30T10:00:00Z");
+  const LUC = new Date(Date.now() - 60_000);
 
   it("chỉ ra hàng của cùng người dùng xảy ra sát giờ", async () => {
     // Khi một server action hỏng, phía client ghi một hàng kèm digest còn phía
