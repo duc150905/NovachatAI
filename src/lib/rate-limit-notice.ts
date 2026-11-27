@@ -1,5 +1,5 @@
 import { MODEL_TIERS } from "./models";
-import type { ModelTier } from "./models";
+import type { QuotaTier } from "./models";
 
 /**
  * Định dạng dây dẫn giữa route chat và giao diện khi một lượt bị chặn vì trần,
@@ -18,12 +18,12 @@ import type { ModelTier } from "./models";
 export type RateLimitReason = "user-daily" | "app-daily" | "app-hourly";
 
 /** "none" chứ không phải chuỗi rỗng: chuỗi rỗng làm regex bên dưới mơ hồ. */
-type Alternative = ModelTier | "none";
+type Alternative = QuotaTier | "none";
 
 export function formatRateLimited(
   reason: RateLimitReason,
-  tier: ModelTier,
-  alternative: ModelTier | null
+  tier: QuotaTier,
+  alternative: QuotaTier | null
 ): string {
   const alt: Alternative = alternative ?? "none";
   return `RATE_LIMITED:${reason}:${tier}:${alt}`;
@@ -31,8 +31,8 @@ export function formatRateLimited(
 
 export function parseRateLimited(errorMessage: string): {
   reason: RateLimitReason;
-  tier: ModelTier;
-  alternative: ModelTier | null;
+  tier: QuotaTier;
+  alternative: QuotaTier | null;
 } | null {
   const match = errorMessage.match(
     /RATE_LIMITED:(user-daily|app-daily|app-hourly):(fast|smart):(fast|smart|none)/
@@ -40,8 +40,8 @@ export function parseRateLimited(errorMessage: string): {
   if (!match) return null;
   return {
     reason: match[1] as RateLimitReason,
-    tier: match[2] as ModelTier,
-    alternative: match[3] === "none" ? null : (match[3] as ModelTier),
+    tier: match[2] as QuotaTier,
+    alternative: match[3] === "none" ? null : (match[3] as QuotaTier),
   };
 }
 
@@ -63,8 +63,8 @@ export function parseRateLimited(errorMessage: string): {
  */
 export function rateLimitNotice(
   reason: RateLimitReason,
-  tier: ModelTier,
-  alternative: ModelTier | null
+  tier: QuotaTier,
+  alternative: QuotaTier | null
 ): string {
   // Lấy nhãn từ MODEL_TIERS để câu thông báo không tự khai lại tên bậc — đổi
   // tên bậc trong menu mà quên chỗ này thì hai nơi gọi cùng một thứ bằng hai

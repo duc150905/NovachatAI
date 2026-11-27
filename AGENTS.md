@@ -47,6 +47,17 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Exports embed PNG, JPEG and webp. webp is not readable by react-pdf or docx — it is converted to PNG in `prepareForEmbedding` before it reaches either. That means two places must agree: the conversion, and `RENDERABLE_MEDIA_TYPES` in both builders. Drop webp from the latter and the picture is rejected before the conversion ever runs, so the feature looks finished while doing nothing. `sharp` is a real dependency for this, not a transitive one.
 - Deleting a chat, all chats, or an account must delete the objects too (`removeStoredAttachments`). Nothing links `storage.objects` back to `chats`, so CASCADE does not cover this. `scripts/sweep-orphan-attachments.mjs` mops up files whose upload succeeded but whose message never landed.
 
+# Self-hosted models (Ollama)
+
+- Every link in `MODEL_TIERS` carries a `provider` (`"google"` or `"ollama"`). `languageModelFor` in `src/lib/model-provider.ts` is the ONLY place that turns a link into a model — never call `google(...)` with a link id in the route again.
+- The `local` tier runs `qwen3:4b-instruct` through Ollama's OpenAI-compatible endpoint (`@ai-sdk/openai-compatible`, pinned to the `ai-v6` dist-tag — `latest` targets the next major of `ai` and will not type-check). `OLLAMA_BASE_URL` defaults to `http://localhost:11434/v1`.
+- A second self-hosted tier, `local-code`, runs `qwen2.5-coder:3b`. It is a separate tier, not a second link of `local`: a chain only falls through on failure, so a coder model placed second would almost never answer. Switching between the two tiers makes Ollama reload VRAM (~6s on the first turn after a switch).
+- Self-hosted tiers are listed once in `LOCAL_TIERS` (`models.ts`) and are NOT a `QuotaTier`: `rate-limit.ts` only counts `fast`/`smart` because it protects Google's daily quota. Their real limit is the owner's GPU.
+- A failing Ollama call must never reach `recordCooldown`. The cooldown table reads 404 as "model retired" and bans for 24h — for Ollama a 404 just means "not pulled yet", so one forgotten `ollama pull` would lock the tier for a day.
+- The local model reads text only. `textOnlyMessages` swaps image and PDF parts for a note naming the file, so the model says it cannot see the file instead of answering as if nothing was attached. `text/*` parts (including extracted `.docx`) pass through.
+- Titles in a self-hosted tier use the very model that answered (`selectedModel`): a 4GB GPU holds one 4B model, and any other title model would evict it (~6s reload per swap).
+- The self-hosted tiers have no web search: `google_search` is a Gemini-only tool.
+
 # Web search grounding
 
 - `google.tools.googleSearch({})` is enabled in `src/app/api/chat/route.ts` **only when the selected model carries `supportsSearch`** (`src/lib/models.ts`). Never enable it unconditionally: measured on AI Studio 2026-08-31, only the Gemini 2.5 family has Search-grounding quota (1.5K/day) — **all of Gemini 3.x is 0/0**. Sending the tool to a model with no quota returns 429 on every turn, `recordCooldown` reads that as "this model is broken" and bans each chain link in turn until the user gets `ALL_MODELS_EXHAUSTED`. One unconditional `tools:` line takes the whole app down.

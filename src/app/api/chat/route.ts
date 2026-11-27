@@ -1,4 +1,5 @@
 import { google } from "@ai-sdk/google";
+import type { LanguageModel } from "ai";
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -15,7 +16,8 @@ import type { MessageAttachment } from "@/db/schema";
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
-import { toModelTier, TITLE_MODEL } from "@/lib/models";
+import { isQuotaTier, toModelTier, TITLE_MODEL } from "@/lib/models";
+import { languageModelFor, textOnlyMessages } from "@/lib/model-provider";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { checkAndConsume } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
@@ -73,12 +75,16 @@ function truncateAtWord(text: string): string {
  * Nếu lượt gọi này hỏng thì quay về cắt tin nhắn đầu như trước — đặt tên chỉ là
  * điểm tô, không đáng để làm hỏng một câu trả lời đã stream xong.
  */
-async function generateChatTitle(userText: string, assistantText: string): Promise<string> {
+async function generateChatTitle(
+  userText: string,
+  assistantText: string,
+  model: LanguageModel
+): Promise<string> {
   const fallback = truncateAtWord(userText);
 
   try {
     const { text } = await generateText({
-      model: google(TITLE_MODEL),
+      model,
       maxRetries: 1,
       prompt: `Đặt một tiêu đề ngắn cho cuộc trò chuyện dưới đây.
 
@@ -226,7 +232,13 @@ export async function POST(req: Request) {
     // Trần lượt gọi model. Đặt SAU khi kiểm quyền sở hữu vì chỉ tới đây mới biết
     // request này tốn mấy lượt, và TRƯỚC pickModel vì không có lý do gì đi chọn
     // model cho một request sắp bị từ chối.
-    const rateLimit = await checkAndConsume(user.id, modelTier, willGenerateTitle);
+    //
+    // Các bậc tự host không đi qua đây: chúng chạy trên GPU của chủ app, không tiêu
+    // hạn mức Google nào, nên không có quỹ nào để đếm. Đặt tiêu đề cũng luôn
+    // được phép vì lượt đó cũng chạy trên cùng máy.
+    const rateLimit = isQuotaTier(modelTier)
+      ? await checkAndConsume(user.id, modelTier, willGenerateTitle)
+      : ({ allowed: true, titleGranted: true } as const);
     if (!rateLimit.allowed) {
       return new Response(
         formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
@@ -368,12 +380,16 @@ export async function POST(req: Request) {
     // Thiếu bước này, ảnh nạp lên Storage sẽ tới model dưới dạng một địa chỉ
     // /api/attachments mà nó không mở được — tức là người dùng đính ảnh vào để
     // hỏi và nhận về một câu trả lời bịa.
-    const modelMessages = await convertToModelMessages(
+    const convertedMessages = await convertToModelMessages(
       await inlineStoredFileParts(
         applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
         MAX_HISTORY_ATTACHMENT_BYTES
       )
     );
+    // Model tự host hiện chỉ đọc chữ: ảnh và PDF đổi thành một dòng ghi chú để
+    // model biết có tệp mà nó không xem được, thay vì trả lời như thể không có.
+    const modelMessages =
+      selectedModel.provider === "ollama" ? textOnlyMessages(convertedMessages) : convertedMessages;
     // Gọi AI Stream (streamText) & Cấu hình
     // Lượt này CÓ tra cứu hay không — một biến duy nhất cho cả ba chỗ dùng tới
     // nó: gắn tool, ghép lời dặn, và báo xuống client để hiện nhãn. Ba chỗ đó
@@ -381,7 +397,7 @@ export async function POST(req: Request) {
     const dangTraCuu = canTraCuu && selectedModel.supportsSearch === true;
 
     const result = streamText({
-      model: google(selectedModel.id),
+      model: languageModelFor(selectedModel),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -475,6 +491,18 @@ export async function POST(req: Request) {
         // khởi động từ trước. Và nếu có thua đi nữa thì client còn một lần thử
         // nữa (xem chat-client.tsx).
         onError: (error) => {
+          // Model tự host hỏng thì gần như luôn là Ollama chưa chạy hoặc chưa
+          // pull model — KHÔNG ghi cooldown. Bảng cooldown sinh ra cho hạn mức
+          // Google: một lỗi 404 "model not found" ở đây sẽ bị đọc thành "model
+          // đã bị gỡ" và cấm suốt 24 giờ, kể cả khi chủ app pull xong sau một
+          // phút.
+          if (selectedModel.provider === "ollama") {
+            void logError("api/chat/local-model", error, {
+              userId: user.id,
+              detail: selectedModel.id,
+            });
+            return "Không gọi được model cục bộ. Kiểm tra Ollama còn chạy và đã có model, rồi thử lại.";
+          }
           if (!classifyModelError(error)) {
             // Không await được: callback phải trả string đồng bộ. logError
             // không bao giờ ném nên promise thả nổi ở đây là an toàn — không có
@@ -555,7 +583,17 @@ export async function POST(req: Request) {
               // tiên luôn cần một lượt Nhanh để đặt tên. Mất cái tên nhẹ hơn hẳn
               // mất cả cuộc trò chuyện.
               const newTitle = rateLimit.titleGranted
-                ? await generateChatTitle(lastUserMessageText, responseText)
+                ? await generateChatTitle(
+                    lastUserMessageText,
+                    responseText,
+                    // Bậc tự host đặt tên bằng CHÍNH model vừa trả lời: gọi
+                    // Gemini ở đây sẽ làm bậc này vẫn cần API key và vẫn tiêu
+                    // hạn mức Google, còn gọi một model Ollama khác thì GPU
+                    // 4GB phải đẩy model đang trả lời ra khỏi VRAM.
+                    selectedModel.provider === "ollama"
+                      ? languageModelFor(selectedModel)
+                      : google(TITLE_MODEL)
+                  )
                 : truncateAtWord(lastUserMessageText);
               await db
                 .update(chats)
