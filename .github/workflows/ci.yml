@@ -1,0 +1,76 @@
+# CI: chạy mỗi khi đẩy lên main và mỗi khi mở / cập nhật pull request.
+#
+# Bốn bước, theo thứ tự rẻ trước đắt sau: lint → typecheck → test → build.
+# Bước nào đỏ thì PR hiện dấu ✗ và không nên merge.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Đẩy commit mới lên cùng một PR thì huỷ lượt chạy cũ — chỉ kết quả mới nhất
+# có ý nghĩa, chạy tiếp lượt cũ chỉ tốn phút miễn phí.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # Postgres RIÊNG cho test, giống hệt docker-compose.yml: cùng image, cùng
+    # user/mật khẩu, cùng cổng 5433 — vì tests/setup.ts ghi cứng địa chỉ
+    # localhost:5433 và CỐ Ý không đọc DATABASE_URL từ môi trường (đó là lớp
+    # chặn để test không bao giờ TRUNCATE nhầm database thật).
+    services:
+      test-db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: novachat
+          POSTGRES_PASSWORD: novachat
+          POSTGRES_DB: novachat_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U novachat -d novachat_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # `npm ci` chứ không phải `npm install`: cài ĐÚNG theo package-lock.json,
+      # và báo lỗi nếu lock lệch với package.json thay vì tự sửa lock.
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Test
+        run: npm test
+
+      # Build với giá trị GIẢ: CI không giữ khoá thật nào, và cũng không cần —
+      # bước này chỉ chứng minh app biên dịch được. Không có trang nào gọi
+      # Supabase hay Gemini lúc build.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          DATABASE_URL: postgresql://novachat:novachat@localhost:5433/novachat_test
+          GOOGLE_GENERATIVE_AI_API_KEY: ci-placeholder
+          NEXT_TELEMETRY_DISABLED: "1"
