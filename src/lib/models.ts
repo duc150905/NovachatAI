@@ -15,11 +15,39 @@
  * và tháng sau trỏ vào model B — bảng cooldown sẽ không biết nó vừa cấm ai.
  */
 
-export type ModelTier = "fast" | "smart";
+export type ModelTier = "fast" | "smart" | "local" | "local-code";
+
+/** Mọi bậc chạy trên Ollama. Thêm bậc tự host mới thì thêm vào đây. */
+const LOCAL_TIERS = ["local", "local-code"] as const;
+type LocalTier = (typeof LOCAL_TIERS)[number];
+
+/**
+ * Những bậc tiêu hạn mức của Google, tức những bậc mà `rate-limit.ts` đếm.
+ *
+ * Các bậc tự host KHÔNG nằm ở đây: nó chạy trên máy của chủ app qua Ollama, không
+ * có hạn mức ngày nào để bảo vệ. Giới hạn thật của nó là GPU — hỏi cùng lúc
+ * thì người sau chờ người trước, chứ không có lượt nào bị "tiêu hết".
+ */
+export type QuotaTier = Exclude<ModelTier, LocalTier>;
+
+export function isQuotaTier(tier: ModelTier): tier is QuotaTier {
+  return !(LOCAL_TIERS as readonly ModelTier[]).includes(tier);
+}
+
+/**
+ * Model chạy ở đâu.
+ *
+ * "google" = Gemini qua API key. "ollama" = model tự host, gọi qua endpoint
+ * chuẩn OpenAI của Ollama (`OLLAMA_BASE_URL`, mặc định localhost). Chỗ DUY
+ * NHẤT biến chữ này thành một model thật là `languageModelFor` trong
+ * `model-provider.ts`.
+ */
+export type ModelProvider = "google" | "ollama";
 
 export type ModelChainLink = {
-  /** Id thật gửi cho `google()`. */
+  /** Id thật gửi cho nhà cung cấp — tên model Gemini, hoặc tên trong `ollama list`. */
   id: string;
+  provider: ModelProvider;
   /** Tên hiện cho người đọc, dùng cả trong menu lẫn nhãn dưới câu trả lời. */
   name: string;
   /**
@@ -40,6 +68,21 @@ export type ModelChainLink = {
 };
 
 /**
+ * Model tự host của bậc "local".
+ *
+ * Mỗi bậc tự host đặt tiêu đề bằng CHÍNH model vừa trả lời (xem route.ts),
+ * không phải `qwen3:1.7b` nhỏ hơn: GPU 4GB của
+ * máy chủ app chỉ chứa được MỘT model 4B mỗi lúc. Dùng model khác để đặt tên
+ * thì Ollama phải đẩy model trả lời ra khỏi VRAM, nạp model kia vào (~6 giây
+ * đo được), rồi tin nhắn kế tiếp lại nạp ngược lại.
+ */
+const LOCAL_CHAT_MODEL: ModelChainLink = {
+  id: "qwen3:4b-instruct",
+  provider: "ollama",
+  name: "Qwen3 4B Instruct",
+};
+
+/**
  * Mỗi bậc là một CHUỖI có thứ tự, không phải một model.
  *
  * Đây là điểm mấu chốt của tính năng: các model mạnh chỉ có 20 lượt/ngày cho cả
@@ -54,8 +97,8 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   fast: {
     label: "Nhanh",
     chain: [
-      { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash Lite" },
-      { id: "gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
+      { id: "gemini-3.5-flash-lite", provider: "google", name: "Gemini 3.5 Flash Lite" },
+      { id: "gemini-3.1-flash-lite", provider: "google", name: "Gemini 3.1 Flash Lite" },
     ],
   },
   // 4 x 20 = 80 lượt/ngày.
@@ -87,15 +130,45 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
     // theo từng câu hỏi: câu cần thông tin thực tế thì đẩy mắt xích tra cứu
     // được lên đầu, còn lại giữ nguyên thứ tự này.
     chain: [
-      { id: "gemini-3.6-flash", name: "Gemini 3.6 Flash" },
-      { id: "gemini-3.5-flash", name: "Gemini 3.5 Flash" },
-      { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", supportsSearch: true },
-      { id: "gemini-3-flash-preview", name: "Gemini 3 Flash Preview" },
+      { id: "gemini-3.6-flash", provider: "google", name: "Gemini 3.6 Flash" },
+      { id: "gemini-3.5-flash", provider: "google", name: "Gemini 3.5 Flash" },
+      { id: "gemini-2.5-flash", provider: "google", name: "Gemini 2.5 Flash", supportsSearch: true },
+      { id: "gemini-3-flash-preview", provider: "google", name: "Gemini 3 Flash Preview" },
     ],
+  },
+  // Model tự host qua Ollama. Không tốn hạn mức Google nên rate-limit.ts bỏ
+  // qua bậc này (xem QuotaTier).
+  //
+  // Chỉ MỘT mắt xích, và đó là chủ ý: chuỗi dự phòng của Gemini sinh ra để
+  // tránh model hết hạn mức, còn ở đây mọi model đều chạy trên cùng một máy —
+  // máy tắt thì mắt xích thứ hai cũng tắt theo.
+  //
+  // `qwen3:4b-instruct` chứ không phải `qwen3:4b`: bản sau "suy nghĩ" trước khi
+  // trả lời, chậm hơn hẳn trên GPU laptop. Model này CHỈ ĐỌC CHỮ — ảnh và PDF
+  // được thay bằng một dòng ghi chú trước khi gửi (`textOnlyMessages`).
+  local: {
+    label: "Cục bộ",
+    chain: [LOCAL_CHAT_MODEL],
+  },
+  // Model tự host chuyên code. Bậc RIÊNG chứ không phải mắt xích thứ hai của
+  // "local": chuỗi chỉ tụt xuống khi mắt xích trước hỏng, nên đặt nó sau
+  // qwen3 thì nó gần như không bao giờ chạy. Người dùng tự chọn bậc này khi
+  // hỏi về code.
+  //
+  // Đổi qua lại giữa hai bậc tự host thì Ollama phải nạp lại model vào VRAM
+  // (~6 giây cho lượt đầu sau khi đổi) — GPU 4GB chỉ chứa được một model.
+  //
+  // Đây là bản 3B, nhỏ hơn qwen3 4B và có ngữ cảnh 32K token thay vì 256K:
+  // giỏi viết và sửa code hơn, nhưng trò chuyện tiếng Việt kém hơn.
+  "local-code": {
+    label: "Code cục bộ",
+    chain: [{ id: "qwen2.5-coder:3b", provider: "ollama", name: "Qwen2.5 Coder 3B" }],
   },
 };
 
 export const DEFAULT_TIER: ModelTier = "fast";
+
+
 
 /**
  * Đặt tiêu đề LUÔN dùng model này, không theo bậc người dùng chọn.
@@ -118,7 +191,11 @@ export const TITLE_MODEL = "gemini-3.1-flash-lite";
  * api/chat/route.ts.
  */
 export function isModelTier(value: unknown): value is ModelTier {
-  return value === "fast" || value === "smart";
+  return (
+    value === "fast" ||
+    value === "smart" ||
+    (LOCAL_TIERS as readonly unknown[]).includes(value)
+  );
 }
 
 /** Không ném lỗi: giá trị lạ hoặc thiếu đều về bậc rẻ. */

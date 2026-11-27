@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Zap, Sparkles } from "lucide-react";
+import { ChevronDown, Zap, Sparkles, Cpu, CodeXml } from "lucide-react";
 import { MODEL_TIERS, type ModelTier } from "@/lib/models";
 
 const TIER_ICONS: Record<ModelTier, typeof Zap> = {
   fast: Zap,
   smart: Sparkles,
+  local: Cpu,
+  "local-code": CodeXml,
 };
 
 interface ModelPickerProps {

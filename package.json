@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.79",
+    "@ai-sdk/openai-compatible": "^2.0.96",
     "@ai-sdk/react": "^3.0.193",
     "@react-pdf/renderer": "^4.6.1",
     "@supabase/ssr": "^0.10.3",

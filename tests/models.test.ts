@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   MODEL_TIERS,
+  isQuotaTier,
   DEFAULT_TIER,
   TITLE_MODEL,
   isModelTier,
@@ -9,9 +10,11 @@ import {
 } from "@/lib/models";
 
 describe("isModelTier", () => {
-  it("nhận đúng hai giá trị hợp lệ", () => {
+  it("nhận đúng bốn giá trị hợp lệ", () => {
     expect(isModelTier("fast")).toBe(true);
     expect(isModelTier("smart")).toBe(true);
+    expect(isModelTier("local")).toBe(true);
+    expect(isModelTier("local-code")).toBe(true);
   });
 
   // Đây là kiểm tra bảo mật, không phải tiện ích: `tier` đến từ body của
@@ -138,5 +141,37 @@ describe("cờ tra cứu web", () => {
   it("bậc Nhanh KHÔNG có model nào tra cứu", () => {
     // Cả hai đều là Flash-Lite họ Gemini 3 — 0 hạn mức.
     expect(MODEL_TIERS.fast.chain.every((link) => !link.supportsSearch)).toBe(true);
+  });
+});
+
+describe("bậc tự host", () => {
+  it("mọi mắt xích của bậc tự host chạy trên Ollama, mọi mắt xích còn lại chạy trên Google", () => {
+    for (const link of [...MODEL_TIERS.local.chain, ...MODEL_TIERS["local-code"].chain]) {
+      expect(link.provider).toBe("ollama");
+    }
+    for (const link of [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain]) {
+      expect(link.provider).toBe("google");
+    }
+  });
+
+  // google_search chỉ tồn tại trên Gemini. Bật cờ này cho model Ollama thì
+  // route sẽ gắn một tool của Google vào lượt gọi tới Ollama.
+  it("không mắt xích tự host nào tự nhận là tra cứu web được", () => {
+    const local = [...MODEL_TIERS.local.chain, ...MODEL_TIERS["local-code"].chain];
+    expect(local.some((link) => link.supportsSearch)).toBe(false);
+  });
+
+  // Bậc nào lọt vào QuotaTier thì rate-limit.ts sẽ tìm trần RATE_LIMIT_LOCAL_*
+  // không tồn tại. Bậc nào bị loại nhầm thì Gemini mất bộ đếm.
+  it("chỉ hai bậc Gemini tiêu hạn mức", () => {
+    expect(isQuotaTier("fast")).toBe(true);
+    expect(isQuotaTier("smart")).toBe(true);
+    expect(isQuotaTier("local")).toBe(false);
+    expect(isQuotaTier("local-code")).toBe(false);
+  });
+
+  it("bậc code chạy model coder, khác model của bậc local", () => {
+    expect(MODEL_TIERS["local-code"].chain[0].id).toMatch(/coder/);
+    expect(MODEL_TIERS["local-code"].chain[0].id).not.toBe(MODEL_TIERS.local.chain[0].id);
   });
 });

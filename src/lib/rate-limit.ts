@@ -1,7 +1,7 @@
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
-import type { ModelTier } from "./models";
+import type { QuotaTier } from "./models";
 import type { RateLimitReason } from "./rate-limit-notice";
 import { isOwner } from "./owner";
 
@@ -51,7 +51,7 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function limits(tier: ModelTier) {
+function limits(tier: QuotaTier) {
   const T = tier.toUpperCase();
   return {
     user: envInt(`RATE_LIMIT_${T}_USER_DAILY`, DEFAULTS.userDaily[tier]),
@@ -101,7 +101,7 @@ export type Cost = { fast: number; smart: number };
  * Tách riêng ra để test được mà không cần database — đây là phần dễ sai nhất và
  * cũng là phần rẻ nhất để kiểm.
  */
-export function callCost(tier: ModelTier, willGenerateTitle: boolean): Cost {
+export function callCost(tier: QuotaTier, willGenerateTitle: boolean): Cost {
   const cost: Cost = { fast: 0, smart: 0 };
   cost[tier] += 1;
   // Tiêu đề luôn chạy bằng TITLE_MODEL — một model của bậc Nhanh.
@@ -130,7 +130,7 @@ export type RateLimitDecision =
   | {
       allowed: false;
       reason: RateLimitReason;
-      tier: ModelTier;
+      tier: QuotaTier;
       /**
        * Bậc còn lại có nhận được ĐÚNG request này không — null nghĩa là không,
        * đừng mời người dùng đổi sang.
@@ -140,7 +140,7 @@ export type RateLimitDecision =
        * dối — hoặc bảo người ta "hẹn ngày mai" trong khi họ còn chat được, hoặc
        * chỉ họ sang một cái tường khác.
        */
-      alternative: ModelTier | null;
+      alternative: QuotaTier | null;
     };
 
 /**
@@ -157,7 +157,7 @@ export type RateLimitDecision =
  */
 export async function checkAndConsume(
   userId: string,
-  tier: ModelTier,
+  tier: QuotaTier,
   willGenerateTitle: boolean,
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
@@ -166,9 +166,9 @@ export async function checkAndConsume(
   const owner = isOwner(userId);
 
   const keyFor = {
-    user: (t: ModelTier) => `u:${userId}:${t}:${day}`,
-    appDay: (t: ModelTier) => `a:${t}:${day}`,
-    appHour: (t: ModelTier) => `a:${t}:h:${hour}`,
+    user: (t: QuotaTier) => `u:${userId}:${t}:${day}`,
+    appDay: (t: QuotaTier) => `a:${t}:${day}`,
+    appHour: (t: QuotaTier) => `a:${t}:h:${hour}`,
   };
 
   /**
@@ -194,7 +194,7 @@ export async function checkAndConsume(
     return touched;
   }
 
-  const otherTier: ModelTier = tier === "fast" ? "smart" : "fast";
+  const otherTier: QuotaTier = tier === "fast" ? "smart" : "fast";
 
   // Đọc bộ đếm của CẢ HAI bậc trong một lượt, dù request chỉ tiêu một bậc: khi
   // bậc này chạm trần, câu thông báo cần biết bậc kia có thật sự còn chỗ hay
@@ -244,7 +244,7 @@ export async function checkAndConsume(
    * chuyện chỉ vì thiếu chỗ cho một cái tên — mà cái tên thì đã có sẵn đường
    * lui không tốn lượt gọi nào.
    */
-  function attempt(t: ModelTier): { cost: Cost; titleGranted: boolean } | RateLimitReason {
+  function attempt(t: QuotaTier): { cost: Cost; titleGranted: boolean } | RateLimitReason {
     if (willGenerateTitle) {
       const withTitle = callCost(t, true);
       if (verdict(withTitle) === null) return { cost: withTitle, titleGranted: true };
