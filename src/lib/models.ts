@@ -65,6 +65,23 @@ export type ModelChainLink = {
    * ALL_MODELS_EXHAUSTED, tức app chết hoàn toàn vì đúng một dòng cờ.
    */
   supportsSearch?: boolean;
+  /**
+   * Model tự host này NHÌN được ảnh. Chỉ có nghĩa với model Ollama: Gemini luôn
+   * đọc ảnh, còn model Ollama không có cờ này thì ảnh bị đổi thành dòng ghi chú
+   * trước khi gửi (`localModelMessages`).
+   */
+  acceptsImages?: boolean;
+};
+
+export type TierConfig = {
+  label: string;
+  chain: ModelChainLink[];
+  /**
+   * Model nhận những lượt có ẢNH, thay cho mắt xích đã chọn — chỉ ở bậc tự
+   * host. Không phải một mắt xích của chuỗi: chuỗi chỉ tụt xuống khi mắt xích
+   * trước HỎNG, còn đây là chọn theo NỘI DUNG lượt chat (route.ts quyết).
+   */
+  visionModel?: ModelChainLink;
 };
 
 /**
@@ -83,6 +100,25 @@ const LOCAL_CHAT_MODEL: ModelChainLink = {
 };
 
 /**
+ * Model nhìn được ảnh, dùng chung cho cả hai bậc tự host.
+ *
+ * PHẢI là tag `-instruct`. Tag mặc định `qwen3-vl:4b` là bản "thinking": đo
+ * 27/11/2026 nó suy nghĩ thầm hàng nghìn ký tự, lờ đi `think: false`, và mất
+ * 330 giây cho một tấm ảnh. Bản instruct đọc cùng tấm hoá đơn tiếng Việt chính
+ * xác từng dấu trong 17 giây (8 giây là nạp model), 5 giây khi đã nạp sẵn.
+ *
+ * Chỉ nhận lượt CÓ ẢNH, không thay model chữ: nó nặng hơn (4,0 GB, 54% chạy
+ * trên CPU với GPU 4GB) nên chat chữ chỉ ~16 token/giây so với ~29 của
+ * qwen3:4b-instruct, và thỉnh thoảng viết sai một chữ tiếng Việt.
+ */
+const LOCAL_VISION_MODEL: ModelChainLink = {
+  id: "qwen3-vl:4b-instruct",
+  provider: "ollama",
+  name: "Qwen3 VL 4B Instruct",
+  acceptsImages: true,
+};
+
+/**
  * Mỗi bậc là một CHUỖI có thứ tự, không phải một model.
  *
  * Đây là điểm mấu chốt của tính năng: các model mạnh chỉ có 20 lượt/ngày cho cả
@@ -92,7 +128,7 @@ const LOCAL_CHAT_MODEL: ModelChainLink = {
  * Người dùng chọn MỘT MỨC CHẤT LƯỢNG, không chọn một model. Vì vậy nút bấm
  * không bao giờ được ghi tên một model cụ thể (xem model-picker.tsx).
  */
-export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLink[] }> = {
+export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
   // 500 + 500 = 1000 lượt/ngày.
   fast: {
     label: "Nhanh",
@@ -144,11 +180,12 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   // máy tắt thì mắt xích thứ hai cũng tắt theo.
   //
   // `qwen3:4b-instruct` chứ không phải `qwen3:4b`: bản sau "suy nghĩ" trước khi
-  // trả lời, chậm hơn hẳn trên GPU laptop. Model này CHỈ ĐỌC CHỮ — ảnh và PDF
-  // được thay bằng một dòng ghi chú trước khi gửi (`textOnlyMessages`).
+  // trả lời, chậm hơn hẳn trên GPU laptop. Model này CHỈ ĐỌC CHỮ: PDF được bóc
+  // thành chữ, còn lượt có ảnh chuyển sang `visionModel` (xem route.ts).
   local: {
     label: "Cục bộ",
     chain: [LOCAL_CHAT_MODEL],
+    visionModel: LOCAL_VISION_MODEL,
   },
   // Model tự host chuyên code. Bậc RIÊNG chứ không phải mắt xích thứ hai của
   // "local": chuỗi chỉ tụt xuống khi mắt xích trước hỏng, nên đặt nó sau
@@ -163,6 +200,8 @@ export const MODEL_TIERS: Record<ModelTier, { label: string; chain: ModelChainLi
   "local-code": {
     label: "Code cục bộ",
     chain: [{ id: "qwen2.5-coder:3b", provider: "ollama", name: "Qwen2.5 Coder 3B" }],
+    // Ảnh chụp màn hình lỗi, sơ đồ... cũng là chuyện của người hỏi code.
+    visionModel: LOCAL_VISION_MODEL,
   },
 };
 
@@ -225,6 +264,8 @@ export function getModelDisplayName(modelId: string): string {
   for (const tier of Object.values(MODEL_TIERS)) {
     const link = tier.chain.find((candidate) => candidate.id === modelId);
     if (link) return link.name;
+    // Lượt có ảnh lưu id của model nhìn ảnh, không phải của mắt xích.
+    if (tier.visionModel?.id === modelId) return tier.visionModel.name;
   }
   return RETIRED_MODEL_NAMES[modelId] ?? modelId;
 }

@@ -303,3 +303,74 @@ export async function extractDocxImages(
 
   return images;
 }
+
+/** Một chỗ có ảnh trong THÂN tài liệu, theo đúng thứ tự xuất hiện. */
+export type DocxBodyImage =
+  | { kind: "image"; data: Buffer; mediaType: string }
+  /** Ảnh có thật nhưng ở định dạng model không đọc được (EMF, WMF, …). */
+  | { kind: "unsupported"; extension: string }
+  /** Hình vẽ không trỏ tới tệp ảnh nào (shape, biểu đồ Word dựng sẵn). */
+  | { kind: "missing" };
+
+/**
+ * Ảnh trong THÂN tài liệu, theo thứ tự chúng xuất hiện — phần tử thứ N ứng với
+ * dấu `[ảnh]` thứ N mà `extractDocxText` để lại trong phần thân.
+ *
+ * Khác `extractDocxImages` ở hai chỗ, và cả hai đều cần cho việc ĐÁNH SỐ ảnh:
+ *
+ * 1. Thứ tự. `extractDocxImages` sắp theo TÊN tệp, mà sắp chuỗi thì `image10`
+ *    đứng trước `image2` — ảnh thứ mười bị gọi là ảnh thứ hai. Ở đây đi theo
+ *    từng `<w:drawing>` trong `document.xml`, tra `r:embed` qua tệp quan hệ.
+ * 2. Giữ chỗ. Một EMF hay một shape vẫn để lại dấu `[ảnh]` trong chữ; bỏ hẳn
+ *    nó khỏi danh sách thì mọi ảnh phía sau lệch số. Nó được giữ chỗ, để chỗ
+ *    gọi nói được "ảnh 3 ở định dạng không đọc được".
+ *
+ * Ảnh ở đầu/chân trang KHÔNG có ở đây: chúng thường là logo, và dấu `[ảnh]` của
+ * chúng nằm SAU phần thân trong chữ, nên không làm lệch số của phần thân.
+ */
+export async function extractDocxBodyImages(data: Buffer): Promise<DocxBodyImage[]> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(data);
+  } catch (error) {
+    await logError("docx/đọc ảnh theo thứ tự", error);
+    return [];
+  }
+
+  const main = zip.file("word/document.xml");
+  if (!main) return [];
+  const xml = await main.async("string");
+  const body = /<w:body(?:\s[^>]*)?>([\s\S]*)<\/w:body>/.exec(xml)?.[1] ?? xml;
+
+  // rId → đường dẫn tệp trong zip. Target là đường dẫn TƯƠNG ĐỐI với `word/`.
+  const targets = new Map<string, string>();
+  const rels = zip.file("word/_rels/document.xml.rels");
+  if (rels) {
+    for (const match of (await rels.async("string")).matchAll(/<Relationship\b[^>]*>/g)) {
+      const id = /\bId="([^"]+)"/.exec(match[0])?.[1];
+      const target = /\bTarget="([^"]+)"/.exec(match[0])?.[1];
+      if (id && target) targets.set(id, target.startsWith("/") ? target.slice(1) : `word/${target}`);
+    }
+  }
+
+  const out: DocxBodyImage[] = [];
+  // Cùng mẫu với `textOf`, để số phần tử khớp đúng số dấu `[ảnh]` của phần thân.
+  for (const match of body.matchAll(/<w:drawing[ >][\s\S]*?<\/w:drawing>/g)) {
+    const embed = /\br:embed="([^"]+)"/.exec(match[0])?.[1];
+    const path = embed ? targets.get(embed) : undefined;
+    const file = path ? zip.file(path) : null;
+    if (!path || !file) {
+      out.push({ kind: "missing" });
+      continue;
+    }
+    const dot = path.lastIndexOf(".");
+    const extension = dot === -1 ? "" : path.slice(dot).toLowerCase();
+    const mediaType = READABLE_IMAGE_EXTENSIONS[extension];
+    if (!mediaType) {
+      out.push({ kind: "unsupported", extension });
+      continue;
+    }
+    out.push({ kind: "image", data: Buffer.from(await file.async("nodebuffer")), mediaType });
+  }
+  return out;
+}

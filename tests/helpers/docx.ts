@@ -41,3 +41,37 @@ export async function stylesXml(buffer: Buffer): Promise<string> {
   if (!file) throw new Error("Tệp docx sinh ra không có word/styles.xml");
   return file.async("string");
 }
+
+/**
+ * Một .docx DỰNG TAY, đủ cho phần bóc chữ và bóc ảnh: thân tài liệu, tệp quan
+ * hệ và các tệp trong `word/media/`. Không dùng thư viện `docx` vì nó đặt tên
+ * ảnh theo mã băm — không tái hiện được cái bẫy `image10` đứng trước `image2`
+ * khi sắp theo tên, và cũng không nhúng được EMF.
+ *
+ * Mỗi phần tử của `body` là một đoạn: chuỗi thì là chữ, còn `{ media }` là một
+ * ảnh trỏ tới `word/media/<media>`.
+ */
+export async function handmadeDocx(
+  body: (string | { media: string })[],
+  media: Record<string, Buffer>
+): Promise<Buffer> {
+  const rels: string[] = [];
+  const paragraphs = body.map((entry, index) => {
+    if (typeof entry === "string") return `<w:p><w:r><w:t>${entry}</w:t></w:r></w:p>`;
+    const id = `rId${index + 1}`;
+    rels.push(`<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/${entry.media}"/>`);
+    return `<w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData><pic:pic><pic:blipFill><a:blip r:embed="${id}"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  });
+
+  const zip = new JSZip();
+  zip.file(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${paragraphs.join("")}</w:body></w:document>`
+  );
+  zip.file(
+    "word/_rels/document.xml.rels",
+    `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join("")}</Relationships>`
+  );
+  for (const [name, data] of Object.entries(media)) zip.file(`word/media/${name}`, data);
+  return zip.generateAsync({ type: "nodebuffer" });
+}

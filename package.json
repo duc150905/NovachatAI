@@ -14,6 +14,7 @@
     "@ai-sdk/google": "^3.0.79",
     "@ai-sdk/openai-compatible": "^2.0.96",
     "@ai-sdk/react": "^3.0.193",
+    "@napi-rs/canvas": "^1.2.1",
     "@react-pdf/renderer": "^4.6.1",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.106.2",
@@ -35,7 +36,8 @@
     "remark-parse": "^11.0.0",
     "sharp": "^0.34.5",
     "three": "0.187.0",
-    "unified": "^11.0.5"
+    "unified": "^11.0.5",
+    "unpdf": "^2.2.3"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

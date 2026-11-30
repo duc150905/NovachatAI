@@ -16,8 +16,8 @@ import type { MessageAttachment } from "@/db/schema";
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
-import { isQuotaTier, toModelTier, TITLE_MODEL } from "@/lib/models";
-import { languageModelFor, textOnlyMessages } from "@/lib/model-provider";
+import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models";
+import { hasRecentImage, languageModelFor, localModelMessages } from "@/lib/model-provider";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { checkAndConsume } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
@@ -383,21 +383,51 @@ export async function POST(req: Request) {
     const convertedMessages = await convertToModelMessages(
       await inlineStoredFileParts(
         applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
-        MAX_HISTORY_ATTACHMENT_BYTES
+        MAX_HISTORY_ATTACHMENT_BYTES,
+        // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
+        // đánh số, trang PDF có hình được chụp lại). Gemini nhận tệp gốc.
+        selectedModel.provider === "ollama"
+          ? { forLocalModel: { question: lastUserMessageText } }
+          : {}
       )
     );
-    // Model tự host hiện chỉ đọc chữ: ảnh và PDF đổi thành một dòng ghi chú để
-    // model biết có tệp mà nó không xem được, thay vì trả lời như thể không có.
-    const modelMessages =
-      selectedModel.provider === "ollama" ? textOnlyMessages(convertedMessages) : convertedMessages;
-    // Gọi AI Stream (streamText) & Cấu hình
+    // Model THẬT SỰ trả lời lượt này. Ở bậc tự host, lượt có ảnh gần đây được
+    // chuyển sang model nhìn ảnh của bậc; mọi lượt khác giữ mắt xích đã chọn.
+    // Quyết SAU khi đã đổi định dạng: ảnh bóc ra từ một tệp Word cũng chỉ xuất
+    // hiện ở đây, không có trong tin nhắn gốc.
+    //
+    // Từ đây trở xuống mọi chỗ dùng `activeModel`, không dùng `selectedModel`:
+    // nhãn dưới câu trả lời, cột `model` trong DB và lượt đặt tiêu đề phải nói
+    // đúng model đã viết ra câu trả lời.
+    const visionModel = MODEL_TIERS[modelTier].visionModel;
+    const activeModel =
+      selectedModel.provider === "ollama" && visionModel && hasRecentImage(convertedMessages)
+        ? visionModel
+        : selectedModel;
+
     // Lượt này CÓ tra cứu hay không — một biến duy nhất cho cả ba chỗ dùng tới
     // nó: gắn tool, ghép lời dặn, và báo xuống client để hiện nhãn. Ba chỗ đó
     // mà tính riêng thì sớm muộn sẽ lệch nhau, và nhãn sẽ nói dối.
-    const dangTraCuu = canTraCuu && selectedModel.supportsSearch === true;
+    const dangTraCuu = canTraCuu && activeModel.supportsSearch === true;
+    // Dựng TRƯỚC khi lọc tin nhắn: với model tự host, độ dài của nó ăn vào cùng
+    // ngân sách ngữ cảnh mà ảnh cần.
+    const systemPrompt = buildSystemPrompt(chatSession.customInstructions, { canSearch: dangTraCuu });
+
+    // Model tự host: thứ nó không đọc được (ảnh với model chữ, ảnh cũ, PDF
+    // hỏng) đổi thành một dòng ghi chú, để nó biết có tệp mà nó không xem được
+    // thay vì trả lời như thể không có.
+    const modelMessages =
+      activeModel.provider === "ollama"
+        ? localModelMessages(convertedMessages, {
+            keepImages: activeModel.acceptsImages === true,
+            // System prompt cũng ăn vào ngữ cảnh 4096 — tính vào ngân sách ảnh.
+            systemChars: systemPrompt.length,
+          })
+        : convertedMessages;
+    // Gọi AI Stream (streamText) & Cấu hình
 
     const result = streamText({
-      model: languageModelFor(selectedModel),
+      model: languageModelFor(activeModel),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -411,7 +441,7 @@ export async function POST(req: Request) {
       // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
       // Lời dặn về tìm kiếm chỉ ghép vào khi model THẬT SỰ được gắn tool ngay
       // bên dưới — hai chỗ này phải luôn cùng một điều kiện.
-      system: buildSystemPrompt(chatSession.customInstructions, { canSearch: dangTraCuu }),
+      system: systemPrompt,
       // Tìm kiếm web. Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt.
       //
       // CÓ ĐIỀU KIỆN, và điều kiện này là thứ giữ cho app sống: chỉ
@@ -467,7 +497,7 @@ export async function POST(req: Request) {
           }
           if (part.type !== "finish") return undefined;
           return {
-            model: selectedModel.id,
+            model: activeModel.id,
             ...(liveSearchEntryPoint ? { searchEntryPoint: liveSearchEntryPoint } : {}),
           };
         },
@@ -496,10 +526,10 @@ export async function POST(req: Request) {
           // Google: một lỗi 404 "model not found" ở đây sẽ bị đọc thành "model
           // đã bị gỡ" và cấm suốt 24 giờ, kể cả khi chủ app pull xong sau một
           // phút.
-          if (selectedModel.provider === "ollama") {
+          if (activeModel.provider === "ollama") {
             void logError("api/chat/local-model", error, {
               userId: user.id,
-              detail: selectedModel.id,
+              detail: activeModel.id,
             });
             return "Không gọi được model cục bộ. Kiểm tra Ollama còn chạy và đã có model, rồi thử lại.";
           }
@@ -512,7 +542,7 @@ export async function POST(req: Request) {
           }
           // Gán vào biến ngoài thay vì bắn-và-quên: onFinish bên dưới sẽ await
           // Promise này trước khi trả lời xong, xem chú thích ở đó.
-          cooldownWrite = recordCooldown(selectedModel.id, error).catch((cause) => {
+          cooldownWrite = recordCooldown(activeModel.id, error).catch((cause) => {
             void logError("api/chat/cooldown", cause, { userId: user.id });
           });
           return "MODEL_EXHAUSTED";
@@ -565,7 +595,7 @@ export async function POST(req: Request) {
                   attachments: responseAttachments,
                   sources: messageSources(responseMessage),
                   searchEntryPoint: searchEntryPointFrom(providerMeta),
-                  model: selectedModel.id,
+                  model: activeModel.id,
                 })
                 .onConflictDoNothing();
             }
@@ -590,8 +620,8 @@ export async function POST(req: Request) {
                     // Gemini ở đây sẽ làm bậc này vẫn cần API key và vẫn tiêu
                     // hạn mức Google, còn gọi một model Ollama khác thì GPU
                     // 4GB phải đẩy model đang trả lời ra khỏi VRAM.
-                    selectedModel.provider === "ollama"
-                      ? languageModelFor(selectedModel)
+                    activeModel.provider === "ollama"
+                      ? languageModelFor(activeModel)
                       : google(TITLE_MODEL)
                   )
                 : truncateAtWord(lastUserMessageText);

@@ -2,6 +2,7 @@ import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel, ModelMessage } from "ai";
 import type { ModelChainLink } from "./models";
+import { imageSlots } from "./local-context";
 
 /**
  * Địa chỉ Ollama mặc định khi chạy trên chính máy của chủ app.
@@ -45,33 +46,131 @@ export function languageModelFor(link: ModelChainLink): LanguageModel {
 }
 
 /**
- * Model tự host hiện chỉ đọc chữ, nên ảnh và PDF được thay bằng một dòng ghi
- * chú TRƯỚC khi gửi đi.
+ * Ảnh ở bao nhiêu lượt hỏi GẦN NHẤT thì còn được gửi cho model nhìn ảnh.
  *
- * Vì sao không lặng lẽ bỏ: model không thấy tệp thì sẽ trả lời như thể người
- * dùng chưa đính kèm gì — đúng cái lỗi đã gặp với Gemini khi PDF biến mất giữa
- * đường. Một dòng ghi chú cho model biết có tệp và nó không đọc được, để nó nói
- * thật với người dùng.
- *
- * Vì sao không để nguyên cho provider xử lý: `@ai-sdk/openai-compatible` biến
- * ảnh thành `image_url` và PDF thành part `file`, model chỉ đọc chữ của Ollama
- * hoặc báo lỗi, hoặc bỏ qua chúng trong im lặng.
- *
- * Tệp `text/*` (gồm cả .docx đã được trích thành chữ ở `inlineStoredFileParts`)
- * được giữ nguyên: provider tự giải mã chúng thành chữ.
+ * Hai chứ không phải một: câu hỏi tiếp theo về ảnh vừa gửi ("còn dòng thứ ba
+ * thì sao?") rất hay gặp, và với một thì model trả lời câu đó mà không còn thấy
+ * ảnh. Không phải cả lịch sử: mỗi ảnh tốn ~1100 token (đo được) trong ngữ cảnh
+ * 4096 của Ollama, ba tấm là tràn — và Ollama tràn ngữ cảnh thì lặng lẽ cắt
+ * phần đầu prompt chứ không báo lỗi.
  */
-export function textOnlyMessages(messages: ModelMessage[]): ModelMessage[] {
-  return messages.map((message) => {
+export const RECENT_IMAGE_TURNS = 2;
+
+type UserContent = Exclude<Extract<ModelMessage, { role: "user" }>["content"], string>;
+type UserPart = UserContent[number];
+
+function isImagePart(part: UserPart): boolean {
+  return part.type === "image" || (part.type === "file" && part.mediaType.startsWith("image/"));
+}
+
+/** Chỉ số của các tin nhắn người dùng thuộc `RECENT_IMAGE_TURNS` lượt cuối. */
+function recentUserIndexes(messages: ModelMessage[]): Set<number> {
+  const indexes = messages
+    .map((message, index) => (message.role === "user" ? index : -1))
+    .filter((index) => index !== -1);
+  return new Set(indexes.slice(-RECENT_IMAGE_TURNS));
+}
+
+/**
+ * Lượt này có cần model nhìn ảnh không: có ảnh trong `RECENT_IMAGE_TURNS` lượt
+ * hỏi cuối. Ảnh cũ hơn thì không — nếu không, một tấm ảnh gửi từ đầu cuộc trò
+ * chuyện sẽ giữ mọi câu hỏi chữ về sau trên model chậm gần gấp đôi.
+ */
+export function hasRecentImage(messages: ModelMessage[]): boolean {
+  const recent = recentUserIndexes(messages);
+  return messages.some(
+    (message, index) =>
+      recent.has(index) &&
+      message.role === "user" &&
+      typeof message.content !== "string" &&
+      message.content.some(isImagePart)
+  );
+}
+
+/** Số ký tự chữ một part chiếm — ước DƯ cho tệp chữ (đếm byte, không đếm ký tự). */
+function partChars(part: UserPart | { type: string; text?: string }): number {
+  if (part.type === "text") return (part as { text: string }).text.length;
+  if (part.type !== "file") return 0;
+  const file = part as Extract<UserPart, { type: "file" }>;
+  if (!file.mediaType.startsWith("text/")) return 0;
+  const data = file.data;
+  if (typeof data === "string") {
+    const base64 = data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data;
+    return Math.ceil(base64.length * 0.75);
+  }
+  return data instanceof URL ? 0 : data.byteLength;
+}
+
+function messageChars(message: ModelMessage): number {
+  if (typeof message.content === "string") return message.content.length;
+  return (message.content as { type: string; text?: string }[]).reduce(
+    (sum, part) => sum + partChars(part as UserPart),
+    0
+  );
+}
+
+/**
+ * Lọc tin nhắn trước khi gửi cho model tự host: thứ gì model không đọc được,
+ * hoặc không còn chỗ trong ngữ cảnh, thì thay bằng một dòng ghi chú nêu tên tệp.
+ *
+ * Vì sao không lặng lẽ bỏ: model không thấy tệp thì trả lời như thể người dùng
+ * chưa đính kèm gì — đúng cái lỗi đã gặp với Gemini khi PDF biến mất giữa
+ * đường. Dòng ghi chú cho model biết có tệp mà nó không xem được.
+ *
+ * Vì sao không để provider tự xử lý: `@ai-sdk/openai-compatible` biến ảnh
+ * thành `image_url` và PDF thành part `file`; model chỉ đọc chữ của Ollama hoặc
+ * báo lỗi, hoặc bỏ qua chúng trong im lặng.
+ *
+ * - `keepImages: false` (model chữ): mọi ảnh thành ghi chú.
+ * - `keepImages: true` (model nhìn ảnh): chỉ xét ảnh của `RECENT_IMAGE_TURNS`
+ *   lượt cuối, và giữ bao nhiêu tấm là do NGÂN SÁCH TOKEN quyết (`imageSlots`):
+ *   chữ của cả cuộc trò chuyện cộng system prompt tốn chỗ trước, mỗi ảnh ~1150
+ *   token chiếm phần còn lại. Ưu tiên lượt mới nhất, trong một lượt thì theo thứ
+ *   tự — ảnh 1 của tài liệu trước ảnh 5. Đây là chỗ DUY NHẤT đếm ảnh, vì chỉ ở
+ *   đây mới thấy cùng lúc ảnh người dùng tự gửi, ảnh trong Word và trang PDF
+ *   được chụp.
+ * - Tệp `text/*` (gồm Word và PDF đã chuẩn bị) luôn giữ nguyên: provider tự giải
+ *   mã chúng thành chữ. Mọi tệp khác (một PDF hỏng không đọc được) luôn thành
+ *   ghi chú, kể cả với model nhìn ảnh.
+ */
+export function localModelMessages(
+  messages: ModelMessage[],
+  options: { keepImages: boolean; systemChars?: number }
+): ModelMessage[] {
+  const recent = recentUserIndexes(messages);
+
+  const kept = new Set<string>();
+  if (options.keepImages) {
+    const textChars =
+      (options.systemChars ?? 0) + messages.reduce((sum, message) => sum + messageChars(message), 0);
+    const slots = imageSlots(textChars);
+    for (const index of [...recent].sort((a, b) => b - a)) {
+      const message = messages[index];
+      if (typeof message.content === "string") continue;
+      message.content.forEach((part, partIndex) => {
+        if (isImagePart(part as UserPart) && kept.size < slots) kept.add(`${index}:${partIndex}`);
+      });
+    }
+  }
+
+  return messages.map((message, index) => {
     if (message.role !== "user" || typeof message.content === "string") return message;
 
     return {
       ...message,
-      content: message.content.map((part) => {
-        if (part.type === "image") {
-          return { type: "text" as const, text: unreadableNote(undefined, "ảnh") };
+      content: message.content.map((part, partIndex) => {
+        if (isImagePart(part)) {
+          if (kept.has(`${index}:${partIndex}`)) return part;
+          const filename = part.type === "file" ? part.filename : undefined;
+          const reason: NoteReason = !options.keepImages
+            ? "cannot-see"
+            : recent.has(index)
+              ? "over-budget"
+              : "older";
+          return { type: "text" as const, text: unreadableNote(filename, "ảnh", reason) };
         }
         if (part.type === "file" && !part.mediaType.startsWith("text/")) {
-          return { type: "text" as const, text: unreadableNote(part.filename, part.mediaType) };
+          return { type: "text" as const, text: unreadableNote(part.filename, part.mediaType, "cannot-see") };
         }
         return part;
       }),
@@ -79,7 +178,15 @@ export function textOnlyMessages(messages: ModelMessage[]): ModelMessage[] {
   });
 }
 
-function unreadableNote(filename: string | undefined, kind: string): string {
+type NoteReason = "cannot-see" | "older" | "over-budget";
+
+function unreadableNote(filename: string | undefined, kind: string, reason: NoteReason): string {
   const name = filename ? `"${filename}" ` : "";
-  return `[Người dùng có đính kèm tệp ${name}(${kind}), nhưng model hiện tại chỉ đọc được chữ nên không xem được nội dung tệp này. Hãy nói rõ điều đó nếu câu hỏi cần tới tệp.]`;
+  if (reason === "older") {
+    return `[Ở lượt này người dùng có đính kèm ảnh ${name}nhưng ảnh đó đã cũ nên không được gửi kèm lại. Nếu câu hỏi cần tới nó, hãy đề nghị người dùng gửi lại ảnh.]`;
+  }
+  if (reason === "over-budget") {
+    return `[Ảnh ${name}KHÔNG được gửi kèm vì model cục bộ chỉ xem được vài ảnh mỗi lượt. Nếu câu hỏi cần tới ảnh này, hãy nói rõ là chưa xem được và đề nghị người dùng hỏi riêng về nó.]`;
+  }
+  return `[Người dùng có đính kèm tệp ${name}(${kind}), nhưng model hiện tại không xem được nội dung tệp này. Hãy nói rõ điều đó nếu câu hỏi cần tới tệp.]`;
 }

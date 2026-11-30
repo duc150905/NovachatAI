@@ -20,7 +20,10 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-type StreamOptions = { onError?: (error: unknown) => string };
+type StreamOptions = {
+  onError?: (error: unknown) => string;
+  messageMetadata?: (options: { part: { type: string } }) => unknown;
+};
 
 const captured: {
   provider: string | null;
@@ -114,24 +117,74 @@ describe("POST /api/chat — bậc local", () => {
     expect((await testDb.select().from(usageCounters)).length).toBeGreaterThan(0);
   });
 
-  it("thay ảnh bằng dòng ghi chú trước khi gửi cho model chỉ đọc chữ", async () => {
+  const imageTurn = {
+    id: "u-img",
+    role: "user",
+    parts: [
+      { type: "text", text: "ảnh này là gì" },
+      { type: "file", mediaType: "image/png", filename: "meo.png", url: "data:image/png;base64,AAAA" },
+    ],
+  };
+  const reply = (id: string) => ({ id, role: "assistant", parts: [{ type: "text", text: "ok" }] });
+  const ask = (id: string, text: string) => ({ id, role: "user", parts: [{ type: "text", text }] });
+
+  function sentImages() {
+    return (captured.modelMessages ?? []).flatMap((message) =>
+      Array.isArray(message.content)
+        ? message.content.filter(
+            (part) => part.type === "image" || (part.type === "file" && part.mediaType.startsWith("image/"))
+          )
+        : []
+    );
+  }
+
+  it.each(["local", "local-code"] as const)(
+    "bậc %s: lượt có ảnh đi tới model nhìn ảnh, ảnh được giữ nguyên",
+    async (tier) => {
+      const chatId = await seedChat(USER_A);
+      await postChat(chatId, tier, [imageTurn]);
+
+      const vision = MODEL_TIERS[tier].visionModel!;
+      expect(vision.acceptsImages).toBe(true);
+      expect(captured.modelId).toBe(vision.id);
+      expect(sentImages()).toHaveLength(1);
+    }
+  );
+
+  // Nhãn dưới câu trả lời và cột `model` đọc từ metadata này. Ghi id của mắt
+  // xích chữ trong khi model nhìn ảnh viết câu trả lời là nói sai với người dùng.
+  it("metadata báo đúng model nhìn ảnh đã trả lời", async () => {
+    const chatId = await seedChat(USER_A);
+    await postChat(chatId, "local", [imageTurn]);
+    const metadata = captured.streamOptions?.messageMetadata?.({ part: { type: "finish" } });
+    expect(metadata).toMatchObject({ model: MODEL_TIERS.local.visionModel!.id });
+  });
+
+  it("câu hỏi tiếp theo về ảnh vừa gửi vẫn đi tới model nhìn ảnh", async () => {
+    const chatId = await seedChat(USER_A);
+    await postChat(chatId, "local", [imageTurn, reply("a1"), ask("u2", "còn góc phải?")]);
+    expect(captured.modelId).toBe(MODEL_TIERS.local.visionModel!.id);
+    expect(sentImages()).toHaveLength(1);
+  });
+
+  it("ảnh đã cũ thì quay về model chữ, ảnh thành ghi chú", async () => {
     const chatId = await seedChat(USER_A);
     await postChat(chatId, "local", [
-      {
-        id: "u1",
-        role: "user",
-        parts: [
-          { type: "text", text: "ảnh này là gì" },
-          { type: "file", mediaType: "image/png", filename: "meo.png", url: "data:image/png;base64,AAAA" },
-        ],
-      },
+      imageTurn,
+      reply("a1"),
+      ask("u2", "câu hai"),
+      reply("a2"),
+      ask("u3", "giải thích closure"),
     ]);
+    expect(captured.modelId).toBe(MODEL_TIERS.local.chain[0].id);
+    expect(sentImages()).toHaveLength(0);
+    expect(JSON.stringify(captured.modelMessages)).toContain("meo.png");
+  });
 
-    const content = captured.modelMessages?.[0].content;
-    expect(Array.isArray(content)).toBe(true);
-    const parts = content as Exclude<ModelMessage["content"], string>;
-    expect(parts.some((part) => part.type === "file" || part.type === "image")).toBe(false);
-    expect(JSON.stringify(parts)).toContain("meo.png");
+  it("lượt chỉ có chữ dùng model chữ", async () => {
+    const chatId = await seedChat(USER_A);
+    await postChat(chatId, "local", textOnly);
+    expect(captured.modelId).toBe(MODEL_TIERS.local.chain[0].id);
   });
 
   it("lỗi từ Ollama KHÔNG ghi cooldown, kể cả 404 mà Gemini coi là model đã bị gỡ", async () => {

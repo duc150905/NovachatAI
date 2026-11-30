@@ -170,6 +170,23 @@ describe("bậc tự host", () => {
     expect(isQuotaTier("local-code")).toBe(false);
   });
 
+  it("model nhìn ảnh của bậc tự host là bản instruct, chạy trên Ollama", () => {
+    for (const tier of ["local", "local-code"] as const) {
+      const vision = MODEL_TIERS[tier].visionModel;
+      expect(vision?.provider).toBe("ollama");
+      expect(vision?.acceptsImages).toBe(true);
+      // Tag mặc định là bản "thinking": 330 giây cho một tấm ảnh.
+      expect(vision?.id).toMatch(/-instruct$/);
+    }
+    expect(MODEL_TIERS.fast.visionModel).toBeUndefined();
+    expect(MODEL_TIERS.smart.visionModel).toBeUndefined();
+  });
+
+  it("nhãn của lượt có ảnh hiện tên model nhìn ảnh, không phải id thô", () => {
+    const vision = MODEL_TIERS.local.visionModel!;
+    expect(getModelDisplayName(vision.id)).toBe(vision.name);
+  });
+
   it("bậc code chạy model coder, khác model của bậc local", () => {
     expect(MODEL_TIERS["local-code"].chain[0].id).toMatch(/coder/);
     expect(MODEL_TIERS["local-code"].chain[0].id).not.toBe(MODEL_TIERS.local.chain[0].id);
