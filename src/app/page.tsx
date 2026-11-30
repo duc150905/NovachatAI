@@ -15,6 +15,7 @@ import NovaLogo from "@/components/nova-logo";
 import NovaEmblem from "@/components/landing/nova-emblem";
 import ChatPreview from "@/components/landing/chat-preview";
 import CornerMarks from "@/components/ui/corner-marks";
+import ScrollReveal from "@/components/landing/scroll-reveal";
 import styles from "@/components/ui/tech-surface.module.css";
 import { MODEL_TIERS, tierCanSearch, type ModelTier } from "@/lib/models";
 import { ACCEPTED_FILE_TYPES, MAX_FILE_BYTES, MAX_FILES } from "@/lib/attachments";
@@ -112,6 +113,19 @@ const NAV = [
   { href: "#hoi-dap", label: "Hỏi đáp" },
 ];
 
+/**
+ * Trễ hiệu ứng hiện dần (`.reveal` trong tech-surface.module.css) theo thứ tự,
+ * để các thẻ cùng hàng hiện lần lượt thay vì cùng lúc.
+ */
+function stagger(step: number): React.CSSProperties {
+  return { "--reveal-delay": `${step * 90}ms` } as React.CSSProperties;
+}
+
+/** Như `stagger`, cho hiệu ứng lúc tải trang của phần đầu (`.enter`). */
+function enterDelay(ms: number): React.CSSProperties {
+  return { "--enter-delay": `${ms}ms` } as React.CSSProperties;
+}
+
 /** Nhãn mono viết hoa đứng đầu mỗi mục. */
 function SectionLabel({ index, children }: { index: string; children: React.ReactNode }) {
   return (
@@ -140,6 +154,7 @@ export default function Home() {
     // overflow-x-clip chứ không phải overflow-hidden: hidden biến khung này
     // thành vùng cuộn riêng và thanh điều hướng `sticky` sẽ không dính nữa.
     <div className="relative flex min-h-screen flex-col overflow-x-clip bg-[#050505] font-sans text-neutral-100 selection:bg-white selection:text-black">
+      <ScrollReveal />
       {/* ── Thanh điều hướng ───────────────────────────── */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#050505]/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -174,20 +189,20 @@ export default function Home() {
           <div className={styles.grid} />
           <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pb-20 pt-16 sm:px-6 md:pt-24 lg:grid-cols-[1.15fr_1fr] lg:gap-10 lg:pb-28">
             <div className="text-center lg:text-left">
-              <p className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[11px] uppercase tracking-[0.18em] text-neutral-400">
+              <p style={enterDelay(0)} className={`${styles.enter} inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 font-mono text-[11px] uppercase tracking-[0.18em] text-neutral-400`}>
                 <span className="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
                 Trợ lý AI · Tiếng Việt · Miễn phí
               </p>
-              <h1 className="mx-auto mt-6 max-w-2xl text-[2.6rem] font-semibold leading-[1.05] tracking-[-0.035em] sm:text-6xl lg:mx-0 lg:text-7xl">
+              <h1 style={enterDelay(90)} className={`${styles.enter} mx-auto mt-6 max-w-2xl text-[2.6rem] font-semibold leading-[1.05] tracking-[-0.035em] sm:text-6xl lg:mx-0 lg:text-7xl`}>
                 Trò chuyện thông minh cùng{" "}
                 <span className="bg-gradient-to-b from-white to-neutral-500 bg-clip-text text-transparent">NovaChat AI</span>
                 <span className={styles.cursor} aria-hidden="true" />
               </h1>
-              <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-neutral-400 sm:text-lg lg:mx-0">
+              <p style={enterDelay(180)} className={`${styles.enter} mx-auto mt-6 max-w-xl text-base leading-relaxed text-neutral-400 sm:text-lg lg:mx-0`}>
                 Hỏi đáp, viết code, đọc ảnh, PDF và Word. Câu trả lời hiện ra ngay khi mô hình đang viết, chạy trên
                 Gemini của Google cùng hai mô hình tự host.
               </p>
-              <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
+              <div style={enterDelay(270)} className={`${styles.enter} mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start`}>
                 <Link href="/login" className={primaryButton}>
                   Trò chuyện ngay
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -196,13 +211,13 @@ export default function Home() {
                   Xem tính năng
                 </a>
               </div>
-              <p className="mt-8 hidden font-mono text-[11px] uppercase tracking-[0.18em] text-neutral-500 sm:block">
+              <p style={enterDelay(360)} className={`${styles.enter} mt-8 hidden font-mono text-[11px] uppercase tracking-[0.18em] text-neutral-500 sm:block`}>
                 Streaming · Tra cứu web · Xuất PDF / Word
               </p>
             </div>
 
             {/* Logo 3D trong khung có dấu + ở góc */}
-            <div className="relative mx-auto flex aspect-square w-full max-w-[240px] items-center justify-center border border-white/10 bg-[#080808]/60 sm:max-w-[380px]">
+            <div style={enterDelay(200)} className={`${styles.enter} relative mx-auto flex aspect-square w-full max-w-[240px] items-center justify-center border border-white/10 bg-[#080808]/60 sm:max-w-[380px]`}>
               <CornerMarks />
               <div className={`${styles.glow} inset-[12%]`} />
               <span className="absolute left-3 top-3 font-mono text-[10px] uppercase tracking-[0.2em] text-neutral-600">
@@ -219,9 +234,10 @@ export default function Home() {
             {stats.map((stat, i) => (
               <div
                 key={stat.label}
-                className={`flex flex-col border-white/10 px-4 py-8 sm:px-6 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t lg:border-t-0" : ""} ${i === 2 ? "lg:border-l" : ""}`}
+                style={stagger(i)}
+                className={`${styles.reveal} flex flex-col border-white/10 px-4 py-8 sm:px-6 ${i % 2 === 1 ? "border-l" : ""} ${i >= 2 ? "border-t lg:border-t-0" : ""} ${i === 2 ? "lg:border-l" : ""}`}
               >
-                <dt className="mt-2text-xs text-neutral-500 sm:text-sm">{stat.label}</dt>
+                <dt className="mt-2 text-xs text-neutral-500 sm:text-sm">{stat.label}</dt>
                 <dd className="order-first font-mono text-4xl font-medium tracking-tight text-white sm:text-5xl">
                   {String(stat.value).padStart(2, "0")}
                 </dd>
@@ -232,14 +248,14 @@ export default function Home() {
 
         {/* ── Xem trước ────────────────────────────────── */}
         <section className="relative mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
-          <div className="mx-auto max-w-2xl text-center">
+          <div className={`${styles.reveal} mx-auto max-w-2xl text-center`}>
             <SectionLabel index="01">Xem trước</SectionLabel>
             <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Hỏi gì cũng được, trả lời rõ ràng.</h2>
             <p className="mt-4 text-neutral-400">
               Markdown, bảng, công thức và khối code có tô màu cú pháp, cùng nhãn cho biết mô hình nào đã trả lời.
             </p>
           </div>
-          <div className="relative mx-auto mt-12 max-w-3xl">
+          <div className={`${styles.reveal} relative mx-auto mt-12 max-w-3xl`}>
             <div className={`${styles.glow} -inset-x-20 -top-10 h-64`} />
             <div className="relative">
               <ChatPreview />
@@ -249,7 +265,7 @@ export default function Home() {
 
         {/* ── Tính năng ────────────────────────────────── */}
         <section id="tinh-nang" className="scroll-mt-16 border-t border-white/10">
-          <div className="mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:pt-28">
+          <div className={`${styles.reveal} mx-auto max-w-6xl px-4 pt-20 sm:px-6 lg:pt-28`}>
             <SectionLabel index="02">Tính năng</SectionLabel>
             <h2 className="mt-4 max-w-2xl text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">
               Đủ thứ bạn cần cho một buổi làm việc với AI.
@@ -260,7 +276,8 @@ export default function Home() {
               {FEATURES.map(({ icon: Icon, title, body }, i) => (
                 <li
                   key={title}
-                  className="group relative border-b border-r border-white/10 p-6 transition-colors duration-200 hover:bg-white/[0.03] sm:p-8"
+                  style={stagger(i % 3)}
+                  className={`${styles.reveal} group relative border-b border-r border-white/10 p-6 transition-colors duration-200 hover:bg-white/[0.03] sm:p-8`}
                 >
                   <div className="flex items-center justify-between">
                     <Icon className="h-5 w-5 text-neutral-300 transition-colors group-hover:text-white" strokeWidth={1.5} aria-hidden="true" />
@@ -277,7 +294,7 @@ export default function Home() {
         {/* ── Mô hình ──────────────────────────────────── */}
         <section id="mo-hinh" className="scroll-mt-16 border-t border-white/10 bg-[#080808]">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
-            <div className="grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-end">
+            <div className={`${styles.reveal} grid gap-6 lg:grid-cols-[1fr_1.4fr] lg:items-end`}>
               <div>
                 <SectionLabel index="03">Mô hình</SectionLabel>
                 <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Chọn mức, không cần chọn tên.</h2>
@@ -289,12 +306,13 @@ export default function Home() {
             </div>
 
             <div className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {tiers.map(([id, tier]) => {
+              {tiers.map(([id, tier], i) => {
                 const local = tier.chain[0].provider === "ollama";
                 return (
                   <article
                     key={id}
-                    className="flex flex-col rounded-xl border border-white/10 bg-[#050505] p-6 transition-colors duration-200 hover:border-white/30"
+                    style={stagger(i)}
+                    className={`${styles.reveal} flex flex-col rounded-xl border border-white/10 bg-[#050505] p-6 transition-colors duration-200 hover:border-white/30`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
@@ -332,11 +350,13 @@ export default function Home() {
         {/* ── Cách dùng ────────────────────────────────── */}
         <section id="cach-dung" className="scroll-mt-16 border-t border-white/10">
           <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
-            <SectionLabel index="04">Cách dùng</SectionLabel>
-            <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Ba bước để bắt đầu.</h2>
+            <div className={styles.reveal}>
+              <SectionLabel index="04">Cách dùng</SectionLabel>
+              <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Ba bước để bắt đầu.</h2>
+            </div>
             <ol className="mt-12 grid gap-10 md:grid-cols-3 md:gap-0">
               {STEPS.map((step, i) => (
-                <li key={step.title} className="relative md:pr-10">
+                <li key={step.title} style={stagger(i)} className={`${styles.reveal} relative md:pr-10`}>
                   <div className="flex items-center gap-4">
                     <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-white/20 bg-[#050505] font-mono text-sm text-white">
                       {i + 1}
@@ -354,13 +374,13 @@ export default function Home() {
         {/* ── Hỏi đáp ──────────────────────────────────── */}
         <section id="hoi-dap" className="scroll-mt-16 border-t border-white/10">
           <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 lg:grid-cols-[1fr_1.6fr] lg:py-28">
-            <div>
+            <div className={styles.reveal}>
               <SectionLabel index="05">Hỏi đáp</SectionLabel>
               <h2 className="mt-4 text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Câu hỏi thường gặp.</h2>
             </div>
             <div className="border-t border-white/10">
-              {FAQ.map((item) => (
-                <details key={item.q} className="group border-b border-white/10">
+              {FAQ.map((item, i) => (
+                <details key={item.q} style={stagger(i)} className={`${styles.reveal} group border-b border-white/10`}>
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5 text-left font-medium text-neutral-100 transition-colors hover:text-white [&::-webkit-details-marker]:hidden">
                     {item.q}
                     <Plus
@@ -378,7 +398,7 @@ export default function Home() {
 
         {/* ── Lời mời cuối ─────────────────────────────── */}
         <section className="border-t border-white/10 px-4 py-20 sm:px-6 lg:py-28">
-          <div className="relative mx-auto max-w-6xl overflow-hidden border border-white/10 px-6 py-16 text-center sm:py-20">
+          <div className={`${styles.reveal} relative mx-auto max-w-6xl overflow-hidden border border-white/10 px-6 py-16 text-center sm:py-20`}>
             <CornerMarks />
             <div className={styles.grid} />
             <div className={`${styles.glow} inset-x-[15%] -bottom-1/2 top-0`} />
