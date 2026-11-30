@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updatePassword } from "../actions";
-import AuthBackdrop from "@/components/auth/auth-backdrop";
+import AuthBackdrop, { AUTH_CARD, AUTH_INPUT, AUTH_PRIMARY_BUTTON } from "@/components/auth/auth-backdrop";
+import CornerMarks from "@/components/ui/corner-marks";
 import { Sparkles, Loader2, ArrowRight, KeyRound } from "lucide-react";
 
 /**
@@ -55,19 +56,20 @@ export default function ResetPasswordPage() {
 
   return (
     <AuthBackdrop>
-      <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-8 shadow-2xl relative z-10">
+      <div className={AUTH_CARD}>
+        <CornerMarks />
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="h-12 w-12 bg-gradient-to-tr from-purple-500 to-blue-500 rounded-xl flex items-center justify-center shadow-lg shadow-purple-500/20 mb-4">
+          <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-white/[0.04]">
             {done ? (
-              <Sparkles className="h-6 w-6 text-white" />
+              <Sparkles className="h-5 w-5 text-white" strokeWidth={1.5} />
             ) : (
-              <KeyRound className="h-6 w-6 text-white" />
+              <KeyRound className="h-5 w-5 text-white" strokeWidth={1.5} />
             )}
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-white">
+          <h1 className="text-2xl font-semibold tracking-[-0.03em] text-white">
             {done ? "Đã đổi mật khẩu" : "Đặt mật khẩu mới"}
           </h1>
-          <p className="text-sm text-slate-400 mt-2 max-w-[300px] leading-relaxed">
+          <p className="text-sm text-neutral-400 mt-2 max-w-[300px] leading-relaxed">
             {done
               ? "Đang đưa bạn vào phòng chat..."
               : "Nhập mật khẩu mới cho tài khoản của bạn."}
@@ -84,7 +86,7 @@ export default function ResetPasswordPage() {
               autoFocus
               required
               minLength={6}
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-sm text-white placeholder-slate-500 outline-none focus:border-purple-500/60 transition-colors"
+              className={AUTH_INPUT}
             />
             <input
               type="password"
@@ -93,11 +95,11 @@ export default function ResetPasswordPage() {
               placeholder="Nhập lại mật khẩu mới"
               required
               minLength={6}
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-sm text-white placeholder-slate-500 outline-none focus:border-purple-500/60 transition-colors"
+              className={AUTH_INPUT}
             />
 
             {error && (
-              <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3.5 text-xs text-red-400 font-medium text-center leading-relaxed">
+              <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3.5 text-xs text-red-400 font-medium text-center leading-relaxed">
                 {error}
               </div>
             )}
@@ -105,7 +107,7 @@ export default function ResetPasswordPage() {
             <button
               type="submit"
               disabled={isPending}
-              className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 active:scale-[0.98] flex items-center justify-center gap-2 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
+              className={AUTH_PRIMARY_BUTTON}
             >
               {isPending ? (
                 <>
@@ -123,7 +125,7 @@ export default function ResetPasswordPage() {
             <div className="text-center pt-1">
               <Link
                 href="/login"
-                className="text-xs text-slate-400 hover:text-slate-300 underline underline-offset-4"
+                className="text-xs text-neutral-400 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white"
               >
                 Quay lại đăng nhập
               </Link>

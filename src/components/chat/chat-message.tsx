@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import NovaLogo from "@/components/nova-logo";
+import { ACCENT_FILL } from "@/lib/brand";
 import {
   Copy,
   Check,
@@ -239,7 +240,8 @@ function ChatMessage({
                 <button
                   onClick={submitEdit}
                   disabled={isLoading}
-                  className="text-xs px-3 py-1.5 rounded-full bg-purple-600 text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="text-xs px-3 py-1.5 rounded-full cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  style={ACCENT_FILL}
                 >
                   Gửi
                 </button>
@@ -337,9 +339,9 @@ function ChatMessage({
                         }}
                       >
                         {att.mediaType === "application/pdf" ? (
-                          <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "#ef4444" }} />
+                          <FileType className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sidebar-muted)" }} />
                         ) : (
-                          <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "#3b82f6" }} />
+                          <FileText className="h-4 w-4 flex-shrink-0" style={{ color: "var(--nc-sidebar-muted)" }} />
                         )}
                         <span className="text-[13px] truncate max-w-[160px]">
                           {att.filename || "Tệp đính kèm"}
@@ -399,7 +401,7 @@ function ChatMessage({
           {/* PHẢI giống hệt avatar của khối ba dấu chấm trong chat-messages.tsx —
               cùng component, cùng cỡ, cùng class. Hai khối thay chỗ cho nhau đúng
               lúc chữ đầu tiên về, nên lệch một chi tiết là avatar nhảy. */}
-          <NovaLogo size={28} className="rounded-[25%] shadow-lg shadow-purple-500/10" />
+          <NovaLogo size={28} className="rounded-[25%]" />
         </div>
 
         {/* Content */}
@@ -455,7 +457,7 @@ function ChatMessage({
                   onFeedback(message.id, next);
                   if (next === "up") showToast(THANKS_MESSAGE);
                 }}
-                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${feedback === "up" ? "text-purple-500" : ""
+                className={`p-1.5 rounded-lg hover:bg-nc-sidebar-hover transition cursor-pointer ${feedback === "up" ? "text-nc-sidebar" : ""
                   }`}
                 title="Thích"
               >

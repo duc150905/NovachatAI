@@ -109,7 +109,8 @@ const MARKDOWN_COMPONENTS: Components = {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="text-purple-500 hover:text-purple-400 underline font-medium"
+      className="underline decoration-current/40 underline-offset-2 font-medium hover:decoration-current"
+      style={{ color: "var(--nc-msg-text)" }}
     >
       {children}
     </a>
@@ -206,7 +207,7 @@ function CodeBlock({ language, value }: { language: string; value: string }) {
           color: "var(--nc-sidebar-muted)",
         }}
       >
-        <span className="uppercase font-semibold tracking-wider text-purple-400">
+        <span className="uppercase font-semibold tracking-wider" style={{ color: "var(--nc-msg-subtext)" }}>
           {language}
         </span>
         <button

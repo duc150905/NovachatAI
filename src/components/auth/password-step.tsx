@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
+import { AUTH_EYEBROW, AUTH_INPUT, AUTH_LINK, AUTH_PRIMARY_BUTTON } from "./auth-backdrop";
 
 /**
  * Bước hai của trang đăng nhập: nhập mật khẩu, và nếu đang đăng ký thì nhập
@@ -52,17 +53,18 @@ export default function PasswordStep({
       {/* Nút quay lại */}
       <button
         onClick={onBack}
-        className="flex items-center gap-2 text-xs font-semibold text-slate-400 hover:text-white transition duration-200 cursor-pointer"
+        className="flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-400 transition duration-200 hover:text-white"
       >
         <ArrowLeft className="h-4 w-4" /> Quay lại
       </button>
 
       {/* Header */}
-      <div className="space-y-1">
-        <h2 className="text-2xl font-bold tracking-tight text-white">
+      <div className="space-y-2">
+        <p className={AUTH_EYEBROW}>{isRegistering ? "Đăng ký" : "Đăng nhập"}</p>
+        <h2 className="text-2xl font-semibold tracking-[-0.03em] text-white">
           {isRegistering ? "Tạo tài khoản mới" : "Nhập mật khẩu"}
         </h2>
-        <p className="text-sm text-slate-400">{email}</p>
+        <p className="truncate font-mono text-xs text-neutral-400">{email}</p>
       </div>
 
       {/* Form Password */}
@@ -94,7 +96,7 @@ export default function PasswordStep({
           value={password}
           onChange={(e) => onPasswordChange(e.target.value)}
           placeholder="Mật khẩu"
-          className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+          className={AUTH_INPUT}
         />
 
         {/* Chỉ hiện khi đăng nhập — lúc đăng ký thì chưa có mật khẩu nào để quên. */}
@@ -104,7 +106,7 @@ export default function PasswordStep({
               type="button"
               onClick={onForgotPassword}
               disabled={isPending || awaitingEmailVerification}
-              className="text-xs text-slate-400 hover:text-purple-300 underline underline-offset-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="cursor-pointer text-xs text-neutral-400 underline decoration-white/20 underline-offset-4 transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
             >
               Quên mật khẩu?
             </button>
@@ -134,19 +136,19 @@ export default function PasswordStep({
                 value={confirmPassword}
                 onChange={(e) => onConfirmPasswordChange(e.target.value)}
                 placeholder="Xác nhận mật khẩu"
-                className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+                className={AUTH_INPUT}
               />
             </div>
           </div>
         </div>
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs text-red-400 text-center">
+          <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-400 text-center">
             {error}
           </div>
         )}
         {successMessage && (
-          <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3.5 text-xs text-emerald-400 font-medium text-center leading-relaxed animate-fade-in">
+          <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3.5 text-xs text-emerald-400 font-medium text-center leading-relaxed animate-fade-in">
             {successMessage}
           </div>
         )}
@@ -158,7 +160,7 @@ export default function PasswordStep({
           // lại, bấm tiếp sẽ gọi signup() lần nữa với cùng email và nhận lỗi từ
           // Supabase — vừa báo thành công xong lại báo đỏ.
           disabled={isPending || awaitingEmailVerification}
-          className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500"
+          className={AUTH_PRIMARY_BUTTON}
         >
           {isPending ? (
             <>
@@ -185,7 +187,7 @@ export default function PasswordStep({
       <div className="text-center pt-2">
         <button
           onClick={onToggleMode}
-          className="text-xs text-purple-400 hover:text-purple-300 font-semibold underline underline-offset-4 cursor-pointer"
+          className={AUTH_LINK}
         >
           {isRegistering
             ? "Đã có tài khoản? Đăng nhập ngay"

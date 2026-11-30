@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useIsMounted } from "@/hooks/use-is-mounted";
-import { LOGO_GRADIENT } from "@/lib/brand";
+import { ACCENT_FILL } from "@/lib/brand";
 
 /**
  * Hộp thoại đổi tên cuộc trò chuyện, mở từ menu "⋮" nổi phía trên khung chat.
@@ -112,10 +112,10 @@ export default function RenameChatDialog({ currentTitle, onCancel, onConfirm }: 
           <button
             type="button"
             onClick={commit}
-            // Cùng gradient với ô logo, không phải một sắc tím riêng: hai nút chính của
-            // app mà lệch màu nhau thì nhìn như hai sản phẩm khác nhau.
-            className="rounded-full px-4 py-2 text-[13px] font-medium text-white transition cursor-pointer hover:opacity-90"
-            style={{ backgroundImage: LOGO_GRADIENT }}
+            // Cùng ACCENT_FILL với mọi nút chính khác: hai nút chính của app mà
+            // lệch màu nhau thì nhìn như hai sản phẩm khác nhau.
+            className="rounded-full px-4 py-2 text-[13px] font-medium transition cursor-pointer hover:opacity-90"
+            style={ACCENT_FILL}
           >
             Lưu
           </button>

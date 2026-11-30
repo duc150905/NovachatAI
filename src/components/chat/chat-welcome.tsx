@@ -30,7 +30,7 @@ export default function ChatWelcome({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center h-full w-full relative overflow-hidden bg-nc-main transition-colors duration-200">
-      {/* Quầng sáng nền: một sắc tím hắt từ mép dưới lên.
+      {/* Quầng sáng nền: một vệt sáng hắt từ mép dưới lên.
           Không đặt chính giữa như trước — chỗ đậm màu nhất khi đó nằm ngay sau
           chữ, làm giảm tương phản đúng phần cần đọc nhất.
           Dùng biến CSS thay cho `dark:` để không lặp lại lỗi cũ: khi class .dark

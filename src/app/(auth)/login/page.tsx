@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
 import AuthStatusCard from "@/components/auth/auth-status-card";
-import AuthBackdrop from "@/components/auth/auth-backdrop";
+import AuthBackdrop, { AUTH_CARD } from "@/components/auth/auth-backdrop";
+import CornerMarks from "@/components/ui/corner-marks";
 import CheckInboxScreen from "@/components/auth/check-inbox-screen";
 import EmailStep from "@/components/auth/email-step";
 import PasswordStep from "@/components/auth/password-step";
@@ -153,11 +154,12 @@ export default function LoginPage() {
 
   return (
     <AuthBackdrop>
-      {/* Card đăng nhập Glassmorphism */}
-      <div className="w-full max-w-[440px] bg-white/5 border border-white/10 backdrop-blur-xl rounded-[24px] p-10 shadow-2xl relative z-10">
+      {/* Thẻ đăng nhập: khung kẻ mảnh có dấu + ở góc, như trang giới thiệu */}
+      <div className={AUTH_CARD}>
+        <CornerMarks />
 
         {/* Nút đóng (X) góc trên bên phải */}
-        <Link href="/" className="absolute top-6 right-6 text-slate-400 hover:text-white transition duration-200">
+        <Link href="/" aria-label="Về trang chủ" className="absolute right-5 top-5 text-neutral-500 transition duration-200 hover:text-white">
           <X className="h-5 w-5" />
         </Link>
 
@@ -218,7 +220,7 @@ export default function LoginPage() {
 
       {/* Modal "Đăng ký thành công!" — hiện ở TAB A sau khi email được xác nhận ở TAB B */}
       {showRegisteredModal && (
-        <div className="absolute inset-0 bg-[#0d0d15]/85 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-fade-in">
+        <div className="absolute inset-0 bg-[#050505]/85 backdrop-blur-md flex items-center justify-center z-50 p-4 animate-fade-in">
           <AuthStatusCard
             tone="dark"
             title="Đăng ký thành công!"

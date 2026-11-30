@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useIsMounted } from "@/hooks/use-is-mounted";
-import { LOGO_GRADIENT } from "@/lib/brand";
+import { ACCENT_FILL } from "@/lib/brand";
 import { MAX_FEEDBACK_REASON_LENGTH } from "@/lib/feedback";
 
 /**
@@ -120,7 +120,7 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
                 className="rounded-full border px-3.5 py-2 text-[13px] transition cursor-pointer"
                 style={
                   isOn
-                    ? { backgroundImage: LOGO_GRADIENT, borderColor: "transparent", color: "#fff" }
+                    ? { ...ACCENT_FILL, borderColor: "transparent" }
                     : { borderColor: "var(--nc-popup-border)" }
                 }
                 onMouseEnter={(e) => {
@@ -170,8 +170,8 @@ export default function FeedbackDialog({ onSelect, onClose }: FeedbackDialogProp
               type="button"
               onClick={submit}
               disabled={!canSubmit}
-              className="rounded-full px-4 py-2 text-[13px] font-medium text-white transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              style={{ backgroundImage: LOGO_GRADIENT }}
+              className="rounded-full px-4 py-2 text-[13px] font-medium transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              style={ACCENT_FILL}
             >
               Gửi
             </button>

@@ -10,7 +10,7 @@ import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/system-prompt";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
 import { useToast } from "@/components/ui/toast";
-import { ACCENT_GRADIENT, LOGO_GRADIENT } from "@/lib/brand";
+import { ACCENT_FILL, AVATAR_STYLE } from "@/lib/brand";
 
 interface AccountSettingsProps {
   email: string;
@@ -129,8 +129,8 @@ export default function AccountSettings({
         {/* ── Ai đang đăng nhập ── */}
         <section className="flex items-center gap-3 rounded-2xl border p-4" style={{ borderColor: "var(--nc-popup-border)" }}>
           <div
-            className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-[16px] font-medium text-white"
-            style={{ backgroundImage: ACCENT_GRADIENT }}
+            className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full text-[16px] font-medium"
+            style={AVATAR_STYLE}
           >
             {email.charAt(0).toUpperCase()}
           </div>
@@ -178,8 +178,8 @@ export default function AccountSettings({
               <button
                 type="submit"
                 disabled={isChangingPassword}
-                className="flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                style={{ backgroundImage: LOGO_GRADIENT }}
+                className="flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[14px] font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                style={ACCENT_FILL}
               >
                 {isChangingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
                 Đổi mật khẩu

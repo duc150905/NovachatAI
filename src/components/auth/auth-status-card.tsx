@@ -23,7 +23,7 @@ interface AuthStatusCardProps {
 }
 
 const DARK = {
-  bg: "#1c1c22",
+  bg: "#0a0a0a",
   border: "rgba(255,255,255,.09)",
   text: "#f5f5f4",
   subtext: "#a1a1aa",
@@ -73,7 +73,8 @@ export default function AuthStatusCard({
         </p>
       </div>
 
-      {/* Thanh tiến trình mảnh, dùng gradient thương hiệu */}
+      {/* Thanh tiến trình mảnh: một vệt sáng chạy qua, theo màu nhấn của app
+          (trắng trên nền tối, đen trên nền sáng). */}
       <div
         className="w-16 h-1 rounded-full overflow-hidden relative"
         style={{ backgroundColor: isDark ? DARK.track : "var(--nc-popup-hover)" }}
@@ -81,7 +82,7 @@ export default function AuthStatusCard({
         <div
           className="absolute inset-0 w-full animate-[shimmer_1.5s_infinite]"
           style={{
-            backgroundImage: "linear-gradient(to right, #a855f7, #3b82f6)",
+            backgroundImage: `linear-gradient(to right, transparent, ${isDark ? "#ffffff" : "var(--nc-accent)"}, transparent)`,
             backgroundSize: "200% 100%",
           }}
         />

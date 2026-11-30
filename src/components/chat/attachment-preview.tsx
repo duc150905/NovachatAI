@@ -72,9 +72,9 @@ export default function AttachmentPreview({ files, onRemove }: AttachmentPreview
             ) : (
               <div className="h-24 w-[170px] px-2.5 flex items-center gap-2">
                 {isPdf ? (
-                  <FileType className="h-5 w-5 flex-shrink-0" style={{ color: "#ef4444" }} />
+                  <FileType className="h-5 w-5 flex-shrink-0" style={{ color: "var(--nc-sidebar-muted)" }} />
                 ) : (
-                  <FileText className="h-5 w-5 flex-shrink-0" style={{ color: "#3b82f6" }} />
+                  <FileText className="h-5 w-5 flex-shrink-0" style={{ color: "var(--nc-sidebar-muted)" }} />
                 )}
                 <div className="min-w-0">
                   <p

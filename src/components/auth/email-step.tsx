@@ -1,5 +1,6 @@
 import NovaLogo from "@/components/nova-logo";
 import { ArrowRight } from "lucide-react";
+import { AUTH_EYEBROW, AUTH_INPUT, AUTH_PRIMARY_BUTTON } from "./auth-backdrop";
 
 /**
  * Bước đầu của trang đăng nhập: nhận email, hoặc đi thẳng qua Google.
@@ -28,21 +29,21 @@ export default function EmailStep({
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col items-center text-center">
-        <NovaLogo size={48} className="rounded-[25%] shadow-lg shadow-purple-500/20 mb-4 animate-pulse" />
-        <h1 className="text-3xl font-extrabold tracking-tight text-white">
-          <span className="bg-gradient-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">NovaChat AI</span>
-        </h1>
-        <p className="text-sm text-slate-400 mt-2 max-w-[280px] leading-relaxed">
+        <NovaLogo size={48} className="mb-5 rounded-[25%]" />
+        <p className={AUTH_EYEBROW}>Đăng nhập · Đăng ký</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-[-0.03em] text-white">NovaChat AI</h1>
+        <p className="mt-2 max-w-[280px] text-sm leading-relaxed text-neutral-400">
           Đăng nhập để bắt đầu trò chuyện với AI
         </p>
       </div>
 
-      {/* Đăng nhập bằng Google */}
+      {/* Đăng nhập bằng Google. Logo Google giữ nguyên bốn màu: đó là nhãn
+          hiệu của Google, không phải màu trang trí của app. */}
       <div>
         <button
           type="button"
           onClick={onGoogleLogin}
-          className="w-full flex items-center justify-center gap-3 bg-slate-950/50 hover:bg-slate-900/50 text-white border border-white/10 rounded-full py-3.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition duration-200"
+          className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-lg border border-white/15 bg-transparent py-3.5 text-sm font-medium text-white transition duration-200 hover:border-white/30 hover:bg-white/5 active:scale-[0.98]"
         >
           <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
             <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
@@ -55,12 +56,10 @@ export default function EmailStep({
       </div>
 
       {/* Phân cách HOẶC */}
-      <div className="relative flex py-2 items-center justify-center">
-        <div className="w-[120px] border-t border-white/10"></div>
-        <span className="mx-4 text-xs font-semibold text-slate-500 uppercase tracking-widest bg-transparent">
-          HOẶC
-        </span>
-        <div className="w-[120px] border-t border-white/10"></div>
+      <div className="flex items-center gap-4 py-1">
+        <div className="h-px flex-1 bg-white/10" />
+        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-neutral-500">Hoặc</span>
+        <div className="h-px flex-1 bg-white/10" />
       </div>
 
       {/* Form Email */}
@@ -71,20 +70,17 @@ export default function EmailStep({
           autoComplete="username"
           value={email}
           onChange={(e) => onEmailChange(e.target.value)}
-          placeholder="Email address"
-          className="w-full bg-slate-900/50 border border-white/10 focus:border-purple-500/50 rounded-full px-5 py-4 text-sm focus:outline-none transition duration-200 text-white placeholder-slate-500"
+          placeholder="Địa chỉ email"
+          className={AUTH_INPUT}
         />
 
         {error && (
-          <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-xs text-red-400 text-center">
+          <div className="rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-center text-xs text-red-400">
             {error}
           </div>
         )}
 
-        <button
-          type="submit"
-          className="w-full bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-bold rounded-full py-4 text-sm cursor-pointer transition-all duration-200 shadow-lg shadow-purple-600/20 hover:shadow-purple-600/35 active:scale-[0.98] flex items-center justify-center gap-2"
-        >
+        <button type="submit" className={AUTH_PRIMARY_BUTTON}>
           Tiếp tục
           <ArrowRight className="h-4 w-4" />
         </button>
