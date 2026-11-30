@@ -35,9 +35,9 @@ export default function Image() {
           flexDirection: "column",
           justifyContent: "center",
           padding: "80px",
-          backgroundColor: "#0d0d15",
+          backgroundColor: "#050505",
           backgroundImage:
-            "linear-gradient(135deg, #1e1e38 0%, #0d0d15 45%, #050508 100%)",
+            "radial-gradient(circle at 80% 20%, rgba(255,255,255,0.10) 0%, rgba(255,255,255,0) 55%)",
           fontFamily: "sans-serif",
         }}
       >
@@ -52,15 +52,16 @@ export default function Image() {
           <svg width="88" height="88" viewBox="0 0 24 24">
             <defs>
               <linearGradient id="og-upper" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0%" stopColor="#a855f7" />
-                <stop offset="100%" stopColor="#3b82f6" />
+                <stop offset="0%" stopColor="#6b6b6b" />
+                <stop offset="100%" stopColor="#f5f5f5" />
               </linearGradient>
               <linearGradient id="og-lower" x1="0" y1="1" x2="1" y2="0">
-                <stop offset="0%" stopColor="#c084fc" />
-                <stop offset="100%" stopColor="#818cf8" />
+                <stop offset="0%" stopColor="#cfcfcf" />
+                <stop offset="100%" stopColor="#ffffff" />
               </linearGradient>
             </defs>
             <rect width="24" height="24" rx="6" fill="#000" />
+            <rect x="0.25" y="0.25" width="23.5" height="23.5" rx="5.75" fill="none" stroke="#fff" strokeOpacity="0.16" strokeWidth="0.5" />
             <path d="M15 3 L6 13.2 L15 13.2 Z" fill="url(#og-upper)" />
             <path d="M9.5 21 L18 10.8 L9.5 10.8 Z" fill="url(#og-lower)" />
           </svg>
@@ -69,7 +70,7 @@ export default function Image() {
               display: "flex",
               fontSize: "44px",
               fontWeight: 700,
-              color: "#e2e8f0",
+              color: "#e5e5e5",
               letterSpacing: "-0.5px",
             }}
           >
@@ -97,7 +98,7 @@ export default function Image() {
             display: "flex",
             marginTop: "28px",
             fontSize: "34px",
-            color: "#94a3b8",
+            color: "#a3a3a3",
             lineHeight: 1.4,
           }}
         >
@@ -112,7 +113,7 @@ export default function Image() {
             gap: "18px",
             marginTop: "auto",
             fontSize: "28px",
-            color: "#64748b",
+            color: "#737373",
           }}
         >
           <div
@@ -121,7 +122,7 @@ export default function Image() {
               width: "6px",
               height: "36px",
               borderRadius: "3px",
-              backgroundImage: "linear-gradient(180deg, #8B5CF6 0%, #3B82F6 100%)",
+              backgroundColor: "#ffffff",
             }}
           />
           <div style={{ display: "flex" }}>

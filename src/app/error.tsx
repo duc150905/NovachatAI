@@ -44,28 +44,28 @@ export default function Error({
   }, [error]);
 
   return (
-    <main className="min-h-screen bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] text-slate-100 font-sans flex flex-col items-center justify-center px-6 text-center">
+    <main className="min-h-screen bg-[#050505] text-neutral-100 font-sans flex flex-col items-center justify-center px-6 text-center">
       <NovaLogo size={56} className="rounded-[25%]" />
 
-      <h1 className="mt-6 text-xl font-medium text-slate-100">
+      <h1 className="mt-6 text-xl font-medium text-neutral-100">
         Có gì đó không ổn
       </h1>
 
-      <p className="mt-2 max-w-md text-[15px] leading-relaxed text-slate-400">
+      <p className="mt-2 max-w-md text-[15px] leading-relaxed text-neutral-400">
         Trang này gặp lỗi khi đang tải. Thử lại thường là đủ.
       </p>
 
       <div className="mt-7 flex items-center gap-3">
         <button
           onClick={() => unstable_retry()}
-          className="rounded-full px-5 py-2.5 text-sm font-medium text-white transition cursor-pointer hover:opacity-90"
-          style={{ backgroundImage: "linear-gradient(to top right, #a855f7, #3b82f6)" }}
+          className="rounded-full px-5 py-2.5 text-sm font-semibold text-black transition cursor-pointer hover:opacity-90"
+          style={{ backgroundColor: "#ffffff" }}
         >
           Thử lại
         </button>
         <Link
           href="/chat"
-          className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-medium text-slate-300 transition hover:opacity-80"
+          className="rounded-full border border-white/15 px-5 py-2.5 text-sm font-medium text-neutral-300 transition hover:opacity-80"
         >
           Về trang trò chuyện
         </Link>
@@ -75,7 +75,7 @@ export default function Error({
           DUY NHẤT nối được màn hình người dùng đang nhìn với dòng log ở server —
           không có nó thì "trang bị lỗi" là tất cả những gì ta biết. */}
       {error.digest && (
-        <p className="mt-6 font-mono text-xs text-slate-500">
+        <p className="mt-6 font-mono text-xs text-neutral-500">
           Mã lỗi: {error.digest}
         </p>
       )}

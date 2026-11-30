@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Loader2, Mic, Paperclip, Plus, SendHorizontal, Square } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
 import { useToast } from "@/components/ui/toast";
-import { ACCENT } from "@/lib/brand";
+import { ACCENT, ACCENT_FILL } from "@/lib/brand";
 import ModelPicker from "./model-picker";
 import type { ModelTier } from "@/lib/models";
 import {
@@ -426,7 +426,7 @@ export default function ChatInput({
             title="Đính kèm"
           >
             <Plus
-              className={`h-5 w-5 transition-transform duration-200 ${showPlusMenu ? "rotate-45 text-purple-500" : ""
+              className={`h-5 w-5 transition-transform duration-200 ${showPlusMenu ? "rotate-45 text-nc-sidebar" : ""
                 }`}
             />
           </button>
@@ -452,7 +452,7 @@ export default function ChatInput({
                   onMouseLeave={e => (e.currentTarget.style.backgroundColor = "transparent")}
                   title={disableAttachments ? "Hãy bắt đầu cuộc trò chuyện trước khi đính kèm ảnh" : undefined}
                 >
-                  <Paperclip className="h-4 w-4 text-purple-500" />
+                  <Paperclip className="h-4 w-4" />
                   <span>Tải tệp lên</span>
                 </button>
               </div>
@@ -522,12 +522,8 @@ export default function ChatInput({
               disabled={!hasSomethingToSend}
               className="w-10 h-10 flex items-center justify-center rounded-full cursor-pointer transition-all disabled:pointer-events-none disabled:opacity-40 hover:opacity-90 active:scale-95"
               style={{
-                backgroundImage: hasSomethingToSend
-                  ? "linear-gradient(135deg, #8B5CF6 0%, #6366F1 50%, #3B82F6 100%)"
-                  : "none",
-                backgroundColor: hasSomethingToSend ? "transparent" : "var(--nc-sidebar-hover)",
-                color: hasSomethingToSend ? "white" : "var(--nc-sidebar-muted)",
-                boxShadow: hasSomethingToSend ? "0 4px 12px rgba(99, 102, 241, 0.25)" : "none",
+                backgroundColor: hasSomethingToSend ? ACCENT_FILL.backgroundColor : "var(--nc-sidebar-hover)",
+                color: hasSomethingToSend ? ACCENT_FILL.color : "var(--nc-sidebar-muted)",
               }}
               title="Gửi"
             >

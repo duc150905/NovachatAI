@@ -442,7 +442,7 @@ export default function ChatMessages({
                 {/* PHẢI giống hệt avatar trong chat-message.tsx — cùng icon,
                     cùng class. Khối này và tin nhắn thật thay chỗ cho nhau, nên
                     lệch một chi tiết là lúc chữ về avatar sẽ nhảy. */}
-                <NovaLogo size={28} className="rounded-[25%] shadow-lg shadow-purple-500/10" />
+                <NovaLogo size={28} className="rounded-[25%]" />
               </div>
 
               <div className="flex items-center gap-1.5 py-2">

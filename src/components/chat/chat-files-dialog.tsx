@@ -31,17 +31,14 @@ interface ChatFilesDialogProps {
 
 type FileKind = "image" | "pdf" | "doc";
 
-// Màu icon theo loại tệp — dùng lại đúng hai màu đã có ở attachment-preview.tsx
-// và chat-message.tsx (PDF đỏ, tài liệu khác xanh dương) để ba nơi hiện tệp
-// đính kèm trong app trông đồng bộ. Ảnh có tông riêng (xanh lá) vì nó không
-// phải PDF cũng không phải "tài liệu" theo nghĩa hai màu kia đang biểu thị.
-// Nền ô icon dùng bản trong suốt (alpha thấp) của cùng màu đó thay vì một biến
-// --nc-* riêng, để tự ăn khớp với cả theme sáng lẫn tối mà không cần khai báo
-// thêm cặp biến sáng/tối cho từng loại tệp.
+// Icon theo loại tệp. Cả ba loại cùng một tông (chữ + nền nhấn mờ) theo bộ
+// nhận diện trắng đen: HÌNH icon đã đủ phân biệt ảnh / PDF / tài liệu, màu
+// riêng cho từng loại trước đây chỉ là trang trí. Dùng biến CSS nên tự đúng ở
+// cả chế độ sáng lẫn tối.
 const KIND_STYLES: Record<FileKind, { icon: LucideIcon; color: string; bg: string }> = {
-  image: { icon: ImageIcon, color: "#10b981", bg: "rgba(16, 185, 129, 0.15)" },
-  pdf: { icon: FileType, color: "#ef4444", bg: "rgba(239, 68, 68, 0.15)" },
-  doc: { icon: FileText, color: "#3b82f6", bg: "rgba(59, 130, 246, 0.15)" },
+  image: { icon: ImageIcon, color: "var(--nc-msg-text)", bg: "var(--nc-accent-soft)" },
+  pdf: { icon: FileType, color: "var(--nc-msg-text)", bg: "var(--nc-accent-soft)" },
+  doc: { icon: FileText, color: "var(--nc-msg-text)", bg: "var(--nc-accent-soft)" },
 };
 
 function getFileKind(mediaType: string): FileKind {

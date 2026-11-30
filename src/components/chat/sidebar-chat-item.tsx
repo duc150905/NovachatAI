@@ -38,7 +38,7 @@ interface SidebarChatItemProps {
   onNavigate: () => void;
 }
 
-const ACCENT = "#8B5CF6";
+import { ACCENT, ACCENT_SOFT } from "@/lib/brand";
 
 export default function SidebarChatItem({
   session,
@@ -131,12 +131,10 @@ export default function SidebarChatItem({
         style={{
           // Đồng bộ với màu chữ của vùng nội dung chat (--nc-msg-text), thay vì
           // một tông riêng cho sidebar — để tên đoạn chat và nội dung chat khi mở
-          // ra đọc cùng một sắc độ. Việc "đang mở hay không" đã có nền tím mờ +
+          // ra đọc cùng một sắc độ. Việc "đang mở hay không" đã có nền nhấn mờ +
           // vạch trái đảm nhiệm, không cần đổi màu chữ nữa.
           color: "var(--nc-msg-text)",
-          backgroundImage: isActive
-            ? "linear-gradient(135deg, rgba(139,92,246,.28), rgba(99,102,241,.18))"
-            : "none",
+          backgroundColor: isActive ? ACCENT_SOFT : undefined,
           borderLeft: isActive ? `2px solid ${ACCENT}` : "2px solid transparent",
         }}
         onMouseEnter={(e) => {

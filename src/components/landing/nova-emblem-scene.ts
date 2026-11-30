@@ -130,10 +130,10 @@ export function createNovaEmblem(
     tileGeometry.center();
     geometries.push(tileGeometry);
     const tileMaterial = new MeshPhysicalMaterial({
-      color: "#161323",
-      metalness: 0.45,
-      roughness: 0.3,
-      clearcoat: 0.65,
+      color: "#0e0e0e",
+      metalness: 0.55,
+      roughness: 0.28,
+      clearcoat: 0.8,
     });
     materials.push(tileMaterial);
     emblem.add(new Mesh(tileGeometry, tileMaterial));
@@ -141,7 +141,7 @@ export function createNovaEmblem(
     const rimGeometry = new BufferGeometry().setFromPoints(
       tile.getPoints(40).map((point) => new Vector3(point.x, point.y, 0.145))
     );
-    const rimMaterial = new LineBasicMaterial({ color: "#aaa4e9", transparent: true, opacity: 0.3 });
+    const rimMaterial = new LineBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.35 });
     geometries.push(rimGeometry);
     materials.push(rimMaterial);
     emblem.add(new LineLoop(rimGeometry, rimMaterial));
@@ -187,17 +187,19 @@ export function createNovaEmblem(
       emblem.add(mesh);
     };
 
-    // Preserve the two offset triangles of the existing Nova mark.
-    addBolt([[15, 3], [6, 13.2], [15, 13.2]], "#a855f7", "#3b82f6", 0.17);
-    addBolt([[9.5, 21], [18, 10.8], [9.5, 10.8]], "#c084fc", "#818cf8", 0.25);
-    scene.add(emblem, new AmbientLight("#d9d1ff", 1.8));
+    // Preserve the two offset triangles of the existing Nova mark, in the
+    // landing page's monochrome palette (same values as NovaLogo tone="mono"):
+    // darker upper piece, brighter lower piece, so the waist stays readable.
+    addBolt([[15, 3], [6, 13.2], [15, 13.2]], "#6b6b6b", "#f5f5f5", 0.17);
+    addBolt([[9.5, 21], [18, 10.8], [9.5, 10.8]], "#cfcfcf", "#ffffff", 0.25);
+    scene.add(emblem, new AmbientLight("#ffffff", 1.5));
     const key = new DirectionalLight("#ffffff", 3.5);
     key.position.set(-3, 4, 6);
-    const fill = new DirectionalLight("#8b5cf6", 2);
+    const fill = new DirectionalLight("#bdbdbd", 1.6);
     fill.position.set(-4, 0, 2);
-    const blue = new DirectionalLight("#60a5fa", 2.5);
-    blue.position.set(4, -2, 3);
-    scene.add(key, fill, blue);
+    const rim = new DirectionalLight("#e5e5e5", 2.2);
+    rim.position.set(4, -2, 3);
+    scene.add(key, fill, rim);
 
     renderer.domElement.addEventListener("webglcontextlost", handleContextLost);
     host.appendChild(renderer.domElement);

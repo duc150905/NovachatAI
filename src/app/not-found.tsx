@@ -15,23 +15,23 @@ import NovaLogo from "@/components/nova-logo";
  */
 export default function NotFound() {
   return (
-    <main className="min-h-screen bg-radial from-[#1e1e38] via-[#0d0d15] to-[#050508] text-slate-100 font-sans flex flex-col items-center justify-center px-6 text-center">
+    <main className="min-h-screen bg-[#050505] text-neutral-100 font-sans flex flex-col items-center justify-center px-6 text-center">
       <NovaLogo size={56} className="rounded-[25%]" />
 
-      <p className="mt-6 text-5xl font-semibold tracking-tight text-slate-100">404</p>
+      <p className="mt-6 text-5xl font-semibold tracking-tight text-neutral-100">404</p>
 
-      <h1 className="mt-2 text-xl font-medium text-slate-100">
+      <h1 className="mt-2 text-xl font-medium text-neutral-100">
         Không tìm thấy trang này
       </h1>
 
-      <p className="mt-2 max-w-md text-[15px] leading-relaxed text-slate-400">
+      <p className="mt-2 max-w-md text-[15px] leading-relaxed text-neutral-400">
         Đường dẫn có thể đã đổi, hoặc cuộc trò chuyện này đã bị xoá.
       </p>
 
       <Link
         href="/chat"
-        className="mt-7 rounded-full px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90"
-        style={{ backgroundImage: "linear-gradient(to top right, #a855f7, #3b82f6)" }}
+        className="mt-7 rounded-full px-5 py-2.5 text-sm font-semibold text-black transition hover:opacity-90"
+        style={{ backgroundColor: "#ffffff" }}
       >
         Về trang trò chuyện
       </Link>

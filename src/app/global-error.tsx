@@ -49,8 +49,8 @@ export default function GlobalError({
           justifyContent: "center",
           padding: "0 24px",
           textAlign: "center",
-          background: "radial-gradient(circle at 50% 0%, #1e1e38 0%, #0d0d15 45%, #050508 100%)",
-          color: "#f1f5f9",
+          background: "#050505",
+          color: "#f5f5f5",
           fontFamily: '"Google Sans Text", "Google Sans", Arial, sans-serif',
           margin: 0,
         }}
@@ -62,15 +62,16 @@ export default function GlobalError({
         <svg width="56" height="56" viewBox="0 0 24 24" style={{ borderRadius: "25%" }}>
           <defs>
             <linearGradient id="nova-global-error-upper" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0%" stopColor="#a855f7" />
-              <stop offset="100%" stopColor="#3b82f6" />
+              <stop offset="0%" stopColor="#6b6b6b" />
+              <stop offset="100%" stopColor="#f5f5f5" />
             </linearGradient>
             <linearGradient id="nova-global-error-lower" x1="0" y1="1" x2="1" y2="0">
-              <stop offset="0%" stopColor="#c084fc" />
-              <stop offset="100%" stopColor="#818cf8" />
+              <stop offset="0%" stopColor="#cfcfcf" />
+              <stop offset="100%" stopColor="#ffffff" />
             </linearGradient>
           </defs>
           <rect width="24" height="24" rx="6" fill="#000" />
+          <rect x="0.25" y="0.25" width="23.5" height="23.5" rx="5.75" fill="none" stroke="#fff" strokeOpacity="0.16" strokeWidth="0.5" />
           <path d="M15 3 L6 13.2 L15 13.2 Z" fill="url(#nova-global-error-upper)" />
           <path d="M9.5 21 L18 10.8 L9.5 10.8 Z" fill="url(#nova-global-error-lower)" />
         </svg>
@@ -85,7 +86,7 @@ export default function GlobalError({
             maxWidth: 420,
             fontSize: 15,
             lineHeight: 1.6,
-            color: "#94a3b8",
+            color: "#a3a3a3",
           }}
         >
           Ứng dụng không tải được. Thử lại giúp trong giây lát.
@@ -99,10 +100,10 @@ export default function GlobalError({
             border: "none",
             padding: "10px 20px",
             fontSize: 14,
-            fontWeight: 500,
-            color: "#fff",
+            fontWeight: 600,
+            color: "#000",
             cursor: "pointer",
-            backgroundImage: "linear-gradient(to top right, #a855f7, #3b82f6)",
+            backgroundColor: "#fff",
           }}
         >
           Tải lại
@@ -114,7 +115,7 @@ export default function GlobalError({
               marginTop: 24,
               fontFamily: "monospace",
               fontSize: 12,
-              color: "#64748b",
+              color: "#737373",
             }}
           >
             Mã lỗi: {error.digest}

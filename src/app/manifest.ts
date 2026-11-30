@@ -25,8 +25,8 @@ export default function manifest(): MetadataRoute.Manifest {
     // (--nc-outer-bg trong globals.css) — app mặc định chạy giao diện tối, và
     // manifest chỉ khai được MỘT màu nên không thể chạy theo lựa chọn sáng/tối
     // của từng người.
-    background_color: "#0a0a0f",
-    theme_color: "#0a0a0f",
+    background_color: "#050505",
+    theme_color: "#050505",
     icons: [
       { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

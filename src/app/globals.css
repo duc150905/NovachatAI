@@ -6,57 +6,57 @@
 ═══════════════════════════════════════ */
 :root {
   /* Sidebar */
-  --nc-sidebar-bg:     #f0f4f9;
-  --nc-sidebar-hover:  #e3e8f0;
-  --nc-sidebar-active: #d3e3fd;
-  --nc-sidebar-border: #c4c7c5;
-  --nc-sidebar-text:   #1f1f1f;
-  --nc-sidebar-muted:  #5f6368;
+  --nc-sidebar-bg:     #f4f4f4;
+  --nc-sidebar-hover:  #ebebeb;
+  --nc-sidebar-active: #e0e0e0;
+  --nc-sidebar-border: #d4d4d4;
+  --nc-sidebar-text:   #171717;
+  --nc-sidebar-muted:  #5c5c5c;
 
   /* Sidebar — tông ấm riêng cho khung bên trái.
      Tách hẳn khỏi --nc-sidebar-* ở trên vì bộ đó còn được popup của ô nhập
      liệu và vài chỗ khác dùng chung; đổi thẳng vào đó sẽ kéo theo cả vùng chat. */
-  --nc-sb-bg:     #faf9f5;
-  --nc-sb-hover:  #f0efe7;
-  --nc-sb-text:   #2a2a28;
+  --nc-sb-bg:     #fafafa;
+  --nc-sb-hover:  #efefef;
+  --nc-sb-text:   #171717;
   /* --nc-sb-muted chỉ dùng cho nhãn mục, icon phụ và email — tên đoạn chat
      dùng --nc-msg-text (màu chữ nội dung chat) để đồng bộ với vùng chat bên
      dưới, không có tông riêng của sidebar nữa. */
-  --nc-sb-muted:  #73716c;
-  --nc-sb-border: #e8e6dc;
+  --nc-sb-muted:  #6b6b6b;
+  --nc-sb-border: #e5e5e5;
 
-  /* Quầng sáng nền màn hình chào — một sắc tím hắt từ mép dưới lên.
+  /* Quầng sáng nền màn hình chào — một vệt xám hắt từ mép dưới lên.
      Ở nền trắng gần như phải tắt hẳn: không thể làm trắng sáng hơn trắng, nên
      một vệt màu mờ chỉ khiến nền tối đi và ngả màu, trông như vết ố. */
-  --nc-glow: rgba(139, 92, 246, 0.10);
+  --nc-glow: rgba(0, 0, 0, 0.04);
 
   /* Main chat area */
-  --nc-outer-bg: #f8f9fa;
+  --nc-outer-bg: #f7f7f7;
   --nc-main-bg:  #ffffff;
 
   /* Input box */
-  --nc-input-bg:           #f0f4f9;
-  --nc-input-border:       #c4c7c5;
-  --nc-input-border-focus: #8e918f;
-  --nc-input-text:         #1f1f1f;
-  --nc-input-placeholder:  #8e918f;
+  --nc-input-bg:           #f4f4f4;
+  --nc-input-border:       #d4d4d4;
+  --nc-input-border-focus: #737373;
+  --nc-input-text:         #171717;
+  --nc-input-placeholder:  #8a8a8a;
 
   /* Messages */
   --nc-user-msg-bg:     rgba(0, 0, 0, 0.06);
   --nc-user-msg-border: rgba(0, 0, 0, 0.08);
-  --nc-msg-text:        #1f1f1f;
-  --nc-msg-subtext:     #444746;
+  --nc-msg-text:        #171717;
+  --nc-msg-subtext:     #454545;
   --nc-divider:         rgba(0, 0, 0, 0.08);
 
   /* Popup / dropdown */
-  --nc-popup-bg:    #f0f4f9;
-  --nc-popup-border:#c4c7c5;
-  --nc-popup-hover: #e3e8f0;
-  --nc-popup-text:  #1f1f1f;
+  --nc-popup-bg:    #f7f7f7;
+  --nc-popup-border:#d4d4d4;
+  --nc-popup-hover: #ebebeb;
+  --nc-popup-text:  #171717;
 
   /* Code blocks */
   --nc-code-bg:      #f6f8fa;
-  --nc-code-header:  #eaeef2;
+  --nc-code-header:  #ececec;
 
   /* Tỉ lệ tương phản (WCAG) đo trên nền #f6f8fa — chữ nhỏ cần >= 4.5:1.
      Bốn màu dưới đây đã được đẩy sâu hơn bản GitHub Light gốc: `variable` cũ
@@ -79,7 +79,12 @@
 
   /* Tailwind compat */
   --background: #ffffff;
-  --foreground: #1f1f1f;
+  --foreground: #171717;
+
+  /* Màu nhấn trắng đen (xem ghi chú ở brand.ts): chế độ sáng nhấn bằng ĐEN. */
+  --nc-accent:      #0a0a0a;
+  --nc-accent-fg:   #ffffff;
+  --nc-accent-soft: rgba(0, 0, 0, 0.07);
 }
 
 /* ═══════════════════════════════════════
@@ -87,61 +92,68 @@
 ═══════════════════════════════════════ */
 .dark {
   /* Sidebar */
-  --nc-sidebar-bg:     #1e1f20;
-  --nc-sidebar-hover:  #2d2f30;
-  --nc-sidebar-active: #2d2f30;
-  --nc-sidebar-border: #2d2f30;
-  --nc-sidebar-text:   #e3e3e3;
-  --nc-sidebar-muted:  #8e918f;
+  --nc-sidebar-bg:     #1c1c1c;
+  --nc-sidebar-hover:  #2a2a2a;
+  --nc-sidebar-active: #2a2a2a;
+  --nc-sidebar-border: #2a2a2a;
+  --nc-sidebar-text:   #ededed;
+  --nc-sidebar-muted:  #8f8f8f;
 
   /* Sidebar — tông ấm (xem ghi chú ở khối :root) */
-  --nc-sb-bg:     #262624;
-  --nc-sb-hover:  #2f2f2c;
+  --nc-sb-bg:     #0f0f0f;
+  --nc-sb-hover:  #1f1f1f;
   --nc-sb-text:   #ffffff;
-  --nc-sb-muted:  #8a8780;
-  --nc-sb-border: #35352f;
+  --nc-sb-muted:  #8a8a8a;
+  --nc-sb-border: #262626;
 
   /* Nền tối mới thật sự "sáng" được, nên để đậm hơn hẳn chế độ sáng. */
-  --nc-glow: rgba(139, 92, 246, 0.40);
+  --nc-glow: rgba(255, 255, 255, 0.07);
 
   /* Main chat area */
-  --nc-outer-bg: #0a0a0f;
-  --nc-main-bg:  #131314;
+  --nc-outer-bg: #050505;
+  --nc-main-bg:  #0a0a0a;
 
   /* Input box */
-  --nc-input-bg:           #1e1f20;
-  --nc-input-border:       #3c4043;
-  --nc-input-border-focus: #5f6368;
-  --nc-input-text:         #e3e3e3;
-  --nc-input-placeholder:  #8e918f;
+  --nc-input-bg:           #141414;
+  --nc-input-border:       #2e2e2e;
+  --nc-input-border-focus: #5c5c5c;
+  --nc-input-text:         #ededed;
+  --nc-input-placeholder:  #8a8a8a;
 
   /* Messages */
   --nc-user-msg-bg:     rgba(255, 255, 255, 0.06);
   --nc-user-msg-border: rgba(255, 255, 255, 0.06);
-  --nc-msg-text:        #e3e3e3;
-  --nc-msg-subtext:     #c4c7c5;
+  --nc-msg-text:        #ededed;
+  --nc-msg-subtext:     #c4c4c4;
   --nc-divider:         rgba(255, 255, 255, 0.06);
 
   /* Popup / dropdown */
-  --nc-popup-bg:    #2d2f30;
-  --nc-popup-border:#3c4043;
-  --nc-popup-hover: #3c4043;
-  --nc-popup-text:  #e3e3e3;
+  --nc-popup-bg:    #171717;
+  --nc-popup-border:#2e2e2e;
+  --nc-popup-hover: #262626;
+  --nc-popup-text:  #ededed;
 
   /* Code blocks */
-  --nc-code-bg:     #1a1b1e;
-  --nc-code-header: #25262a;
+  --nc-code-bg:     #111111;
+  --nc-code-header: #1a1a1a;
 
   /* Scrollbar */
   --nc-scrollbar: rgba(255, 255, 255, 0.22);
   --nc-scrollbar-hover: rgba(255, 255, 255, 0.38);
 
   /* Tailwind compat */
-  --background: #131314;
-  --foreground: #e3e3e3;
+  --background: #0a0a0a;
+  --foreground: #ededed;
 
-  /* Đo trên nền #1a1b1e: thấp nhất là comment 5.60:1, còn lại 6.5–11.6:1 —
-     toàn bộ đạt AA, phần lớn đạt AAA. Giữ nguyên, không cần chỉnh. */
+  /* Chế độ tối nhấn bằng TRẮNG. */
+  --nc-accent:      #fafafa;
+  --nc-accent-fg:   #0a0a0a;
+  --nc-accent-soft: rgba(255, 255, 255, 0.09);
+
+  /* Đo trên nền cũ #1a1b1e: thấp nhất là comment 5.60:1, còn lại 6.5–11.6:1.
+     Nền khối code nay tối hơn (#111111) nên mọi tỉ lệ chỉ TĂNG lên.
+     Màu cú pháp là chỗ DUY NHẤT trong app còn giữ màu: nó mang thông tin
+     (từ khoá, chuỗi, chú thích), không phải trang trí. */
   --code-keyword:   #f47db5; /* Hồng neon nhạt — 6.93:1 */
   --code-function:  #bc85ff; /* Tím pastel — 6.51:1 */
   --code-string:    #7ee787; /* Xanh lá sáng — 11.21:1 */

@@ -10,7 +10,7 @@
   position: absolute;
   inset: 8px -24px;
   z-index: -1;
-  background: radial-gradient(ellipse, rgb(139 92 246 / 22%), rgb(59 130 246 / 5%) 48%, transparent 72%);
+  background: radial-gradient(ellipse, rgb(255 255 255 / 12%), rgb(255 255 255 / 3%) 48%, transparent 72%);
   pointer-events: none;
 }
 
@@ -26,9 +26,9 @@
 .logo {
   width: 110px;
   height: 110px;
-  border: 1px solid rgb(167 139 250 / 25%);
+  border: 1px solid rgb(255 255 255 / 22%);
   border-radius: 25%;
-  box-shadow: 5px 7px 0 #171326, 7px 9px 0 rgb(139 92 246 / 18%);
+  box-shadow: 5px 7px 0 #141414, 7px 9px 0 rgb(255 255 255 / 10%);
   transform: perspective(500px) rotateX(8deg) rotateY(-14deg) rotateZ(-4deg);
 }
 
@@ -49,9 +49,22 @@
   width: 50%;
   height: 7px;
   border-radius: 50%;
-  background: rgb(139 92 246 / 22%);
+  background: rgb(255 255 255 / 14%);
   filter: blur(8px);
   pointer-events: none;
+}
+
+/* Trong khung lớn của phần đầu trang, máy tính có chỗ cho logo to hơn. */
+@media (min-width: 1024px) {
+  .stage {
+    width: 220px;
+    height: 220px;
+  }
+
+  .logo {
+    width: 150px;
+    height: 150px;
+  }
 }
 
 @media (max-width: 767px) {

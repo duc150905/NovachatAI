@@ -22,7 +22,7 @@ import SidebarSettingsMenu from "./sidebar-settings-menu";
 import { reportError } from "@/lib/report-error";
 import ConfirmDialog from "./confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { ACCENT_GRADIENT } from "@/lib/brand";
+import { AVATAR_STYLE } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import KeyHint from "@/components/ui/key-hint";
@@ -731,8 +731,8 @@ export default function ChatSidebar({
           <div className="p-2 flex justify-center border-t" style={{ borderColor: "var(--nc-sb-border)" }}>
             <button
               onClick={() => setShowSettings((prev) => !prev)}
-              className="relative h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] cursor-pointer transition-all"
-              style={{ backgroundImage: ACCENT_GRADIENT }}
+              className="relative h-8 w-8 rounded-full flex items-center justify-center font-medium text-[14px] cursor-pointer transition-all"
+              style={AVATAR_STYLE}
               title={fullName}
             >
               {initialLetter}
@@ -756,8 +756,8 @@ export default function ChatSidebar({
               onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = "transparent")}
             >
               <div
-                className="h-8 w-8 rounded-full flex items-center justify-center text-white font-medium text-[14px] flex-shrink-0"
-                style={{ backgroundImage: ACCENT_GRADIENT }}
+                className="h-8 w-8 rounded-full flex items-center justify-center font-medium text-[14px] flex-shrink-0"
+                style={AVATAR_STYLE}
               >
                 {initialLetter}
               </div>
