@@ -4,6 +4,9 @@ import { chats, messages as dbMessages, userSettings } from "@/db/schema";
 import { eq, sql as drizzleSql } from "drizzle-orm";
 import { BASE_SYSTEM_PROMPT } from "@/lib/system-prompt";
 import type { ModelMessage, UIMessage } from "ai";
+import { pdfMixed, pdfWithPages } from "./helpers/pdf";
+import { handmadeDocx } from "./helpers/docx";
+import sharp from "sharp";
 
 /**
  * Route CÓ THẬT SỰ cắt lịch sử trước khi gửi lên model không — và có giữ
@@ -92,13 +95,13 @@ async function seedChat(userId: string) {
   return chat.id;
 }
 
-async function postChat(chatId: string, messages: unknown[]) {
+async function postChat(chatId: string, messages: unknown[], tier?: string) {
   const { POST } = await import("@/app/api/chat/route");
   return POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages, chatId }),
+      body: JSON.stringify({ messages, chatId, ...(tier ? { tier } : {}) }),
     })
   );
 }
@@ -226,6 +229,30 @@ describe("POST /api/chat — lời dặn riêng", () => {
   });
 });
 
+/** Mọi part của mọi tin nhắn, thu về một kiểu đủ dùng cho việc so sánh. */
+type LoosePart = { type: string; text?: string; mediaType?: string; data?: unknown };
+function partsOf(messages: ModelMessage[]): LoosePart[] {
+  return messages.flatMap((message) =>
+    Array.isArray(message.content) ? (message.content as LoosePart[]) : []
+  );
+}
+
+function textOf(messages: ModelMessage[]): string {
+  // Phần chữ bóc từ PDF đi dưới dạng file part text/plain (giống .docx);
+  // provider tự giải mã nó thành chữ. Giải mã ở đây để so nội dung.
+  return partsOf(messages)
+    .map((part) => {
+      if (part.type === "text") return part.text;
+      if (part.type === "file" && part.mediaType === "text/plain") {
+        const data = String(part.data);
+        const base64 = data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data;
+        return Buffer.from(base64, "base64").toString("utf8");
+      }
+      return "";
+    })
+    .join(" ");
+}
+
 describe("POST /api/chat — đính kèm trên Storage", () => {
   const CHAT_UUID = "77777777-7777-7777-7777-777777777777";
   const OBJ = "88888888-8888-8888-8888-888888888888.png";
@@ -345,6 +372,124 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
 
     const serialized = JSON.stringify(captured.modelMessages);
     expect(serialized).toContain(Buffer.from("%PDF-1.4").toString("base64"));
+  });
+
+  /**
+   * Model tự host chỉ đọc chữ: PDF phải tới nó dưới dạng CHỮ đã bóc, còn Gemini
+   * vẫn nhận PDF gốc. Hai đường này dùng chung `inlineStoredFileParts`, nên
+   * một cờ đặt nhầm chỗ là một trong hai bên mất tài liệu mà không ai hay.
+   */
+  describe("PDF thật, theo từng loại model", () => {
+    const pdfPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf`;
+
+    async function sendRealPdf(tier: string) {
+      const chatId = await seedChat(USER_A);
+      currentUserId = USER_A;
+      const pdf = await pdfWithPages(["Doanh thu quý ba tăng 12% ở Nam Định"]);
+      await testDb.execute(
+        drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+          values ('attachments', ${pdfPath}, ${JSON.stringify({ size: pdf.length })}::jsonb)`
+      );
+      storageFiles.set(pdfPath, pdf);
+
+      await postChat(
+        chatId,
+        [
+          {
+            id: "u-real-pdf",
+            role: "user",
+            parts: [
+              { type: "text", text: "tóm tắt file này" },
+              {
+                type: "file",
+                mediaType: "application/pdf",
+                filename: "bao-cao.pdf",
+                url: `/api/attachments/${pdfPath}`,
+              },
+            ],
+          },
+        ],
+        tier
+      );
+      return { pdf, sent: captured.modelMessages ?? [] };
+    }
+
+
+    it("bậc tự host nhận CHỮ của PDF, không nhận tệp PDF", async () => {
+      const { sent } = await sendRealPdf("local");
+      expect(textOf(sent)).toContain("Doanh thu quý ba tăng 12% ở Nam Định");
+      expect(textOf(sent)).toContain("bao-cao.pdf");
+      const pdfParts = partsOf(sent).filter(
+        (part) => part.type === "file" && part.mediaType === "application/pdf"
+      );
+      expect(pdfParts).toHaveLength(0);
+    });
+
+    it("bậc Gemini vẫn nhận nguyên tệp PDF", async () => {
+      const { pdf, sent } = await sendRealPdf("fast");
+      expect(JSON.stringify(sent)).toContain(pdf.toString("base64"));
+      expect(textOf(sent)).not.toContain("Nội dung trích từ tệp");
+    });
+  });
+
+  /**
+   * Tài liệu có HÌNH tới bậc tự host: nhãn đánh số đứng ngay trước từng ảnh, và
+   * route tự chuyển sang model nhìn ảnh. Đây là chỗ ba mảnh ghép gặp nhau —
+   * chuẩn bị tệp, chọn model, ngân sách ảnh — nên kiểm ở tầng route.
+   */
+  describe("tài liệu có hình, bậc tự host", () => {
+    async function sendStored(name: string, mediaType: string, data: Buffer, question: string) {
+      const chatId = await seedChat(USER_A);
+      currentUserId = USER_A;
+      const path = `${USER_A}/${CHAT_UUID}/${name}`;
+      await testDb.execute(
+        drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+          values ('attachments', ${path}, ${JSON.stringify({ size: data.length })}::jsonb)`
+      );
+      storageFiles.set(path, data);
+      await postChat(
+        chatId,
+        [
+          {
+            id: "u-doc",
+            role: "user",
+            parts: [
+              { type: "text", text: question },
+              { type: "file", mediaType, filename: name.replace(/^[^.]+/, "tai-lieu"), url: `/api/attachments/${path}` },
+            ],
+          },
+        ],
+        "local"
+      );
+      return captured.modelMessages ?? [];
+    }
+
+    function imagesOf(messages: ModelMessage[]) {
+      return partsOf(messages).filter(
+        (part) => part.type === "file" && String(part.mediaType).startsWith("image/")
+      );
+    }
+
+    it("Word có ảnh: chữ có [ảnh N], ảnh mang nhãn cùng số", async () => {
+      const png = await sharp({ create: { width: 60, height: 40, channels: 3, background: "#456" } }).png().toBuffer();
+      const docx = await handmadeDocx(["Sơ đồ hệ thống", { media: "image1.png" }], { "image1.png": png });
+      const sent = await sendStored(
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.docx",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        docx,
+        "giải thích sơ đồ"
+      );
+      expect(textOf(sent)).toContain("[ảnh 1]");
+      expect(textOf(sent)).toContain('Ảnh 1 trong tệp "tai-lieu.docx":');
+      expect(imagesOf(sent)).toHaveLength(1);
+    });
+
+    it("PDF có hình: trang có hình tới model dưới dạng ảnh chụp", async () => {
+      const pdf = await pdfMixed([{ text: "Mở đầu của báo cáo năm nay" }, { text: "Biểu đồ doanh thu", figure: true }]);
+      const sent = await sendStored("cccccccc-cccc-cccc-cccc-cccccccccccc.pdf", "application/pdf", pdf, "tóm tắt");
+      expect(textOf(sent)).toContain('Ảnh chụp trang 2 của tệp "tai-lieu.pdf":');
+      expect(imagesOf(sent)).toHaveLength(1);
+    });
   });
 
 

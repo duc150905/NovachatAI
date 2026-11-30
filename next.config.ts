@@ -59,6 +59,15 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["192.168.*.*"],
 
   /**
+   * `@napi-rs/canvas` (vẽ trang PDF thành ảnh cho model tự host, xem
+   * lib/pdf-text.ts) mang một tệp nhị phân riêng cho từng hệ điều hành.
+   * Turbopack cố gói tệp đó vào bundle và build VỠ ("1 errors" ở
+   * js-binding.js) — khai nó ở đây để Next `require` nó lúc chạy như một gói
+   * Node bình thường. `sharp` không cần khai: Next đã có sẵn trong danh sách.
+   */
+  serverExternalPackages: ["@napi-rs/canvas"],
+
+  /**
    * Header bảo mật cho MỌI đường dẫn.
    *
    * Trang `/share/*` là lý do cấp bách nhất: nó công khai, không cần đăng nhập,

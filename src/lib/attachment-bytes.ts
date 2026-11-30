@@ -7,6 +7,12 @@ import { createClient } from "@/lib/supabase/server";
 import { isFileUIPart, type UIMessage } from "ai";
 import { attachmentSource, pathFromAttachmentHref } from "./attachment-source";
 import { extractDocxImages, extractDocxText } from "./docx-text";
+import { preparePdfForLocalModel } from "./pdf-text";
+import {
+  prepareDocxForLocalModel,
+  shrinkForLocalModel,
+  type LocalDocument,
+} from "./local-attachments";
 import { ATTACHMENTS_BUCKET } from "./storage-paths";
 
 /**
@@ -370,9 +376,74 @@ export function attachmentBuffer(
  * Tệp tải không về thì file part bị BỎ HẲN, chứ không để lại một địa chỉ mà
  * model không mở được. Ít nhất câu hỏi vẫn tới nơi, chỉ thiếu ảnh.
  */
+type FilePart = Extract<UIMessage["parts"][number], { type: "file" }>;
+
+function dataUrl(mediaType: string, data: Buffer): string {
+  return `data:${mediaType};base64,${data.toString("base64")}`;
+}
+
+/** Tài liệu đã chuẩn bị → các part: khối chữ, rồi từng cặp (nhãn, ảnh). */
+function documentParts(part: FilePart, doc: LocalDocument): UIMessage["parts"] {
+  const out: UIMessage["parts"] = [];
+  if (doc.text !== null) {
+    out.push({ ...part, mediaType: "text/plain", url: dataUrl("text/plain", Buffer.from(doc.text, "utf8")) });
+  }
+  for (const image of doc.images) {
+    out.push({ type: "text", text: image.label });
+    out.push({ ...part, mediaType: image.mediaType, url: dataUrl(image.mediaType, image.data) });
+  }
+  return out;
+}
+
+/**
+ * Một tệp, chuẩn bị riêng cho model tự host. `null` nghĩa là "không có cách
+ * riêng cho tệp này", và chỗ gọi đi tiếp con đường chung.
+ *
+ * - Word: chữ đã đánh số ảnh, cắt ở trần chung; ảnh theo đúng thứ tự trong tài
+ *   liệu, kèm nhãn (`prepareDocxForLocalModel`).
+ * - PDF: chữ từng trang, trang được nhắc tên lên trước; ảnh chụp vài trang có
+ *   hình (`preparePdfForLocalModel`). PDF hỏng → `null`, part PDF được giữ và
+ *   `localModelMessages` đổi nó thành dòng ghi chú "không đọc được".
+ * - Ảnh: thu nhỏ nếu quá lớn. Ảnh sharp không đọc nổi thành dòng ghi chú.
+ */
+async function localPartsFor(
+  part: FilePart,
+  raw: PreparedAttachment,
+  question: string
+): Promise<UIMessage["parts"] | null> {
+  if (raw.mediaType === DOCX_MEDIA_TYPE) {
+    const doc = await prepareDocxForLocalModel(raw.data, part.filename);
+    return doc ? documentParts(part, doc) : [];
+  }
+  if (raw.mediaType === "application/pdf") {
+    const doc = await preparePdfForLocalModel(raw.data, part.filename, question);
+    return doc ? documentParts(part, doc) : null;
+  }
+  if (raw.mediaType.startsWith("image/")) {
+    const shrunk = await shrinkForLocalModel(raw.data, raw.mediaType);
+    if (!shrunk) {
+      const name = part.filename ? `"${part.filename}" ` : "";
+      return [{ type: "text", text: `[Người dùng có đính kèm ảnh ${name}nhưng ảnh bị hỏng hoặc ở định dạng không đọc được.]` }];
+    }
+    return [{ ...part, mediaType: shrunk.mediaType, url: dataUrl(shrunk.mediaType, shrunk.data) }];
+  }
+  return null;
+}
+
 export async function inlineStoredFileParts(
   messages: UIMessage[],
-  budgetBytes: number
+  budgetBytes: number,
+  options: {
+    /**
+     * Chuẩn bị cho model TỰ HOST (xem `localPartsFor`). Bỏ trống cho Gemini:
+     * Gemini đọc PDF gốc kể cả bảng và hình, có ngữ cảnh rộng hơn nhiều, nên
+     * bóc chữ, cắt bớt hay chụp trang cho nó là tự tay làm mất thông tin.
+     *
+     * `question` là câu hỏi của lượt này — PDF dùng nó để biết trang nào được
+     * nhắc tới, và câu hỏi có nói về hình ảnh hay không.
+     */
+    forLocalModel?: { question: string };
+  } = {}
 ): Promise<UIMessage[]> {
   const referenced: MessageAttachment[] = [];
   for (const message of messages) {
@@ -411,8 +482,16 @@ export async function inlineStoredFileParts(
       // không mở được.
       if (!raw) continue;
 
+      if (options.forLocalModel) {
+        const local = await localPartsFor(part, raw, options.forLocalModel.question);
+        if (local) {
+          parts.push(...local);
+          continue;
+        }
+      }
+
       // Word nở ra thành nhiều phần: chữ, rồi từng tấm ảnh bên trong. Đây là
-      // chỗ DUY NHẤT một file part sinh ra nhiều part, và nó cần thiết vì một
+      // chỗ một file part sinh ra nhiều part, và nó cần thiết vì một
       // tài liệu Word có thể hoàn toàn không có chữ.
       if (raw.mediaType === DOCX_MEDIA_TYPE) {
         const { text, images } = await prepareDocxForModel(raw.data);
