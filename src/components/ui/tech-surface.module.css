@@ -41,3 +41,57 @@
     animation: none;
   }
 }
+
+/*
+ * ── Hiện dần ──────────────────────────────────────────────────────────────
+ *
+ * `.enter`: chạy MỘT lần lúc tải trang, cho phần đầu trang (đã nằm sẵn trong
+ * màn hình nên không có gì để "cuộn tới").
+ *
+ * `.reveal`: mờ lên và trượt lên khi phần tử đi vào màn hình. `ScrollReveal`
+ * (components/landing/scroll-reveal.tsx) gắn `data-revealed` lúc đó, và hiệu
+ * ứng chạy theo THỜI GIAN (0,8 giây).
+ *
+ * Bản đầu gắn hiệu ứng vào TIẾN TRÌNH CUỘN (`animation-timeline: view()`) và
+ * thất bại ngoài đời thật: thẻ chỉ mờ trong ~120px đầu khi vào màn hình, mà
+ * một nấc lăn chuột đã đi hết quãng đó — người xem không thấy gì xảy ra. Nó
+ * cũng chưa chạy trên Firefox. Đừng quay lại cách đó.
+ *
+ * CHỈ ẨN KHI CÓ `html[data-reveal="on"]`, thứ mà ScrollReveal đặt sau khi đã
+ * đánh dấu sẵn mọi phần tử đang nằm trong màn hình. Không JavaScript, máy bật
+ * "giảm chuyển động", hay chưa kịp chạy — đều thấy nội dung đầy đủ. Đừng đặt
+ * `opacity: 0` ở ngoài bộ chọn đó.
+ *
+ * Độ trễ (`--reveal-delay`) chỉ áp cho opacity/transform: các thẻ còn có hiệu
+ * ứng đổi màu khi rê chuột, và trễ cả nó thì rê chuột thấy app như bị đơ.
+ * `--enter-delay` làm việc tương tự cho `.enter`.
+ */
+@keyframes reveal-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .enter {
+    animation: reveal-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--enter-delay, 0ms);
+  }
+
+  :global(html[data-reveal="on"]) .reveal {
+    transition-property: opacity, transform, background-color, border-color, color;
+    transition-duration: 0.8s, 0.8s, 0.2s, 0.2s, 0.2s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--reveal-delay, 0ms), var(--reveal-delay, 0ms), 0s, 0s, 0s;
+  }
+
+  :global(html[data-reveal="on"]) .reveal:not([data-revealed]) {
+    opacity: 0;
+    transform: translateY(32px);
+  }
+}

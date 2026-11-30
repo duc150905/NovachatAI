@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Copy, Paperclip } from "lucide-react";
 import NovaLogo from "@/components/nova-logo";
 import styles from "@/components/ui/tech-surface.module.css";
@@ -35,7 +38,153 @@ dem(); // 1
 dem(); // 2 — vẫn nhớ giá trị cũ`;
 
 /**
- * Bản dựng tĩnh của một đoạn chat, chỉ để minh hoạ trên trang giới thiệu.
+ * Một mảnh chữ của câu trả lời. `atomic` = hiện cả mảnh một lần chứ không
+ * từng ký tự: chữ `dem` trong ô code nội dòng có nền và padding, gõ dở thì nền
+ * bị cắt làm hai ô.
+ */
+type Run = { text: string; className?: string; style?: React.CSSProperties; atomic?: boolean };
+
+const INTRO: Run[] = [
+  { text: "Closure", className: "font-semibold text-white" },
+  { text: ' là hàm "nhớ" được biến của nơi nó được tạo ra, kể cả khi nơi đó đã chạy xong:' },
+];
+const CODE: Run[] = tokenizeCode(SAMPLE_CODE).map((token) => ({
+  text: token.text,
+  style: TOKEN_COLORS[token.kind],
+}));
+const OUTRO: Run[] = [
+  { text: "Biến " },
+  {
+    text: "dem",
+    className: "rounded bg-white/10 px-1 py-0.5 font-mono text-[12px] text-neutral-100",
+    atomic: true,
+  },
+  { text: " sống tiếp bên trong hàm trả về, nên mỗi lần gọi nó tăng lên" },
+];
+
+const lengthOf = (runs: Run[]) => runs.reduce((n, run) => n + run.text.length, 0);
+const INTRO_END = lengthOf(INTRO);
+const CODE_END = INTRO_END + lengthOf(CODE);
+const TOTAL = CODE_END + lengthOf(OUTRO);
+
+/** ~180 ký tự/giây ở 60 khung hình: cả câu trả lời gõ xong trong khoảng 2 giây. */
+const CHARS_PER_FRAME = 3;
+
+/**
+ * Bao nhiêu ký tự của câu trả lời đang hiện, và ref gắn vào khung chat.
+ *
+ * MẶC ĐỊNH LÀ ĐẦY ĐỦ (`TOTAL`). HTML server gửi xuống có sẵn cả câu trả lời,
+ * nên không có JavaScript, máy bật "giảm chuyển động" hay trình duyệt không có
+ * IntersectionObserver đều thấy bản tĩnh hoàn chỉnh — chỉ có hiệu ứng là mất.
+ *
+ * Chỉ xoá chữ đi để gõ lại khi khung còn nằm HẲN dưới màn hình lúc đo lần đầu:
+ * khi đó người xem chưa thấy gì nên không có gì "biến mất" trước mắt họ. Khung
+ * đã lọt vào màn hình (tải lại trang giữa chừng, màn hình rất cao) thì giữ
+ * nguyên — xoá chữ người ta đang đọc tệ hơn nhiều so với thiếu một hiệu ứng.
+ *
+ * Việc xoá nằm trong callback của observer chứ không trong thân effect: lần gọi
+ * đầu của IntersectionObserver vốn là phép đo "đang ở đâu" mà ta cần.
+ */
+function useTypewriter() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(TOTAL);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    let frame = 0;
+    let waiting = false;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!waiting) {
+          const viewportHeight = entry.rootBounds?.height ?? window.innerHeight;
+          if (entry.boundingClientRect.top <= viewportHeight) {
+            observer.disconnect(); // đã thấy được rồi: để nguyên bản đầy đủ
+            return;
+          }
+          waiting = true;
+          setShown(0);
+          return;
+        }
+        if (!entry.isIntersecting) return;
+        observer.disconnect();
+        let count = 0;
+        const tick = () => {
+          count = Math.min(TOTAL, count + CHARS_PER_FRAME);
+          setShown(count);
+          if (count < TOTAL) frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+      },
+      { threshold: 0.35 }
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  return { ref, shown };
+}
+
+/**
+ * Vẽ các mảnh của một khối, `shown` tính từ đầu câu trả lời. Phần chưa gõ tới
+ * VẪN được vẽ nhưng `invisible`: nó giữ chỗ, nên khung chat không giật cao dần
+ * lên theo từng chữ và nội dung phía dưới trang không bị đẩy xuống.
+ */
+function TypedRuns({
+  runs,
+  start,
+  shown,
+  withCursor,
+}: {
+  runs: Run[];
+  start: number;
+  shown: number;
+  withCursor: boolean;
+}) {
+  const nodes: React.ReactNode[] = [];
+  let offset = start;
+  let cursorPlaced = false;
+
+  runs.forEach((run, i) => {
+    const length = run.text.length;
+    const reached = Math.min(Math.max(shown - offset, 0), length);
+    const visible = run.atomic ? (reached > 0 ? length : 0) : reached;
+
+    if (visible > 0) {
+      nodes.push(
+        <span key={`v${i}`} className={run.className} style={run.style}>
+          {run.text.slice(0, visible)}
+        </span>
+      );
+    }
+    if (withCursor && !cursorPlaced && shown < offset + length) {
+      nodes.push(<span key="cursor" className={styles.cursor} aria-hidden="true" />);
+      cursorPlaced = true;
+    }
+    if (visible < length) {
+      nodes.push(
+        <span key={`h${i}`} className={`invisible ${run.className ?? ""}`} style={run.style}>
+          {run.text.slice(visible)}
+        </span>
+      );
+    }
+    offset += length;
+  });
+
+  if (withCursor && !cursorPlaced) {
+    nodes.push(<span key="cursor" className={styles.cursor} aria-hidden="true" />);
+  }
+  return <>{nodes}</>;
+}
+
+/**
+ * Một đoạn chat minh hoạ trên trang giới thiệu. Cuộn tới thì câu trả lời tự gõ
+ * ra như đang stream thật — đúng tính năng mà trang này đang giới thiệu.
  *
  * KHÔNG dùng lại component thật của trang chat (`chat-message.tsx`...): chúng
  * kéo theo phản hồi, sửa tin nhắn, markdown và màu theo giao diện sáng/tối —
@@ -44,8 +193,16 @@ dem(); // 2 — vẫn nhớ giá trị cũ`;
  * liệu bịa.
  */
 export default function ChatPreview() {
+  const { ref, shown } = useTypewriter();
+  const done = shown >= TOTAL;
+  // Con trỏ nằm ở khối đang được gõ; gõ xong thì đứng nhấp nháy ở cuối câu.
+  const cursorIn = shown < INTRO_END ? "intro" : shown < CODE_END ? "code" : "outro";
+
   return (
-    <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0a0a0a] text-left shadow-[0_0_0_1px_rgb(255_255_255/0.02),0_30px_80px_-20px_rgb(0_0_0/0.9)]">
+    <div
+      ref={ref}
+      className="overflow-hidden rounded-xl border border-white/10 bg-[#0a0a0a] text-left shadow-[0_0_0_1px_rgb(255_255_255/0.02),0_30px_80px_-20px_rgb(0_0_0/0.9)]"
+    >
       {/* Thanh tiêu đề kiểu cửa sổ */}
       <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
         <div className="flex gap-1.5" aria-hidden="true">
@@ -71,10 +228,13 @@ export default function ChatPreview() {
         <div className="flex gap-3">
           {/* Cùng logo 28px mà trang chat đặt cạnh mỗi câu trả lời */}
           <NovaLogo size={28} className="mt-0.5 flex-shrink-0 rounded-[25%]" />
-          <div className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed text-neutral-300">
+          <div
+            className="min-w-0 flex-1 space-y-3 text-sm leading-relaxed text-neutral-300"
+            data-answer=""
+            data-typing={done ? undefined : "true"}
+          >
             <p>
-              <strong className="font-semibold text-white">Closure</strong>{" "}là hàm &quot;nhớ&quot; được biến
-              của nơi nó được tạo ra, kể cả khi nơi đó đã chạy xong:
+              <TypedRuns runs={INTRO} start={0} shown={shown} withCursor={cursorIn === "intro"} />
             </p>
             {/* Khối code dựng theo đúng khung của trang chat (markdown-content.tsx) */}
             <div className="overflow-hidden rounded-xl border border-white/[0.06] bg-[#111111]">
@@ -87,20 +247,19 @@ export default function ChatPreview() {
               </div>
               <pre className="overflow-x-auto p-4 font-mono text-[12.5px] leading-relaxed">
                 <code>
-                  {tokenizeCode(SAMPLE_CODE).map((token, i) => (
-                    <span key={i} style={TOKEN_COLORS[token.kind]}>
-                      {token.text}
-                    </span>
-                  ))}
+                  <TypedRuns runs={CODE} start={INTRO_END} shown={shown} withCursor={cursorIn === "code"} />
                 </code>
               </pre>
             </div>
             <p>
-              Biến <code className="rounded bg-white/10 px-1 py-0.5 font-mono text-[12px] text-neutral-100">dem</code>{" "}
-              sống tiếp bên trong hàm trả về, nên mỗi lần gọi nó tăng lên
-              <span className={styles.cursor} aria-hidden="true" />
+              <TypedRuns runs={OUTRO} start={CODE_END} shown={shown} withCursor={cursorIn === "outro"} />
             </p>
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-600">
+            {/* Nhãn mô hình chỉ hiện khi đã trả lời xong, như trang chat thật */}
+            <p
+              className={`font-mono text-[11px] uppercase tracking-[0.16em] text-neutral-600 transition-opacity duration-500 ${
+                done ? "opacity-100" : "opacity-0"
+              }`}
+            >
               Gemini 3.5 Flash Lite
             </p>
           </div>
