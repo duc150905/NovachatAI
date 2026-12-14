@@ -66,6 +66,16 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Titles in a self-hosted tier use the very model that answered (`activeModel`): a 4GB GPU holds one 4B model, and any other title model would evict it (~6s reload per swap).
 - The self-hosted tiers have no web search: `google_search` is a Gemini-only tool.
 
+# Self-hosting the web app (Docker + Nginx)
+
+- `Dockerfile` (root) builds the production image from `output: "standalone"`; `deploy/compose.yml` runs it behind Nginx (`deploy/nginx/default.conf`). Run from the repo root: `docker compose -f deploy/compose.yml --env-file .env.local up -d --build`, then open `http://localhost:8080`. The root `docker-compose.yml` is the TEST database and unrelated.
+- `--env-file` feeds the `${...}` build args; `env_file:` feeds the running container. Both are needed: `NEXT_PUBLIC_*` are inlined into the browser bundle at BUILD time, so setting them only at runtime does nothing for the client.
+- The build sets a fake `DATABASE_URL` on the `RUN npm run build` line only: `src/db/index.ts` throws when it is missing and `next build` loads it while collecting route data (the first build failed exactly there). The real URL arrives only at runtime and never enters the image.
+- compose overrides two `.env.local` values on purpose: `NODE_TLS_REJECT_UNAUTHORIZED=1` (the host's workaround for antivirus TLS interception must not disable certificate checks inside the container — measured 2026-12-14: the container reaches Supabase over real TLS without it) and an empty `SUPABASE_SERVICE_ROLE_KEY` (bypasses RLS, nothing in `src/` reads it).
+- Nginx MUST forward `$http_host`, never `$host`: `$host` drops the port, and Next's server-action CSRF check compares the browser's Origin with that host, so every delete/rename/share would be rejected. `/api/chat` needs `proxy_buffering off` (or the answer arrives as one lump at the end) and `proxy_read_timeout 300s` (a cold self-hosted model took 42s to the first token on 2026-12-14; Nginx's default cuts at 60s of silence).
+- Measured through Nginx on 2026-12-14: the answer streams (text grew every 200ms), server actions work, 10 rapid `/api/chat` calls → 6 pass then 429, a 25 MB body → 413, the web container exposes no host port.
+- Google sign-in does NOT complete on `localhost:8080`: Supabase only honours its **Site URL** (see the phone-testing note), which is `localhost:3000`. Locally, sign in on the dev server — cookies ignore the port, so the session works on 8080 too. On a real server, set Site URL and `NEXT_PUBLIC_SITE_URL` to the public domain before the first deploy.
+
 # Web search grounding
 
 - `google.tools.googleSearch({})` is enabled in `src/app/api/chat/route.ts` **only when the selected model carries `supportsSearch`** (`src/lib/models.ts`). Never enable it unconditionally: measured on AI Studio 2026-08-31, only the Gemini 2.5 family has Search-grounding quota (1.5K/day) — **all of Gemini 3.x is 0/0**. Sending the tool to a model with no quota returns 429 on every turn, `recordCooldown` reads that as "this model is broken" and bans each chain link in turn until the user gets `ALL_MODELS_EXHAUSTED`. One unconditional `tools:` line takes the whole app down.
