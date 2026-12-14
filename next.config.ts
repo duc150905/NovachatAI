@@ -2,6 +2,14 @@ import type { NextConfig } from "next";
 import path from "path";
 
 const nextConfig: NextConfig = {
+  /**
+   * Đóng gói để tự host bằng Docker (xem `Dockerfile`, `deploy/`).
+   *
+   * `next build` gom vào `.next/standalone` đúng những tệp mà server cần, kèm
+   * một `server.js` tối giản, nên image không phải chở cả `node_modules` (vài
+   * trăm MB công cụ build). Vercel bỏ qua tuỳ chọn này, nên nó không đổi gì ở đó.
+   */
+  output: "standalone",
   compress: false,
   turbopack: {
     root: path.resolve("."),

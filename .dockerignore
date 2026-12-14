@@ -1,0 +1,30 @@
+# Những thứ KHÔNG gửi vào Docker khi build.
+#
+# Quan trọng nhất là .env*: thiếu dòng đó thì `COPY . .` chép luôn khoá API vào
+# image, và ai có image là đọc được.
+
+.env*
+!.env.example
+
+# Cài lại sạch bên trong image (cho đúng hệ điều hành Linux), không lấy bản Windows.
+node_modules
+.next
+out
+coverage
+
+.git
+.github
+.claude
+.superpowers
+.worktrees
+.vercel
+
+# Không cần để build hay chạy app.
+tests
+docs
+scripts
+deploy
+Dockerfile
+docker-compose.yml
+*.md
+!src/**/*.md
