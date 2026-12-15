@@ -68,7 +68,7 @@ const STEPS = [
   },
   {
     title: "Chọn mức, đặt câu hỏi",
-    body: "Nhanh cho việc hằng ngày, Thông minh cho câu khó, hoặc mô hình tự host. Kéo tệp vào nếu cần.",
+    body: "Nhanh cho việc hằng ngày, Thông minh cho câu khó, Nova và Nova Code chạy trên GPU riêng. Kéo tệp vào nếu cần.",
   },
   {
     title: "Lưu và mang đi",
@@ -80,7 +80,7 @@ const TIER_NOTES: Record<ModelTier, string> = {
   fast: "Mặc định. Nhanh, tiết kiệm, hợp với hỏi đáp hằng ngày.",
   smart: "Cho câu hỏi khó hơn. Mỗi ngày có ít lượt hơn mức Nhanh.",
   local: "Chạy trên GPU riêng qua Ollama. Lượt đầu có thể chờ khoảng 30 giây để GPU khởi động.",
-  "local-code": "Mô hình tự host chuyên viết và sửa code.",
+  "local-code": "Chạy trên GPU riêng, chuyên viết và sửa code.",
 };
 
 const FAQ = [

@@ -544,7 +544,7 @@ export async function POST(req: Request) {
               userId: user.id,
               detail: activeModel.id,
             });
-            return "Model tự host vừa gặp lỗi. Vui lòng thử lại.";
+            return `${MODEL_TIERS[modelTier].label} vừa gặp lỗi. Vui lòng thử lại.`;
           }
           if (!classifyModelError(error)) {
             // Không await được: callback phải trả string đồng bộ. logError
