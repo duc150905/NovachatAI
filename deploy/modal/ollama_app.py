@@ -71,6 +71,17 @@ image = (
             # model ra đĩa nội bộ vẫn chậm đúng bằng thế. Đổi sang GPU khác thì đo
             # lại xem còn cần dòng này không.
             "OLLAMA_LLM_LIBRARY": "cuda_v12",
+            # Trả lời 2 người cùng lúc. Mặc định của Ollama là 1: mọi câu hỏi xếp
+            # hàng sau câu đang trả lời. Mỗi chỗ có đủ 16384 token riêng.
+            # Đo 15/12/2026, 5 người hỏi cùng lúc: người cuối chờ 25s → 15s. Để 4
+            # thì model tràn khỏi GPU và mỗi người chỉ còn 8 token/giây.
+            "OLLAMA_NUM_PARALLEL": "2",
+            # Nén phần nhớ ngữ cảnh (KV cache) từ 16 xuống 8 bit; cần flash
+            # attention mới có tác dụng. ĐỪNG BỎ khi còn để 2 chỗ: thiếu nó thì
+            # qwen2.5-coder:14b tràn 3 lớp sang CPU. Đã so với bản không nén trên
+            # tài liệu 12.000 token và 4 ảnh một lượt: câu trả lời giống nhau.
+            "OLLAMA_FLASH_ATTENTION": "1",
+            "OLLAMA_KV_CACHE_TYPE": "q8_0",
         }
     )
 )
@@ -170,8 +181,8 @@ def pull():
     max_containers=1,
     scaledown_window=5 * MINUTES,
     startup_timeout=5 * MINUTES,
-    # Ollama mặc định xử lý song song vài request trên một model; một container
-    # nhận tối đa ngần ấy là vừa, khỏi xếp hàng ở proxy.
+    # Nhiều hơn OLLAMA_NUM_PARALLEL là cố ý: 2 request chạy, số còn lại xếp hàng
+    # trong Ollama.
     target_concurrency=4,
 )
 class OllamaServer:
