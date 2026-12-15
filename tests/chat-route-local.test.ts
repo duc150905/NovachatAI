@@ -208,7 +208,7 @@ describe("POST /api/chat — bậc local", () => {
       })
     );
 
-    expect(message).toContain("Model tự host");
+    expect(message).toContain(`${MODEL_TIERS.local.label} vừa gặp lỗi`);
     expect(message).not.toBe("MODEL_EXHAUSTED");
     expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
   });

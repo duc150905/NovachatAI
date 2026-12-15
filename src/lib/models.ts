@@ -173,7 +173,7 @@ export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
   // server chết thì mắt xích thứ hai cũng chết theo. Đường lui nằm ở route.ts:
   // GPU không dậy được thì cả lượt chuyển sang bậc Nhanh (Gemini).
   local: {
-    label: "Tự host",
+    label: "Nova",
     chain: [LOCAL_CHAT_MODEL],
     visionModel: LOCAL_VISION_MODEL,
   },
@@ -185,7 +185,7 @@ export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
   // Đổi qua lại giữa hai bậc tự host thì Ollama phải nạp lại model vào VRAM
   // (~9 giây cho lượt đầu sau khi đổi).
   "local-code": {
-    label: "Code tự host",
+    label: "Nova Code",
     chain: [{ id: "qwen2.5-coder:14b", provider: "ollama", name: "Qwen2.5 Coder 14B" }],
     // Ảnh chụp màn hình lỗi, sơ đồ... cũng là chuyện của người hỏi code.
     visionModel: LOCAL_VISION_MODEL,
