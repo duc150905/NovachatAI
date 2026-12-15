@@ -5,7 +5,7 @@ import ChatMessages from "@/components/chat/chat-messages";
 import { ToastProvider } from "@/components/ui/toast";
 
 /**
- * Nhãn "Đang tìm kiếm trên web" đi theo tín hiệu của server, không đoán.
+ * Nhãn "Đang đọc kết quả tìm kiếm trên web" đi theo tín hiệu của server, không đoán.
  *
  * Phần quyết định là hàm thuần (`shouldShowSearchingLabel`) và đã có test
  * riêng. Bài ở đây kiểm thứ hàm thuần không kiểm được: component có đọc đúng
@@ -63,20 +63,20 @@ describe("nhãn đang tìm kiếm", () => {
   it("hiện khi server báo lượt này có tra cứu", () => {
     dung(true);
 
-    expect(screen.getByText("Đang tìm kiếm trên web")).toBeTruthy();
+    expect(screen.getByText("Đang đọc kết quả tìm kiếm trên web")).toBeTruthy();
   });
 
   it("KHÔNG hiện khi server báo không tra cứu", () => {
     // Ca đã sai ở bản trước: câu hỏi lập trình, model nghĩ lâu, nhãn vẫn hiện.
     dung(false);
 
-    expect(screen.queryByText("Đang tìm kiếm trên web")).toBeNull();
+    expect(screen.queryByText("Đang đọc kết quả tìm kiếm trên web")).toBeNull();
   });
 
   it("KHÔNG hiện khi metadata chưa về", () => {
     dung(undefined);
 
-    expect(screen.queryByText("Đang tìm kiếm trên web")).toBeNull();
+    expect(screen.queryByText("Đang đọc kết quả tìm kiếm trên web")).toBeNull();
   });
 
   it("ba dấu chấm vẫn còn nguyên khi nhãn hiện", () => {

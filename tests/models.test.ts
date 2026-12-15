@@ -116,31 +116,16 @@ describe("getModelDisplayName", () => {
   });
 });
 
-describe("cờ tra cứu web", () => {
-  it("chỉ ĐÚNG MỘT model được gắn supportsSearch", () => {
-    // Gắn cờ nhầm cho một model Gemini 3.x là đủ để sập app: mọi lượt chat trả
-    // 429 (họ Gemini 3 có 0 hạn mức Search grounding, đo trên AI Studio ngày
-    // 31/08/2026), recordCooldown đọc 429 thành "model này hỏng" rồi cấm lần
-    // lượt từng mắt xích cho tới khi cạn chuỗi. Bài test này là hàng rào cuối.
-    const coCo = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].filter(
-      (link) => link.supportsSearch
-    );
-
-    expect(coCo.map((link) => link.id)).toEqual(["gemini-2.5-flash"]);
-  });
-
-  it("bậc Thông minh có model tra cứu được, nhưng KHÔNG đặt nó lên đầu", () => {
-    // Thiết kế đã đổi. Bản đầu bắt mắt xích đầu phải tra cứu được, và cái giá
-    // là MỌI câu hỏi — kể cả "viết quicksort" — đều bị trả lời bằng model cũ
-    // hơn. Nay thứ tự giữ nguyên "mới nhất trước", còn việc đẩy mắt xích tra
-    // cứu lên đầu do `pickModel(..., { preferSearch })` làm theo TỪNG câu hỏi.
-    expect(MODEL_TIERS.smart.chain.some((link) => link.supportsSearch)).toBe(true);
-    expect(MODEL_TIERS.smart.chain[0].supportsSearch).toBeUndefined();
-  });
-
-  it("bậc Nhanh KHÔNG có model nào tra cứu", () => {
-    // Cả hai đều là Flash-Lite họ Gemini 3 — 0 hạn mức.
-    expect(MODEL_TIERS.fast.chain.every((link) => !link.supportsSearch)).toBe(true);
+describe("model đã bị Google chuyển hướng", () => {
+  // Gọi thật ngày 15/12/2026: 3.5-flash do 3.6-flash trả lời, 2.5-flash do
+  // 3.5-flash-lite trả lời. Đưa lại vào chuỗi thì nhãn nói sai model.
+  it.each([
+    ["gemini-3.5-flash", "Gemini 3.5 Flash"],
+    ["gemini-2.5-flash", "Gemini 2.5 Flash"],
+  ])("%s không còn trong chuỗi nhưng tin nhắn cũ vẫn giữ tên đẹp", (id, name) => {
+    const ids = [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain].map((link) => link.id);
+    expect(ids).not.toContain(id);
+    expect(getModelDisplayName(id)).toBe(name);
   });
 });
 
@@ -152,13 +137,6 @@ describe("bậc tự host", () => {
     for (const link of [...MODEL_TIERS.fast.chain, ...MODEL_TIERS.smart.chain]) {
       expect(link.provider).toBe("google");
     }
-  });
-
-  // google_search chỉ tồn tại trên Gemini. Bật cờ này cho model Ollama thì
-  // route sẽ gắn một tool của Google vào lượt gọi tới Ollama.
-  it("không mắt xích tự host nào tự nhận là tra cứu web được", () => {
-    const local = [...MODEL_TIERS.local.chain, ...MODEL_TIERS["local-code"].chain];
-    expect(local.some((link) => link.supportsSearch)).toBe(false);
   });
 
   // Bậc nào lọt vào QuotaTier thì rate-limit.ts sẽ tìm trần RATE_LIMIT_LOCAL_*

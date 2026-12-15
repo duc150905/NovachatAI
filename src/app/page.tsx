@@ -17,7 +17,7 @@ import ChatPreview from "@/components/landing/chat-preview";
 import CornerMarks from "@/components/ui/corner-marks";
 import ScrollReveal from "@/components/landing/scroll-reveal";
 import styles from "@/components/ui/tech-surface.module.css";
-import { MODEL_TIERS, tierCanSearch, type ModelTier } from "@/lib/models";
+import { MODEL_TIERS, type ModelTier } from "@/lib/models";
 import { ACCEPTED_FILE_TYPES, MAX_FILE_BYTES, MAX_FILES } from "@/lib/attachments";
 
 /*
@@ -42,7 +42,7 @@ const FEATURES: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Globe,
     title: "Tra cứu web, có nguồn",
-    body: "Ở mức Thông minh, câu hỏi về tin tức, giá cả, thời tiết được tra trên Google, kèm nguồn dưới câu trả lời.",
+    body: "Câu hỏi về tin tức, giá cả, thời tiết được tra trên web ở mọi mức, kèm nguồn dưới câu trả lời.",
   },
   {
     icon: FileText,
@@ -78,7 +78,7 @@ const STEPS = [
 
 const TIER_NOTES: Record<ModelTier, string> = {
   fast: "Mặc định. Nhanh, tiết kiệm, hợp với hỏi đáp hằng ngày.",
-  smart: "Cho câu hỏi khó hơn. Tự tra cứu web khi câu hỏi cần thông tin mới.",
+  smart: "Cho câu hỏi khó hơn. Mỗi ngày có ít lượt hơn mức Nhanh.",
   local: "Chạy trên GPU riêng qua Ollama. Lượt đầu có thể chờ khoảng 30 giây để GPU khởi động.",
   "local-code": "Mô hình tự host chuyên viết và sửa code.",
 };
@@ -98,7 +98,7 @@ const FAQ = [
   },
   {
     q: "NovaChat có tra cứu Internet không?",
-    a: "Có, ở mức Thông minh. Câu hỏi cần thông tin thay đổi theo thời gian được tra trên Google và luôn kèm nguồn. Câu hỏi kiến thức thông thường thì trả lời thẳng, không tra.",
+    a: "Có, ở mọi mức. Câu hỏi cần thông tin thay đổi theo thời gian được tra trên web và kèm nguồn. Câu hỏi kiến thức thông thường thì trả lời thẳng, không tra.",
   },
   {
     q: "Xoá tài khoản thì dữ liệu đi đâu?",
@@ -318,11 +318,6 @@ export default function Home() {
                       <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-neutral-500">
                         {local ? "Ollama · tự host" : "Gemini · đám mây"}
                       </span>
-                      {tierCanSearch(id) && (
-                        <span className="rounded border border-white/20 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-neutral-300">
-                          Web
-                        </span>
-                      )}
                     </div>
                     <h3 className="mt-5 text-xl font-semibold tracking-tight text-white">{tier.label}</h3>
                     <p className="mt-2 text-sm leading-relaxed text-neutral-400">{TIER_NOTES[id]}</p>

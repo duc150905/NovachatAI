@@ -1,9 +1,12 @@
 import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { LanguageModel, ModelMessage } from "ai";
+import type { ModelMessage, wrapLanguageModel } from "ai";
 import type { ModelChainLink } from "./models";
 import { imageSlots } from "./local-context";
 import { wakeModelServer, type WakeResult } from "./model-wakeup";
+
+/** Một model đã dựng xong, ở dạng bọc thêm được middleware (xem web-search.ts). */
+export type ChatModel = Parameters<typeof wrapLanguageModel>[0]["model"];
 
 /**
  * Địa chỉ Ollama mặc định khi chạy trên chính máy của chủ app.
@@ -53,7 +56,7 @@ export function wakeSelfHosted(link: ModelChainLink, signal?: AbortSignal): Prom
  * Route và phần đặt tiêu đề đều đi qua đây, nên thêm một nhà cung cấp mới chỉ
  * phải sửa đúng hàm này cùng kiểu `ModelProvider`.
  */
-export function languageModelFor(link: ModelChainLink): LanguageModel {
+export function languageModelFor(link: ModelChainLink): ChatModel {
   switch (link.provider) {
     case "google":
       return google(link.id);

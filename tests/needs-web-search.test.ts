@@ -5,9 +5,8 @@ import { needsWebSearch } from "@/lib/needs-web-search";
  * Câu hỏi này có cần thông tin thay đổi theo thời gian không.
  *
  * Đây là một PHÉP ĐOÁN THEO TỪ NGỮ, và nó đứng ở chỗ quan trọng: kết quả quyết
- * định dùng model nào. Đoán "cần" thì lượt đó ăn vào hạn mức 20 lượt/ngày của
- * gemini-2.5-flash; đoán "không cần" thì câu hỏi đi tới model mới hơn nhưng
- * KHÔNG tra cứu được, và người dùng nhận một câu trả lời cũ mà không biết.
+ * định có đi tìm web không. Đoán "cần" thì tốn một lượt tìm trong 1.000
+ * lượt/tháng; đoán "không cần" thì người dùng nhận một câu trả lời cũ.
  *
  * Vì cái giá lệch nhau như vậy nên hàm này CỐ Ý rộng tay: nghi ngờ thì trả
  * true. Mất một lượt trong hạn mức nhẹ hơn nhiều so với trả lời sai về giá
@@ -54,6 +53,19 @@ describe("needsWebSearch", () => {
     // Khớp chuỗi con thô sẽ thấy "giá" trong "giá trị", "đánh giá", "giá sử".
     expect(needsWebSearch("Giá trị trả về của hàm map là gì?")).toBe(false);
     expect(needsWebSearch("Đánh giá độ phức tạp của thuật toán này")).toBe(false);
+  });
+
+  // Biên từ từng hỏng vì chuỗi viết `\p{L}` với một gạch chéo: "now" khớp trong
+  // "know", "stock" khớp trong "livestock".
+  it.each(["I know how closures work", "explain knowledge graph", "livestock sorting", "concurrently run jobs", "newsletter template html"])(
+    'không khớp giữa từ: "%s"',
+    (cau) => {
+      expect(needsWebSearch(cau)).toBe(false);
+    }
+  );
+
+  it("văn bản dài dán vào thì không đem đi tìm web", () => {
+    expect(needsWebSearch(`Tóm tắt giúp tôi: ${"Giá vàng hôm nay tăng. ".repeat(30)}`)).toBe(false);
   });
 
   it("chuỗi rỗng thì không cần", () => {
