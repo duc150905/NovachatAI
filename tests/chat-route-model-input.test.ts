@@ -24,6 +24,12 @@ let currentUserId = "";
 /** Nội dung giả của các object trên Storage, khoá theo đường dẫn. */
 const storageFiles = new Map<string, Buffer>();
 
+// Bậc tự host hỏi GPU trước khi gọi; ở đây coi như nó đang thức.
+vi.mock("@/lib/model-wakeup", () => ({
+  wakeModelServer: async () => ({ state: "ready" }),
+  forgetAwake: () => {},
+}));
+
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {

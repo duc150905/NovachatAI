@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, type ModelMessage } from "ai";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, modelCooldowns, usageCounters } from "@/db/schema";
+import { chats, messages, modelCooldowns, usageCounters } from "@/db/schema";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { MODEL_TIERS } from "@/lib/models";
 
@@ -11,6 +11,13 @@ import { MODEL_TIERS } from "@/lib/models";
  */
 
 let currentUserId = "";
+
+// GPU tự host: mặc định coi như đang thức. Từng bài đổi `wake.result` khi cần.
+const wake = vi.hoisted(() => ({ result: { state: "ready" } as import("@/lib/model-wakeup").WakeResult }));
+vi.mock("@/lib/model-wakeup", () => ({
+  wakeModelServer: async () => wake.result,
+  forgetAwake: () => {},
+}));
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -83,6 +90,7 @@ beforeEach(async () => {
   captured.modelMessages = null;
   captured.streamOptions = null;
   currentUserId = USER_A;
+  wake.result = { state: "ready" };
 });
 afterAll(async () => {
   await closeTestDb();
@@ -193,15 +201,55 @@ describe("POST /api/chat — bậc local", () => {
 
     const message = captured.streamOptions?.onError?.(
       new APICallError({
-        message: 'model "qwen3:4b-instruct" not found, try pulling it first',
+        message: 'model "qwen3:14b" not found, try pulling it first',
         url: "http://localhost:11434/v1/chat/completions",
         requestBodyValues: {},
         statusCode: 404,
       })
     );
 
-    expect(message).toContain("model cục bộ");
+    expect(message).toContain("Model tự host");
     expect(message).not.toBe("MODEL_EXHAUSTED");
     expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
+  });
+
+  describe("GPU không dậy được", () => {
+    beforeEach(() => {
+      wake.result = { state: "unavailable", reason: "server trả HTTP 404" };
+    });
+
+    it.each(["local", "local-code"])("bậc %s chuyển sang Gemini và nhãn nói đúng model đã trả lời", async (tier) => {
+      const chatId = await seedChat(USER_A);
+      const res = await postChat(chatId, tier, textOnly);
+      expect(res.status).toBe(200);
+      expect(captured.provider).toMatch(/^google/);
+      expect(captured.modelId).toBe(MODEL_TIERS.fast.chain[0].id);
+      expect(captured.streamOptions?.messageMetadata?.({ part: { type: "finish" } })).toMatchObject({
+        model: MODEL_TIERS.fast.chain[0].id,
+      });
+    });
+
+    // Không đếm thì server GPU chết là mở một lối chat Gemini không giới hạn.
+    it("lượt chuyển sang Gemini có tính vào hạn mức", async () => {
+      const chatId = await seedChat(USER_A);
+      await postChat(chatId, "local", textOnly);
+      expect((await testDb.select().from(usageCounters)).length).toBeGreaterThan(0);
+    });
+
+    it("ảnh đi thẳng tới Gemini, không bị đổi sang model nhìn ảnh tự host", async () => {
+      const chatId = await seedChat(USER_A);
+      await postChat(chatId, "local", [imageTurn]);
+      expect(captured.modelId).toBe(MODEL_TIERS.fast.chain[0].id);
+      expect(sentImages()).toHaveLength(1);
+    });
+
+    it("bấm Dừng lúc chờ GPU: không gọi model nào, nhưng câu hỏi đã được lưu", async () => {
+      wake.result = { state: "aborted" };
+      const chatId = await seedChat(USER_A);
+      await postChat(chatId, "local", textOnly);
+      expect(captured.modelId).toBeNull();
+      expect(await testDb.select().from(messages)).toHaveLength(1);
+      expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+    });
   });
 });

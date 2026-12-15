@@ -17,6 +17,7 @@ import {
   type DBMessage,
 } from "@/lib/chat-ui-message";
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
+import { isQuotaTier } from "@/lib/models";
 import { decideRetry } from "@/lib/chat-retry";
 import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 import { reportError } from "@/lib/report-error";
@@ -440,6 +441,7 @@ export default function ChatClient({
         messages={messages}
         isLoading={isLoading}
         status={status}
+        selfHosted={!isQuotaTier(tier)}
         chatInputComponent={renderChatInput}
         onRegenerate={handleRegenerate}
         onEdit={handleEditMessage}

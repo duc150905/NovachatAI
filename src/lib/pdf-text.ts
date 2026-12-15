@@ -15,10 +15,10 @@ import type { LocalDocument } from "./local-attachments";
  */
 
 /**
- * Tối đa bấy nhiêu trang được chụp. Mỗi trang ~1100 token trong ngữ cảnh 4096
- * (xem `local-context.ts`) — hai trang là gần hết chỗ.
+ * Tối đa bấy nhiêu trang được chụp. Mỗi trang ~1100 token: bốn trang cộng
+ * `MAX_LOCAL_DOC_CHARS` chữ vừa trong ngữ cảnh (xem `local-context.ts`).
  */
-export const MAX_PDF_RENDER_PAGES = 2;
+export const MAX_PDF_RENDER_PAGES = 4;
 
 /**
  * Trang được coi là "có hình" khi ảnh phủ ít nhất bấy nhiêu phần diện tích.

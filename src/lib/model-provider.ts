@@ -3,6 +3,7 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel, ModelMessage } from "ai";
 import type { ModelChainLink } from "./models";
 import { imageSlots } from "./local-context";
+import { wakeModelServer, type WakeResult } from "./model-wakeup";
 
 /**
  * Địa chỉ Ollama mặc định khi chạy trên chính máy của chủ app.
@@ -18,16 +19,32 @@ const DEFAULT_OLLAMA_BASE_URL = "http://localhost:11434/v1";
  * thời điểm import thì test không đổi được địa chỉ, và một lần đổi `.env.local`
  * sẽ bị bỏ qua cho tới khi tiến trình khởi động lại.
  */
-function ollama() {
+function ollamaServer() {
+  return {
+    baseURL: process.env.OLLAMA_BASE_URL || DEFAULT_OLLAMA_BASE_URL,
+    // Ollama chạy trên máy nhà thì không cần khoá. Trên Modal thì đây là proxy
+    // token `wk-….ws-…`, gửi kèm header `Authorization: Bearer ...`.
+    apiKey: process.env.OLLAMA_API_KEY || undefined,
+  };
+}
+
+function ollama(link: ModelChainLink) {
   return createOpenAICompatible({
     name: "ollama",
-    baseURL: process.env.OLLAMA_BASE_URL || DEFAULT_OLLAMA_BASE_URL,
-    // Ollama chạy trên máy nhà thì không cần khoá. Khi đưa ra ngoài qua tunnel
-    // thì đặt OLLAMA_API_KEY để gửi kèm header `Authorization: Bearer ...`.
-    apiKey: process.env.OLLAMA_API_KEY || undefined,
+    ...ollamaServer(),
     // Ollama gửi số token đã dùng ở cuối luồng chỉ khi được hỏi.
     includeUsage: true,
+    // Đặt ở đây chứ không ở từng chỗ gọi, để lượt trả lời và lượt đặt tiêu đề
+    // không thể lệch nhau.
+    ...(link.thinksByDefault
+      ? { transformRequestBody: (body) => ({ ...body, reasoning_effort: "none" }) }
+      : {}),
   });
+}
+
+/** Chờ GPU của model tự host sẵn sàng — xem model-wakeup.ts. */
+export function wakeSelfHosted(link: ModelChainLink, signal?: AbortSignal): Promise<WakeResult> {
+  return wakeModelServer({ ...ollamaServer(), modelId: link.id, signal });
 }
 
 /**
@@ -41,7 +58,7 @@ export function languageModelFor(link: ModelChainLink): LanguageModel {
     case "google":
       return google(link.id);
     case "ollama":
-      return ollama()(link.id);
+      return ollama(link)(link.id);
   }
 }
 
@@ -50,8 +67,8 @@ export function languageModelFor(link: ModelChainLink): LanguageModel {
  *
  * Hai chứ không phải một: câu hỏi tiếp theo về ảnh vừa gửi ("còn dòng thứ ba
  * thì sao?") rất hay gặp, và với một thì model trả lời câu đó mà không còn thấy
- * ảnh. Không phải cả lịch sử: mỗi ảnh tốn ~1100 token (đo được) trong ngữ cảnh
- * 4096 của Ollama, ba tấm là tràn — và Ollama tràn ngữ cảnh thì lặng lẽ cắt
+ * ảnh. Không phải cả lịch sử: mỗi ảnh tốn ~1100 token (đo được) trong ngữ
+ * cảnh có hạn của Ollama, gửi cả lịch sử là tràn — và Ollama tràn ngữ cảnh thì lặng lẽ cắt
  * phần đầu prompt chứ không báo lỗi.
  */
 export const RECENT_IMAGE_TURNS = 2;
@@ -186,7 +203,7 @@ function unreadableNote(filename: string | undefined, kind: string, reason: Note
     return `[Ở lượt này người dùng có đính kèm ảnh ${name}nhưng ảnh đó đã cũ nên không được gửi kèm lại. Nếu câu hỏi cần tới nó, hãy đề nghị người dùng gửi lại ảnh.]`;
   }
   if (reason === "over-budget") {
-    return `[Ảnh ${name}KHÔNG được gửi kèm vì model cục bộ chỉ xem được vài ảnh mỗi lượt. Nếu câu hỏi cần tới ảnh này, hãy nói rõ là chưa xem được và đề nghị người dùng hỏi riêng về nó.]`;
+    return `[Ảnh ${name}KHÔNG được gửi kèm vì model này chỉ xem được vài ảnh mỗi lượt. Nếu câu hỏi cần tới ảnh này, hãy nói rõ là chưa xem được và đề nghị người dùng hỏi riêng về nó.]`;
   }
   return `[Người dùng có đính kèm tệp ${name}(${kind}), nhưng model hiện tại không xem được nội dung tệp này. Hãy nói rõ điều đó nếu câu hỏi cần tới tệp.]`;
 }
