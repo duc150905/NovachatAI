@@ -17,9 +17,10 @@ import type { MessageAttachment } from "@/db/schema";
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, gt } from "drizzle-orm";
 import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models";
-import { hasRecentImage, languageModelFor, localModelMessages } from "@/lib/model-provider";
+import { hasRecentImage, languageModelFor, localModelMessages, wakeSelfHosted } from "@/lib/model-provider";
+import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
-import { checkAndConsume } from "@/lib/rate-limit";
+import { checkAndConsume, type RateLimitDecision } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
@@ -236,9 +237,9 @@ export async function POST(req: Request) {
     // Các bậc tự host không đi qua đây: chúng chạy trên GPU của chủ app, không tiêu
     // hạn mức Google nào, nên không có quỹ nào để đếm. Đặt tiêu đề cũng luôn
     // được phép vì lượt đó cũng chạy trên cùng máy.
-    const rateLimit = isQuotaTier(modelTier)
+    let rateLimit: RateLimitDecision = isQuotaTier(modelTier)
       ? await checkAndConsume(user.id, modelTier, willGenerateTitle)
-      : ({ allowed: true, titleGranted: true } as const);
+      : { allowed: true, titleGranted: true };
     if (!rateLimit.allowed) {
       return new Response(
         formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
@@ -268,7 +269,7 @@ export async function POST(req: Request) {
     // `preferSearch` chỉ SẮP LẠI thứ tự, không lọc bỏ mắt xích nào — model tra
     // cứu được có thể đang bị cấm hoặc cạn hạn mức, và lúc đó thà một câu trả
     // lời không nguồn còn hơn không có câu nào.
-    const selectedModel = await pickModel(modelTier, new Date(), { preferSearch: canTraCuu });
+    let selectedModel = await pickModel(modelTier, new Date(), { preferSearch: canTraCuu });
     if (!selectedModel) {
       return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
@@ -369,6 +370,39 @@ export async function POST(req: Request) {
       }
     }
 
+    // Bậc tự host: chờ GPU dậy, không dậy được thì cả lượt này chuyển sang bậc
+    // Nhanh. Đặt ở ĐÂY vì hai lý do:
+    // - SAU khi đã ghi tin nhắn người dùng: khởi động nguội mất ~26 giây, đóng
+    //   tab trong lúc đó thì câu hỏi vẫn còn.
+    // - TRƯỚC mọi thứ phụ thuộc model: đổi `selectedModel` ở đây thì cách chuẩn
+    //   bị tệp, nhãn dưới câu trả lời, cooldown và tiêu đề đều tự đúng theo
+    //   Gemini, không cần nhánh riêng nào phía dưới.
+    if (selectedModel.provider === "ollama") {
+      const wake = await wakeSelfHosted(selectedModel, req.signal);
+      // Người dùng đã bấm Dừng: không còn ai đọc câu trả lời.
+      if (wake.state === "aborted") return new Response(null, { status: 499 });
+
+      if (wake.state === "unavailable") {
+        await logError("api/chat/self-host-fallback", new Error(wake.reason), {
+          userId: user.id,
+          detail: selectedModel.id,
+        });
+        // Từ đây lượt này tiêu hạn mức Google thật, nên phải qua đúng cái trần
+        // mà bậc Nhanh đi qua — nếu không, server GPU chết là mở một lối chat
+        // Gemini không giới hạn.
+        rateLimit = await checkAndConsume(user.id, "fast", willGenerateTitle);
+        if (!rateLimit.allowed) {
+          return new Response(
+            formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
+            { status: 429 }
+          );
+        }
+        const fallback = await pickModel("fast");
+        if (!fallback) return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
+        selectedModel = fallback;
+      }
+    }
+
     // Cắt lịch sử TRƯỚC khi gửi lên model, và CHỈ cho model.
     //
     // `sanitizedMessages` (bản đầy đủ) vẫn phải đi nguyên vẹn xuống
@@ -420,7 +454,7 @@ export async function POST(req: Request) {
       activeModel.provider === "ollama"
         ? localModelMessages(convertedMessages, {
             keepImages: activeModel.acceptsImages === true,
-            // System prompt cũng ăn vào ngữ cảnh 4096 — tính vào ngân sách ảnh.
+            // System prompt cũng ăn vào ngữ cảnh — tính vào ngân sách ảnh.
             systemChars: systemPrompt.length,
           })
         : convertedMessages;
@@ -521,17 +555,19 @@ export async function POST(req: Request) {
         // khởi động từ trước. Và nếu có thua đi nữa thì client còn một lần thử
         // nữa (xem chat-client.tsx).
         onError: (error) => {
-          // Model tự host hỏng thì gần như luôn là Ollama chưa chạy hoặc chưa
-          // pull model — KHÔNG ghi cooldown. Bảng cooldown sinh ra cho hạn mức
+          // Model tự host hỏng GIỮA CHỪNG (GPU đã dậy, xem wakeSelfHosted ở trên)
+          // — KHÔNG ghi cooldown. Bảng cooldown sinh ra cho hạn mức
           // Google: một lỗi 404 "model not found" ở đây sẽ bị đọc thành "model
           // đã bị gỡ" và cấm suốt 24 giờ, kể cả khi chủ app pull xong sau một
           // phút.
           if (activeModel.provider === "ollama") {
+            // Lượt sau phải hỏi lại server; nếu nó chết thật thì sang Gemini.
+            forgetAwake();
             void logError("api/chat/local-model", error, {
               userId: user.id,
               detail: activeModel.id,
             });
-            return "Không gọi được model cục bộ. Kiểm tra Ollama còn chạy và đã có model, rồi thử lại.";
+            return "Model tự host vừa gặp lỗi. Vui lòng thử lại.";
           }
           if (!classifyModelError(error)) {
             // Không await được: callback phải trả string đồng bộ. logError
@@ -619,7 +655,7 @@ export async function POST(req: Request) {
                     // Bậc tự host đặt tên bằng CHÍNH model vừa trả lời: gọi
                     // Gemini ở đây sẽ làm bậc này vẫn cần API key và vẫn tiêu
                     // hạn mức Google, còn gọi một model Ollama khác thì GPU
-                    // 4GB phải đẩy model đang trả lời ra khỏi VRAM.
+                    // phải đẩy model đang trả lời ra khỏi VRAM.
                     activeModel.provider === "ollama"
                       ? languageModelFor(activeModel)
                       : google(TITLE_MODEL)

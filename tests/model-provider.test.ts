@@ -1,3 +1,4 @@
+import { ANSWER_RESERVE_TOKENS, CHARS_PER_TOKEN, IMAGE_TOKENS, LOCAL_CONTEXT_TOKENS } from "@/lib/local-context";
 import { describe, expect, it } from "vitest";
 import type { ModelMessage } from "ai";
 import {
@@ -130,14 +131,18 @@ describe("localModelMessages — ngân sách ảnh", () => {
     content: [{ type: "text", text }, ...names.map(img)],
   });
 
+  /** Số ký tự chữ chiếm vừa đủ để chỉ còn chỗ cho MỘT ảnh rưỡi, tức là một. */
+  const ONE_SLOT_CHARS = Math.floor(
+    (LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS - 1.5 * IMAGE_TOKENS) * CHARS_PER_TOKEN
+  );
+
   it("chữ ngắn: giữ cả hai ảnh", () => {
     const out = localModelMessages([turn("so sánh", ["a.png", "b.png"])], { keepImages: true });
     expect(userParts(out[0]).filter((p) => p.type === "file")).toHaveLength(2);
   });
 
-  // ~5000 ký tự ≈ 1430 token: 4096 − 1000 trả lời − 1430 chỉ còn chỗ cho 1 ảnh.
   it("chữ dài: chỉ giữ ảnh đầu, ảnh sau thành ghi chú nói rõ lý do", () => {
-    const out = localModelMessages([turn("x".repeat(5000), ["a.png", "b.png", "c.png"])], {
+    const out = localModelMessages([turn("x".repeat(ONE_SLOT_CHARS), ["a.png", "b.png", "c.png"])], {
       keepImages: true,
     });
     const parts = userParts(out[0]);
@@ -150,20 +155,20 @@ describe("localModelMessages — ngân sách ảnh", () => {
   it("system prompt dài cũng ăn vào ngân sách", () => {
     const out = localModelMessages([turn("so sánh", ["a.png", "b.png"])], {
       keepImages: true,
-      systemChars: 5000,
+      systemChars: ONE_SLOT_CHARS,
     });
     expect(userParts(out[0]).filter((p) => p.type === "file")).toHaveLength(1);
   });
 
   // Đã chuyển sang model nhìn ảnh mà không gửi tấm nào thì chuyển làm gì.
   it("luôn giữ ít nhất một ảnh, kể cả khi chữ đã đầy", () => {
-    const out = localModelMessages([turn("x".repeat(20000), ["a.png", "b.png"])], { keepImages: true });
+    const out = localModelMessages([turn("x".repeat(ONE_SLOT_CHARS * 2), ["a.png", "b.png"])], { keepImages: true });
     expect(userParts(out[0]).filter((p) => p.type === "file")).toHaveLength(1);
   });
 
   it("ưu tiên ảnh của lượt mới nhất", () => {
     const out = localModelMessages(
-      [turn("x".repeat(2500), ["cu.png"]), { role: "assistant", content: "ok" }, turn("x".repeat(2500), ["moi.png"])],
+      [turn("x".repeat(ONE_SLOT_CHARS / 2), ["cu.png"]), { role: "assistant", content: "ok" }, turn("x".repeat(ONE_SLOT_CHARS / 2), ["moi.png"])],
       { keepImages: true }
     );
     expect(userParts(out[2])[1]).toMatchObject({ type: "file", filename: "moi.png" });

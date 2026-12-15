@@ -13,11 +13,14 @@ import {
 } from "@/lib/typing-indicator";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
+import GpuStartingLabel from "./gpu-starting-label";
 
 interface ChatMessagesProps {
   messages: UIMessage[];
   isLoading: boolean;
   status?: ChatStatus;
+  /** Bậc đang chọn chạy trên GPU tự host — lượt đầu có thể phải chờ nó khởi động. */
+  selfHosted?: boolean;
   chatInputComponent: React.ReactNode;
   onRegenerate: (messageId: string) => void;
   onEdit: (messageId: string, text: string) => void;
@@ -36,6 +39,7 @@ export default function ChatMessages({
   messages,
   isLoading,
   status,
+  selfHosted = false,
   chatInputComponent,
   onRegenerate,
   onEdit,
@@ -461,6 +465,7 @@ export default function ChatMessages({
                     Đang tìm kiếm trên web
                   </span>
                 )}
+                {selfHosted && status === "submitted" && <GpuStartingLabel />}
               </div>
             </div>
           </div>

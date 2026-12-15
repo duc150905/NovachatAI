@@ -41,7 +41,8 @@ describe("preparePdfForLocalModel — chữ", () => {
 
   it("cắt ở trần chung và NÓI RÕ là đã cắt", async () => {
     const page = "Nội dung rất dài lặp lại. ".repeat(200);
-    const doc = await preparePdfForLocalModel(await pdfWithPages([page, page, page]), "dai.pdf", "tóm tắt");
+    const pages = Array(Math.ceil(MAX_LOCAL_DOC_CHARS / page.length) + 1).fill(page);
+    const doc = await preparePdfForLocalModel(await pdfWithPages(pages), "dai.pdf", "tóm tắt");
     expect(doc?.text).toContain("CẮT BỚT");
     const body = doc!.text!.slice(doc!.text!.indexOf("---"));
     expect(body.length).toBe(MAX_LOCAL_DOC_CHARS);
@@ -65,17 +66,17 @@ describe("preparePdfForLocalModel — hình", () => {
   });
 
   it(`chụp tối đa ${MAX_PDF_RENDER_PAGES} trang, trang còn lại được nêu là KHÔNG gửi`, async () => {
-    const pdf = await pdfMixed([
-      { text: "Phần một của báo cáo", figure: true },
-      { text: "Phần hai của báo cáo", figure: true },
-      { text: "Phần ba của báo cáo", figure: true },
-    ]);
+    const pdf = await pdfMixed(
+      Array.from({ length: MAX_PDF_RENDER_PAGES + 1 }, (_, i) => ({
+        text: `Phần thứ ${i + 1} của báo cáo`,
+        figure: true,
+      }))
+    );
     const doc = await preparePdfForLocalModel(pdf, "bc.pdf", "tóm tắt");
-    expect(doc?.images.map((image) => image.label)).toEqual([
-      'Ảnh chụp trang 1 của tệp "bc.pdf":',
-      'Ảnh chụp trang 2 của tệp "bc.pdf":',
-    ]);
-    expect(doc?.text).toContain("Hình ở trang 3 KHÔNG được gửi kèm");
+    expect(doc?.images.map((image) => image.label)).toEqual(
+      Array.from({ length: MAX_PDF_RENDER_PAGES }, (_, i) => `Ảnh chụp trang ${i + 1} của tệp "bc.pdf":`)
+    );
+    expect(doc?.text).toContain(`Hình ở trang ${MAX_PDF_RENDER_PAGES + 1} KHÔNG được gửi kèm`);
   });
 
   it("trang được hỏi tên được chụp trước các trang có hình khác", async () => {

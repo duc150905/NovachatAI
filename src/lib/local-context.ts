@@ -1,20 +1,25 @@
 /**
  * Ngân sách ngữ cảnh của model tự host — một chỗ duy nhất cho mọi con số.
  *
- * Mọi con số ở đây là ĐO được trên máy chủ app ngày 27–30/11/2026, không phải
- * đoán. Đổi GPU hoặc đặt `OLLAMA_CONTEXT_LENGTH` lớn hơn thì sửa ở đây, mọi
- * giới hạn khác (chữ tài liệu, số ảnh) tự giãn theo.
+ * Các tỉ lệ (token mỗi ảnh, ký tự mỗi token) ĐO được ngày 27–30/11/2026, không
+ * phải đoán. Đổi GPU hoặc đổi `OLLAMA_CONTEXT_LENGTH` thì sửa ở đây.
  *
  * Vì sao phải giữ ngân sách: Ollama tràn ngữ cảnh KHÔNG báo lỗi — nó lặng lẽ
  * cắt phần đầu prompt, có thể cắt luôn system prompt. Người dùng nhận một câu
  * trả lời sai mà không có gì đỏ.
  */
 
-/** Ngữ cảnh mặc định của Ollama, thấy trong cột CONTEXT của `ollama ps`. */
-export const LOCAL_CONTEXT_TOKENS = 4096;
+/**
+ * PHẢI khớp `OLLAMA_CONTEXT_LENGTH` trong deploy/modal/ollama_app.py. Đo
+ * 15/12/2026: qwen3:14b với ngữ cảnh này chiếm 11,7 GB, nằm trọn trong T4.
+ *
+ * Trỏ `OLLAMA_BASE_URL` về một Ollama khác thì đặt cùng giá trị ở máy đó: mặc
+ * định của Ollama chỉ là 4096, và phần vượt bị cắt trong im lặng.
+ */
+export const LOCAL_CONTEXT_TOKENS = 16_384;
 
 /** Chừa cho câu trả lời. Một câu trả lời dài vừa phải là ~500–800 token. */
-export const ANSWER_RESERVE_TOKENS = 1000;
+export const ANSWER_RESERVE_TOKENS = 2000;
 
 /**
  * Một tấm ảnh tốn bấy nhiêu token với qwen3-vl, GẦN NHƯ BẤT KỂ KÍCH THƯỚC.
@@ -36,11 +41,11 @@ export const CHARS_PER_TOKEN = 3.5;
 /**
  * Trần chữ của MỘT tài liệu (PDF hoặc Word) gửi cho model tự host.
  *
- * 6000 ký tự ≈ 1700 token. Cộng system prompt (~270 token đo được), chừa câu
- * trả lời, vẫn còn chỗ cho đúng một tấm ảnh — đủ cho "tài liệu kèm một trang
- * có hình".
+ * 24000 ký tự ≈ 6900 token, khoảng 10 trang A4. Cộng system prompt (~270 token
+ * đo được) và phần chừa cho câu trả lời, vẫn còn chỗ cho 4 trang PDF chụp lại
+ * (`MAX_PDF_RENDER_PAGES`) cùng phần trò chuyện.
  */
-export const MAX_LOCAL_DOC_CHARS = 6000;
+export const MAX_LOCAL_DOC_CHARS = 24_000;
 
 /**
  * Cạnh dài nhất của ảnh gửi cho model tự host.

@@ -53,7 +53,7 @@ describe("prepareDocxForLocalModel", () => {
   });
 
   it("chữ dài bị cắt ở trần chung với PDF, kèm ghi chú", async () => {
-    const docx = await handmadeDocx(["Đoạn văn dài. ".repeat(1000)], {});
+    const docx = await handmadeDocx(["Đoạn văn dài. ".repeat(Math.ceil(MAX_LOCAL_DOC_CHARS / 10))], {});
     const doc = await prepareDocxForLocalModel(docx, "dai.docx");
     expect(doc?.text).toContain("CẮT BỚT");
     expect(doc!.text!.length).toBeLessThan(MAX_LOCAL_DOC_CHARS + 400);

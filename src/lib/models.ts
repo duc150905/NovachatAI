@@ -71,6 +71,14 @@ export type ModelChainLink = {
    * trước khi gửi (`localModelMessages`).
    */
   acceptsImages?: boolean;
+  /**
+   * Model này mặc định SUY NGHĨ THẦM trước khi trả lời, và phải bị tắt.
+   *
+   * Đo 15/12/2026 với qwen3:14b trên T4, cùng một câu hỏi ngắn: để mặc định thì
+   * 19,8 giây mới thấy chữ đầu tiên, tắt đi thì 1,3 giây. Chỉ bật cờ cho model
+   * không có bản `-instruct` riêng.
+   */
+  thinksByDefault?: boolean;
 };
 
 export type TierConfig = {
@@ -85,36 +93,39 @@ export type TierConfig = {
 };
 
 /**
- * Model tự host của bậc "local".
+ * Model tự host của bậc "local", chạy trên GPU T4 16GB thuê của Modal
+ * (deploy/modal/ollama_app.py). Đổi id ở đây thì phải đổi `MODELS` (và
+ * `PRELOAD_MODEL`) bên đó rồi chạy lại `pull`.
  *
- * Mỗi bậc tự host đặt tiêu đề bằng CHÍNH model vừa trả lời (xem route.ts),
- * không phải `qwen3:1.7b` nhỏ hơn: GPU 4GB của
- * máy chủ app chỉ chứa được MỘT model 4B mỗi lúc. Dùng model khác để đặt tên
- * thì Ollama phải đẩy model trả lời ra khỏi VRAM, nạp model kia vào (~6 giây
- * đo được), rồi tin nhắn kế tiếp lại nạp ngược lại.
+ * Chọn bằng số đo ngày 15/12/2026, không theo bảng xếp hạng:
+ *   qwen3:14b   20 token/giây, 11,7 GB VRAM với ngữ cảnh 16K.
+ *   qwen3.5:9b  25 token/giây, 6,1 GB, đọc được cả ảnh — nhưng viết hàm
+ *               debounce thiếu hẳn `cancel` và dùng từ tiếng Việt gượng hơn.
+ *
+ * Mỗi bậc tự host đặt tiêu đề bằng CHÍNH model vừa trả lời (xem route.ts): GPU
+ * chỉ chứa được MỘT model cỡ này mỗi lúc, gọi model khác để đặt tên là đẩy model
+ * vừa trả lời ra khỏi VRAM, và tin nhắn kế tiếp phải nạp lại (~9 giây).
  */
 const LOCAL_CHAT_MODEL: ModelChainLink = {
-  id: "qwen3:4b-instruct",
+  id: "qwen3:14b",
   provider: "ollama",
-  name: "Qwen3 4B Instruct",
+  name: "Qwen3 14B",
+  thinksByDefault: true,
 };
 
 /**
  * Model nhìn được ảnh, dùng chung cho cả hai bậc tự host.
  *
- * PHẢI là tag `-instruct`. Tag mặc định `qwen3-vl:4b` là bản "thinking": đo
- * 27/11/2026 nó suy nghĩ thầm hàng nghìn ký tự, lờ đi `think: false`, và mất
- * 330 giây cho một tấm ảnh. Bản instruct đọc cùng tấm hoá đơn tiếng Việt chính
- * xác từng dấu trong 17 giây (8 giây là nạp model), 5 giây khi đã nạp sẵn.
+ * PHẢI là tag `-instruct`. Tag mặc định là bản "thinking": đo 27/11/2026 với bản
+ * 4B, nó lờ đi cả `think: false` và mất 330 giây cho một tấm ảnh.
  *
- * Chỉ nhận lượt CÓ ẢNH, không thay model chữ: nó nặng hơn (4,0 GB, 54% chạy
- * trên CPU với GPU 4GB) nên chat chữ chỉ ~16 token/giây so với ~29 của
- * qwen3:4b-instruct, và thỉnh thoảng viết sai một chữ tiếng Việt.
+ * Chỉ nhận lượt CÓ ẢNH. Đổi từ model chữ sang nó mất ~8–12 giây nạp VRAM (đo
+ * 15/12/2026), nên chỉ đổi khi thật sự cần nhìn.
  */
 const LOCAL_VISION_MODEL: ModelChainLink = {
-  id: "qwen3-vl:4b-instruct",
+  id: "qwen3-vl:8b-instruct",
   provider: "ollama",
-  name: "Qwen3 VL 4B Instruct",
+  name: "Qwen3 VL 8B Instruct",
   acceptsImages: true,
 };
 
@@ -175,15 +186,11 @@ export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
   // Model tự host qua Ollama. Không tốn hạn mức Google nên rate-limit.ts bỏ
   // qua bậc này (xem QuotaTier).
   //
-  // Chỉ MỘT mắt xích, và đó là chủ ý: chuỗi dự phòng của Gemini sinh ra để
-  // tránh model hết hạn mức, còn ở đây mọi model đều chạy trên cùng một máy —
-  // máy tắt thì mắt xích thứ hai cũng tắt theo.
-  //
-  // `qwen3:4b-instruct` chứ không phải `qwen3:4b`: bản sau "suy nghĩ" trước khi
-  // trả lời, chậm hơn hẳn trên GPU laptop. Model này CHỈ ĐỌC CHỮ: PDF được bóc
-  // thành chữ, còn lượt có ảnh chuyển sang `visionModel` (xem route.ts).
+  // Chỉ MỘT mắt xích, và đó là chủ ý: mọi model tự host chạy trên cùng một GPU,
+  // server chết thì mắt xích thứ hai cũng chết theo. Đường lui nằm ở route.ts:
+  // GPU không dậy được thì cả lượt chuyển sang bậc Nhanh (Gemini).
   local: {
-    label: "Cục bộ",
+    label: "Tự host",
     chain: [LOCAL_CHAT_MODEL],
     visionModel: LOCAL_VISION_MODEL,
   },
@@ -193,13 +200,10 @@ export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
   // hỏi về code.
   //
   // Đổi qua lại giữa hai bậc tự host thì Ollama phải nạp lại model vào VRAM
-  // (~6 giây cho lượt đầu sau khi đổi) — GPU 4GB chỉ chứa được một model.
-  //
-  // Đây là bản 3B, nhỏ hơn qwen3 4B và có ngữ cảnh 32K token thay vì 256K:
-  // giỏi viết và sửa code hơn, nhưng trò chuyện tiếng Việt kém hơn.
+  // (~9 giây cho lượt đầu sau khi đổi).
   "local-code": {
-    label: "Code cục bộ",
-    chain: [{ id: "qwen2.5-coder:3b", provider: "ollama", name: "Qwen2.5 Coder 3B" }],
+    label: "Code tự host",
+    chain: [{ id: "qwen2.5-coder:14b", provider: "ollama", name: "Qwen2.5 Coder 14B" }],
     // Ảnh chụp màn hình lỗi, sơ đồ... cũng là chuyện của người hỏi code.
     visionModel: LOCAL_VISION_MODEL,
   },
@@ -254,6 +258,10 @@ export function toModelTier(value: unknown): ModelTier {
  */
 const RETIRED_MODEL_NAMES: Record<string, string> = {
   "gemini-3.7-flash": "Gemini 3.7 Flash",
+  // Bộ model vừa GPU 4GB của laptop, dùng trước khi chuyển sang GPU thuê.
+  "qwen3:4b-instruct": "Qwen3 4B Instruct",
+  "qwen3-vl:4b-instruct": "Qwen3 VL 4B Instruct",
+  "qwen2.5-coder:3b": "Qwen2.5 Coder 3B",
 };
 
 /**

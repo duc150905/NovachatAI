@@ -79,7 +79,7 @@ const STEPS = [
 const TIER_NOTES: Record<ModelTier, string> = {
   fast: "Mặc định. Nhanh, tiết kiệm, hợp với hỏi đáp hằng ngày.",
   smart: "Cho câu hỏi khó hơn. Tự tra cứu web khi câu hỏi cần thông tin mới.",
-  local: "Chạy trên máy chủ riêng qua Ollama, không dùng hạn mức của Google.",
+  local: "Chạy trên GPU riêng qua Ollama. Lượt đầu có thể chờ khoảng 30 giây để GPU khởi động.",
   "local-code": "Mô hình tự host chuyên viết và sửa code.",
 };
 
