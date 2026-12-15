@@ -30,8 +30,8 @@ import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 import { messageSources } from "@/lib/message-sources";
-import { searchEntryPointFrom } from "@/lib/search-entry-point";
 import { needsWebSearch } from "@/lib/needs-web-search";
+import { attachWebResults, searchWeb, withWebSources } from "@/lib/web-search";
 import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
@@ -255,21 +255,7 @@ export async function POST(req: Request) {
     // Cả chuỗi cạn thì trả lỗi ngay tại đây — đây là đường báo lỗi DUY NHẤT còn
     // đặt được HTTP status, vì mọi lỗi sau khi streamText chạy đều xảy ra khi
     // header đã gửi đi rồi.
-    // Câu hỏi này có cần thông tin thay đổi theo thời gian không — quyết TRƯỚC
-    // khi chọn model, vì chính nó quyết định chọn model nào.
-    //
-    // Chỉ nhìn tin nhắn CUỐI của người dùng, không nhìn cả lịch sử: hỏi "giá
-    // vàng hôm nay" rồi hỏi tiếp "viết hàm sắp xếp" thì lượt sau không còn cần
-    // tra cứu nữa, mà quét cả lịch sử sẽ giữ nguyên trạng thái "đang tra cứu"
-    // tới hết cuộc trò chuyện.
-    const lastUserMessage = [...messages].reverse().find((message) => message.role === "user");
-    const lastUserMessageText = getMessageText(lastUserMessage);
-    const canTraCuu = needsWebSearch(lastUserMessageText);
-
-    // `preferSearch` chỉ SẮP LẠI thứ tự, không lọc bỏ mắt xích nào — model tra
-    // cứu được có thể đang bị cấm hoặc cạn hạn mức, và lúc đó thà một câu trả
-    // lời không nguồn còn hơn không có câu nào.
-    let selectedModel = await pickModel(modelTier, new Date(), { preferSearch: canTraCuu });
+    let selectedModel = await pickModel(modelTier);
     if (!selectedModel) {
       return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
     }
@@ -277,15 +263,6 @@ export async function POST(req: Request) {
     // Giữ Promise của lệnh ghi cooldown (nếu có) để onFinish bên dưới await được
     // — xem chú thích tại chỗ await để biết lý do.
     let cooldownWrite: Promise<unknown> | null = null;
-
-    /**
-     * Khối gợi ý tìm kiếm của lượt này, bắt được từ luồng để gửi kèm metadata.
-     *
-     * Cần biến ngoài vì nó tới ở part `finish-step` (nơi duy nhất mang
-     * `providerMetadata`) còn metadata thì phát ở part `finish`, muộn hơn một
-     * nhịp. Xem chú thích tại `messageMetadata` bên dưới.
-     */
-    let liveSearchEntryPoint: string | null = null;
 
     // Làm sạch File & chuyển Đổi Format Tin Nhắn Cho AI
     // Giữ lại file part khi nó là data URL hợp lệ HOẶC là một địa chỉ
@@ -370,6 +347,21 @@ export async function POST(req: Request) {
       }
     }
 
+    // Câu hỏi này có cần thông tin thay đổi theo thời gian không.
+    //
+    // Chỉ nhìn tin nhắn CUỐI của người dùng, không nhìn cả lịch sử: hỏi "giá
+    // vàng hôm nay" rồi hỏi tiếp "viết hàm sắp xếp" thì lượt sau không còn cần
+    // tra cứu nữa. Có tệp đính kèm thì câu hỏi là về tệp đó, không phải về web.
+    const lastUserMessageText = getMessageText(incoming);
+    const canTraCuu =
+      needsWebSearch(lastUserMessageText) && !incoming?.parts.some((part) => isFileUIPart(part));
+    const now = new Date();
+    // Bắt đầu tìm NGAY, chạy song song với lúc chờ GPU bên dưới. Không cần
+    // `.catch`: searchWeb không bao giờ ném lỗi.
+    const searchPromise = canTraCuu
+      ? searchWeb(lastUserMessageText, { now, signal: req.signal, userId: user.id })
+      : Promise.resolve([]);
+
     // Bậc tự host: chờ GPU dậy, không dậy được thì cả lượt này chuyển sang bậc
     // Nhanh. Đặt ở ĐÂY vì hai lý do:
     // - SAU khi đã ghi tin nhắn người dùng: khởi động nguội mất ~26 giây, đóng
@@ -414,38 +406,43 @@ export async function POST(req: Request) {
     // Thiếu bước này, ảnh nạp lên Storage sẽ tới model dưới dạng một địa chỉ
     // /api/attachments mà nó không mở được — tức là người dùng đính ảnh vào để
     // hỏi và nhận về một câu trả lời bịa.
-    const convertedMessages = await convertToModelMessages(
-      await inlineStoredFileParts(
-        applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
-        MAX_HISTORY_ATTACHMENT_BYTES,
-        // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
-        // đánh số, trang PDF có hình được chụp lại). Gemini nhận tệp gốc.
-        selectedModel.provider === "ollama"
-          ? { forLocalModel: { question: lastUserMessageText } }
-          : {}
-      )
+    const webResults = await searchPromise;
+    const convertedMessages = attachWebResults(
+      await convertToModelMessages(
+        await inlineStoredFileParts(
+          applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
+          MAX_HISTORY_ATTACHMENT_BYTES,
+          // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
+          // đánh số, trang PDF có hình được chụp lại). Gemini nhận tệp gốc.
+          selectedModel.provider === "ollama"
+            ? { forLocalModel: { question: lastUserMessageText } }
+            : {}
+        )
+      ),
+      webResults,
+      now
     );
     // Model THẬT SỰ trả lời lượt này. Ở bậc tự host, lượt có ảnh gần đây được
-    // chuyển sang model nhìn ảnh của bậc; mọi lượt khác giữ mắt xích đã chọn.
+    // chuyển sang model nhìn ảnh của bậc, lượt có kết quả tìm web chuyển sang
+    // `webModel` nếu bậc có khai; mọi lượt khác giữ mắt xích đã chọn.
     // Quyết SAU khi đã đổi định dạng: ảnh bóc ra từ một tệp Word cũng chỉ xuất
     // hiện ở đây, không có trong tin nhắn gốc.
     //
     // Từ đây trở xuống mọi chỗ dùng `activeModel`, không dùng `selectedModel`:
     // nhãn dưới câu trả lời, cột `model` trong DB và lượt đặt tiêu đề phải nói
     // đúng model đã viết ra câu trả lời.
-    const visionModel = MODEL_TIERS[modelTier].visionModel;
-    const activeModel =
-      selectedModel.provider === "ollama" && visionModel && hasRecentImage(convertedMessages)
-        ? visionModel
-        : selectedModel;
+    const { visionModel, webModel } = MODEL_TIERS[modelTier];
+    let activeModel = selectedModel;
+    if (selectedModel.provider === "ollama") {
+      if (visionModel && hasRecentImage(convertedMessages)) activeModel = visionModel;
+      else if (webModel && webResults.length > 0) activeModel = webModel;
+    }
 
-    // Lượt này CÓ tra cứu hay không — một biến duy nhất cho cả ba chỗ dùng tới
-    // nó: gắn tool, ghép lời dặn, và báo xuống client để hiện nhãn. Ba chỗ đó
-    // mà tính riêng thì sớm muộn sẽ lệch nhau, và nhãn sẽ nói dối.
-    const dangTraCuu = canTraCuu && activeModel.supportsSearch === true;
     // Dựng TRƯỚC khi lọc tin nhắn: với model tự host, độ dài của nó ăn vào cùng
     // ngân sách ngữ cảnh mà ảnh cần.
-    const systemPrompt = buildSystemPrompt(chatSession.customInstructions, { canSearch: dangTraCuu });
+    const systemPrompt = buildSystemPrompt(chatSession.customInstructions, {
+      web: canTraCuu ? { found: webResults.length > 0, now } : undefined,
+    });
 
     // Model tự host: thứ nó không đọc được (ảnh với model chữ, ảnh cũ, PDF
     // hỏng) đổi thành một dòng ghi chú, để nó biết có tệp mà nó không xem được
@@ -461,7 +458,13 @@ export async function POST(req: Request) {
     // Gọi AI Stream (streamText) & Cấu hình
 
     const result = streamText({
-      model: languageModelFor(activeModel),
+      // Mọi bậc tìm web theo cùng một cách (web-search.ts). ĐỪNG gắn lại tool
+      // `google_search`: gói miễn phí trả 429 cho nó ở mọi model Gemini đang
+      // dùng, và `recordCooldown` đọc 429 đó thành "model này hỏng".
+      model:
+        webResults.length > 0
+          ? withWebSources(languageModelFor(activeModel), webResults)
+          : languageModelFor(activeModel),
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -473,18 +476,7 @@ export async function POST(req: Request) {
       messages: modelMessages,
       // Prompt gốc và luật ghép lời dặn riêng nằm ở @/lib/system-prompt —
       // tách ra vì phần ghép có luật riêng và đáng được kiểm bằng test.
-      // Lời dặn về tìm kiếm chỉ ghép vào khi model THẬT SỰ được gắn tool ngay
-      // bên dưới — hai chỗ này phải luôn cùng một điều kiện.
       system: systemPrompt,
-      // Tìm kiếm web. Model TỰ QUYẾT khi nào cần tra cứu — không có nút bật/tắt.
-      //
-      // CÓ ĐIỀU KIỆN, và điều kiện này là thứ giữ cho app sống: chỉ
-      // `gemini-2.5-flash` có hạn mức Search grounding (xem `supportsSearch`
-      // trong models.ts). Gửi tool cho một model họ Gemini 3.x thì lượt nào
-      // cũng 429, `recordCooldown` đọc 429 thành "model này hỏng" rồi cấm lần
-      // lượt từng mắt xích cho tới khi cạn chuỗi — người dùng nhận
-      // ALL_MODELS_EXHAUSTED. Một dòng `tools:` vô điều kiện làm sập cả app.
-      ...(dangTraCuu ? { tools: { google_search: google.tools.googleSearch({}) } } : {}),
     });
 
     // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
@@ -515,25 +507,10 @@ export async function POST(req: Request) {
         // vậy dựa trên điều server BIẾT, không phải đoán theo thời gian như bản
         // đầu — bản đó hiện nhầm với mọi câu trả lời chậm.
         //
-        // Khối gợi ý tìm kiếm thì đi kèm `finish`, không qua part riêng: nó chỉ
-        // nằm trong `providerMetadata`, mà thứ đó tới ở `finish-step` — sớm hơn
-        // `finish` một nhịp. Bắt tại đó rồi phát CÙNG `model`, để mỗi loại
-        // metadata chỉ phát đúng một lần; phát `model` ở hai chỗ thì kết quả
-        // phụ thuộc cách SDK trộn hai object, thứ không có gì bảo đảm.
-        //
-        // Không có nhánh `finish-step` thì khối gợi ý chỉ hiện sau khi tải lại
-        // trang — vắng mặt đúng lúc người dùng đang đọc câu trả lời vừa xong.
         messageMetadata: ({ part }) => {
-          if (part.type === "start") return { searching: dangTraCuu };
-          if (part.type === "finish-step") {
-            liveSearchEntryPoint = searchEntryPointFrom(part.providerMetadata);
-            return undefined;
-          }
-          if (part.type !== "finish") return undefined;
-          return {
-            model: activeModel.id,
-            ...(liveSearchEntryPoint ? { searchEntryPoint: liveSearchEntryPoint } : {}),
-          };
+          if (part.type === "start") return { searching: webResults.length > 0 };
+          if (part.type === "finish") return { model: activeModel.id };
+          return undefined;
         },
 
         // BẮT BUỘC. Mặc định của SDK là `false`, và thiếu dòng này thì model
@@ -605,21 +582,6 @@ export async function POST(req: Request) {
             const responseText = getMessageText(responseMessage);
             const responseAttachments = getMessageAttachments(responseMessage, user.id, new Map());
 
-            // Khối gợi ý tìm kiếm KHÔNG đi theo đường của nguồn. Nguồn xuống
-            // client dưới dạng part `source-url` nhờ `sendSources`, còn khối này
-            // chỉ nằm trong providerMetadata của kết quả streamText — không có
-            // part nào mang nó đi, nên phải đọc riêng ở đây.
-            //
-            // `.catch` KHÔNG tuỳ chọn: trên nhánh 429 → MODEL_EXHAUSTED promise
-            // này reject, và một unhandled rejection ở runtime serverless có thể
-            // giết tiến trình trước khi lệnh ghi bên dưới chạm được database —
-            // đúng cái bẫy mà `await cooldownWrite` phía trên đã phải xử lý.
-            // `Promise.resolve` bọc ngoài vì `providerMetadata` là PromiseLike,
-            // không phải Promise thật — nó không có `.catch`.
-            const providerMeta = await Promise.resolve(result.providerMetadata).catch(
-              () => undefined
-            );
-
             if (responseText || responseAttachments) {
               await db
                 .insert(dbMessages)
@@ -630,7 +592,6 @@ export async function POST(req: Request) {
                   content: responseText,
                   attachments: responseAttachments,
                   sources: messageSources(responseMessage),
-                  searchEntryPoint: searchEntryPointFrom(providerMeta),
                   model: activeModel.id,
                 })
                 .onConflictDoNothing();

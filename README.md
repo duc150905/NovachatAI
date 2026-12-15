@@ -43,6 +43,7 @@ Trợ lý AI trò chuyện, viết bằng Next.js 16 và Gemini. Chat theo thờ
 
 - Chat theo thời gian thực, chữ hiện dần khi model trả lời
 - **Chọn mức chất lượng model**, có chuỗi dự phòng khi hết hạn mức
+- **Tra cứu web có nguồn** ở mọi mức, cho câu hỏi về giá cả, tin tức, thời tiết, phiên bản mới
 - Đính kèm ảnh
 - Sửa tin nhắn cũ, tạo lại câu trả lời
 - Thích / không thích kèm lý do
@@ -106,6 +107,7 @@ cp .env.example .env.local
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | cùng chỗ trên |
 | `DATABASE_URL` | Supabase → Connection String |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | [Google AI Studio](https://aistudio.google.com/) |
+| `TAVILY_API_KEY` | [Tavily](https://app.tavily.com), miễn phí 1.000 lượt/tháng. Bỏ trống thì app không tra cứu web |
 | `NEXT_PUBLIC_SITE_URL` | địa chỉ công khai, dùng cho thẻ Open Graph. Bỏ trống khi chạy máy |
 
 Chạy migration rồi bật server:

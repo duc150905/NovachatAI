@@ -18,10 +18,10 @@ import { isOwner } from "./owner";
  * HAI QUỸ RIÊNG BIỆT, KHÔNG PHẢI MỘT. Hạn mức Gemini tính theo từng model:
  *
  *   Bậc Nhanh      = 500 + 500 = 1.000 lượt/ngày (hai model Flash-Lite)
- *   Bậc Thông minh = 4 x 20    =    80 lượt/ngày (bốn model Flash)
+ *   Bậc Thông minh = 2 x 20    =    40 lượt/ngày (hai model Flash)
  *
  * Một trần chung cho cả hai là sai hình dạng: người dùng bậc Thông minh giết
- * sạch 80 lượt của mọi người trong khi bộ đếm chung mới nhích 80/1080 và chưa
+ * sạch 40 lượt của mọi người trong khi bộ đếm chung mới nhích 40/1040 và chưa
  * chạm trần nào. Nên mỗi bậc có bộ đếm riêng.
  *
  * ĐẶT TIÊU ĐỀ LUÔN TRỪ VÀO QUỸ NHANH, kể cả khi người dùng đang ở bậc Thông
@@ -32,7 +32,9 @@ import { isOwner } from "./owner";
 const DEFAULTS = {
   userDaily: { fast: 90, smart: 5 },
   ownerDaily: { fast: 100, smart: 15 },
-  appDaily: { fast: 800, smart: 45 },
+  // Trần Thông minh hạ từ 45 xuống 20 khi bậc này mất hai model (80 → 40 lượt).
+  // Chủ app đếm riêng (15) nên tổng là 35, còn chừa lại 5.
+  appDaily: { fast: 800, smart: 20 },
   appHourly: { fast: 200, smart: 12 },
 } as const;
 

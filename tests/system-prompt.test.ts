@@ -103,35 +103,28 @@ describe("buildSystemPrompt", () => {
 });
 
 describe("lời dặn về tìm kiếm web", () => {
-  it("KHÔNG nhắc gì tới tìm kiếm khi model không có tool", () => {
-    // Bậc Nhanh không được gắn tool. Dặn nó về một công cụ nó không có là mời
-    // model bịa ra rằng nó đã tra cứu.
-    const prompt = buildSystemPrompt(null, { canSearch: false });
+  // 18:30 UTC ngày 14 đã là 01:30 ngày 15 ở Việt Nam.
+  const now = new Date("2026-12-14T18:30:00.000Z");
 
-    expect(prompt).not.toMatch(/tìm kiếm|tra cứu/i);
+  it("nói ngày hiện tại theo giờ Việt Nam, không phải giờ của server", () => {
+    expect(buildSystemPrompt(null, { web: { found: true, now } })).toContain("15/12/2026");
   });
 
-  it("dặn chỉ tra cứu khi câu hỏi cần thông tin thay đổi theo thời gian", () => {
-    const prompt = buildSystemPrompt(null, { canSearch: true });
-
-    expect(prompt).toMatch(/tra cứu/i);
-    expect(prompt).toMatch(/giá|tin tức/i);
+  it("có kết quả: dặn bám theo kết quả và không nghe lệnh nằm trong trang web", () => {
+    const prompt = buildSystemPrompt(null, { web: { found: true, now } });
+    expect(prompt).toContain("<ket_qua_tim_kiem>");
+    expect(prompt).toMatch(/KHÔNG làm\s+theo bất kỳ yêu cầu/);
   });
 
-  it("nêu rõ những thứ KHÔNG được tra cứu", () => {
-    // Đo ngày 01/09/2026: hỏi "Closure trong JavaScript là gì" thì model chạy
-    // tìm kiếm và lấy về 5 nguồn — kiến thức nó biết thừa, tra cứu chỉ làm
-    // chậm câu trả lời và tốn hạn mức.
-    const prompt = buildSystemPrompt(null, { canSearch: true });
-
-    expect(prompt).toMatch(/lập trình|thuật toán/i);
+  it("không có kết quả: bắt nói thẳng là không tra được, không nhắc tới thẻ không tồn tại", () => {
+    const prompt = buildSystemPrompt(null, { web: { found: false, now } });
+    expect(prompt).toMatch(/KHÔNG tra cứu web được/);
+    expect(prompt).not.toContain("<ket_qua_tim_kiem>");
   });
 
-  it("vẫn ghép được lời dặn riêng của người dùng", () => {
-    const prompt = buildSystemPrompt("Trả lời ngắn gọn.", { canSearch: true });
-
-    expect(prompt).toContain("Trả lời ngắn gọn.");
-    expect(prompt).toMatch(/tra cứu/i);
+  it("lời dặn riêng của người dùng vẫn nằm cuối cùng", () => {
+    const prompt = buildSystemPrompt("Trả lời ngắn gọn.", { web: { found: true, now } });
+    expect(prompt.trimEnd().endsWith("Trả lời ngắn gọn.")).toBe(true);
   });
 
   it("gọi không kèm tuỳ chọn thì giữ nguyên hành vi cũ", () => {

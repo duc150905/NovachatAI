@@ -462,7 +462,7 @@ export default function ChatMessages({
                     className="ml-1.5 text-[13px]"
                     style={{ color: "var(--nc-sidebar-muted)" }}
                   >
-                    Đang tìm kiếm trên web
+                    Đang đọc kết quả tìm kiếm trên web
                   </span>
                 )}
                 {selfHosted && status === "submitted" && <GpuStartingLabel />}
