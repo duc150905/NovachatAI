@@ -20,7 +20,7 @@ import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models
 import { hasRecentImage, languageModelFor, localModelMessages, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
-import { checkAndConsume, type RateLimitDecision } from "@/lib/rate-limit";
+import { checkAndConsume, consumeLocalTurn, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
@@ -31,7 +31,7 @@ import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes
 import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
-import { attachWebResults, searchWeb, withWebSources } from "@/lib/web-search";
+import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
 import { logError } from "@/lib/error-log";
 
 export const runtime = "nodejs";
@@ -234,12 +234,11 @@ export async function POST(req: Request) {
     // request này tốn mấy lượt, và TRƯỚC pickModel vì không có lý do gì đi chọn
     // model cho một request sắp bị từ chối.
     //
-    // Các bậc tự host không đi qua đây: chúng chạy trên GPU của chủ app, không tiêu
-    // hạn mức Google nào, nên không có quỹ nào để đếm. Đặt tiêu đề cũng luôn
-    // được phép vì lượt đó cũng chạy trên cùng máy.
+    // Các bậc tự host có trần RIÊNG: chúng không tiêu hạn mức Google, nhưng tiêu
+    // tiền thuê GPU, và GPU đó chỉ trả lời được hai người cùng lúc.
     let rateLimit: RateLimitDecision = isQuotaTier(modelTier)
       ? await checkAndConsume(user.id, modelTier, willGenerateTitle)
-      : { allowed: true, titleGranted: true };
+      : await consumeLocalTurn(user.id, modelTier, willGenerateTitle);
     if (!rateLimit.allowed) {
       return new Response(
         formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
@@ -356,9 +355,13 @@ export async function POST(req: Request) {
     const canTraCuu =
       needsWebSearch(lastUserMessageText) && !incoming?.parts.some((part) => isFileUIPart(part));
     const now = new Date();
+    // Hết lượt tìm thì coi như tìm không ra: vẫn trả lời, và model được dặn nói
+    // rõ là không tra cứu được.
+    const canSearch =
+      canTraCuu && (await consumeWebSearch(user.id, searchCredits(lastUserMessageText), now));
     // Bắt đầu tìm NGAY, chạy song song với lúc chờ GPU bên dưới. Không cần
     // `.catch`: searchWeb không bao giờ ném lỗi.
-    const searchPromise = canTraCuu
+    const searchPromise = canSearch
       ? searchWeb(lastUserMessageText, { now, signal: req.signal, userId: user.id })
       : Promise.resolve([]);
 

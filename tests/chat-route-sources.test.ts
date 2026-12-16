@@ -161,6 +161,28 @@ describe("câu hỏi cần thông tin mới", () => {
   });
 });
 
+describe("hết lượt tìm web trong ngày", () => {
+  it("không gọi Tavily nữa nhưng vẫn trả lời, và model được dặn là không tra được", async () => {
+    vi.stubEnv("RATE_LIMIT_WEB_USER_DAILY", "1");
+    await chat("fast", SEARCH_QUESTION);
+    tavily.mockClear();
+
+    // Đổi bậc cũng không lách được: trần tính chung cho cả bốn bậc.
+    const { body } = await chat("local", SEARCH_QUESTION);
+    expect(tavily).not.toHaveBeenCalled();
+    expect(body).toContain("135 triệu");
+    expect(received.prompt).toContain("KHÔNG tra cứu web được");
+  });
+
+  it("câu cần tin mới tốn 2 credit của cả app, đúng số lượt gọi Tavily", async () => {
+    vi.stubEnv("RATE_LIMIT_WEB_APP_DAILY", "3");
+    await chat("fast", SEARCH_QUESTION);
+    expect(tavily).toHaveBeenCalledTimes(2);
+    await chat("fast", SEARCH_QUESTION);
+    expect(tavily).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("câu hỏi không cần tìm web", () => {
   it("không gọi Tavily và không nhắc tới tìm kiếm", async () => {
     const { body, answer } = await chat("smart", CODE_QUESTION);
