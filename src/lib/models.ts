@@ -19,7 +19,7 @@ export type ModelTier = "fast" | "smart" | "local" | "local-code";
 
 /** Mọi bậc chạy trên Ollama. Thêm bậc tự host mới thì thêm vào đây. */
 const LOCAL_TIERS = ["local", "local-code"] as const;
-type LocalTier = (typeof LOCAL_TIERS)[number];
+export type LocalTier = (typeof LOCAL_TIERS)[number];
 
 /**
  * Những bậc tiêu hạn mức của Google, tức những bậc mà `rate-limit.ts` đếm.

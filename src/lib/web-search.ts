@@ -134,6 +134,11 @@ export function mergeLatest(results: WebResult[]): WebResult[] {
     .sort((a, b) => (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0));
 }
 
+/** Số credit Tavily mà `searchWeb` sẽ tiêu cho câu này: câu cần tin mới tìm hai lượt. */
+export function searchCredits(question: string): number {
+  return needsLatestDays(question) ? 2 : 1;
+}
+
 /**
  * Tìm web cho một câu hỏi. KHÔNG BAO GIỜ ném lỗi: hỏng, hết credit hay thiếu
  * khoá đều trả mảng rỗng, và lượt chat vẫn chạy tiếp không có kết quả tìm kiếm.

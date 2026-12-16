@@ -1,7 +1,7 @@
 import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
-import type { QuotaTier } from "./models";
+import type { LocalTier, ModelTier, QuotaTier } from "./models";
 import type { RateLimitReason } from "./rate-limit-notice";
 import { isOwner } from "./owner";
 
@@ -36,6 +36,14 @@ const DEFAULTS = {
   // Chủ app đếm riêng (15) nên tổng là 35, còn chừa lại 5.
   appDaily: { fast: 800, smart: 20 },
   appHourly: { fast: 200, smart: 12 },
+  // GPU tự thuê, tính tiền theo thời gian chạy. Hai bậc tự host dùng CHUNG một
+  // GPU nên dùng chung một trần.
+  localUserDaily: 60,
+  localUserMinute: 6,
+  // Tavily: 1.000 credit/tháng cho cả app. Trần mỗi người tính theo LẦN tìm,
+  // trần toàn app tính theo CREDIT (một lần tìm tốn 1 hoặc 2).
+  webUserDaily: 30,
+  webAppDaily: 100,
 } as const;
 
 /**
@@ -132,7 +140,7 @@ export type RateLimitDecision =
   | {
       allowed: false;
       reason: RateLimitReason;
-      tier: QuotaTier;
+      tier: ModelTier;
       /**
        * Bậc còn lại có nhận được ĐÚNG request này không — null nghĩa là không,
        * đừng mời người dùng đổi sang.
@@ -145,24 +153,8 @@ export type RateLimitDecision =
       alternative: QuotaTier | null;
     };
 
-/**
- * Kiểm tra rồi cộng dồn. Trả về quyết định cho MỘT request.
- *
- * Phải gọi SAU khi đã kiểm quyền sở hữu đoạn chat: chỉ tới lúc đó mới biết đoạn
- * chat còn mang tên mặc định hay không, tức là mới tính được giá của request.
- *
- * Đọc trước rồi mới ghi, KHÔNG phải cộng-rồi-kiểm. Hai request đồng thời có thể
- * cùng đọc được một giá trị cũ và cùng lọt qua — chấp nhận được, vì RPM đỉnh đo
- * được là 5 và phần dự phòng 10% nuốt trọn sai số đó. Đổi lại, một request bị
- * chặn KHÔNG làm bộ đếm phình lên, nên ai đó bấm liên tục vào tường cũng không
- * đẩy được người khác ra.
- */
-export async function checkAndConsume(
-  userId: string,
-  tier: QuotaTier,
-  willGenerateTitle: boolean,
-  now: Date = new Date()
-): Promise<RateLimitDecision> {
+/** Đọc bộ đếm của cả hai bậc Gemini, kèm phép thử một request — CHƯA cộng gì. */
+async function readQuota(userId: string, now: Date) {
   const day = quotaDay(now);
   const hour = quotaHour(now);
   const owner = isOwner(userId);
@@ -196,21 +188,16 @@ export async function checkAndConsume(
     return touched;
   }
 
-  const otherTier: QuotaTier = tier === "fast" ? "smart" : "fast";
-
   // Đọc bộ đếm của CẢ HAI bậc trong một lượt, dù request chỉ tiêu một bậc: khi
   // bậc này chạm trần, câu thông báo cần biết bậc kia có thật sự còn chỗ hay
   // không trước khi mời người dùng đổi sang. Sáu khoá thay vì ba trong cùng một
   // câu SELECT rẻ hơn nhiều so với một vòng gọi database thứ hai — và rẻ hơn
   // hẳn so với việc chỉ người dùng sang một cái tường khác.
-  const allKeys = [
-    ...new Set(
-      [tier, otherTier]
-        .flatMap((t) => [callCost(t, true), callCost(t, false)])
-        .flatMap((cost) => keysFor(cost))
-        .map((row) => row.key)
-    ),
-  ];
+  const allKeys = (["fast", "smart"] as const).flatMap((t) => [
+    keyFor.user(t),
+    keyFor.appDay(t),
+    keyFor.appHour(t),
+  ]);
 
   const rows = await db
     .select({ key: usageCounters.key, count: usageCounters.count })
@@ -246,7 +233,10 @@ export async function checkAndConsume(
    * chuyện chỉ vì thiếu chỗ cho một cái tên — mà cái tên thì đã có sẵn đường
    * lui không tốn lượt gọi nào.
    */
-  function attempt(t: QuotaTier): { cost: Cost; titleGranted: boolean } | RateLimitReason {
+  function attempt(
+    t: QuotaTier,
+    willGenerateTitle: boolean
+  ): { cost: Cost; titleGranted: boolean } | RateLimitReason {
     if (willGenerateTitle) {
       const withTitle = callCost(t, true);
       if (verdict(withTitle) === null) return { cost: withTitle, titleGranted: true };
@@ -256,12 +246,36 @@ export async function checkAndConsume(
     return reason ?? { cost: withoutTitle, titleGranted: false };
   }
 
-  const result = attempt(tier);
+  return { attempt, keysFor };
+}
+
+/**
+ * Kiểm tra rồi cộng dồn. Trả về quyết định cho MỘT request.
+ *
+ * Phải gọi SAU khi đã kiểm quyền sở hữu đoạn chat: chỉ tới lúc đó mới biết đoạn
+ * chat còn mang tên mặc định hay không, tức là mới tính được giá của request.
+ *
+ * Đọc trước rồi mới ghi, KHÔNG phải cộng-rồi-kiểm. Hai request đồng thời có thể
+ * cùng đọc được một giá trị cũ và cùng lọt qua — chấp nhận được, vì RPM đỉnh đo
+ * được là 5 và phần dự phòng 10% nuốt trọn sai số đó. Đổi lại, một request bị
+ * chặn KHÔNG làm bộ đếm phình lên, nên ai đó bấm liên tục vào tường cũng không
+ * đẩy được người khác ra.
+ */
+export async function checkAndConsume(
+  userId: string,
+  tier: QuotaTier,
+  willGenerateTitle: boolean,
+  now: Date = new Date()
+): Promise<RateLimitDecision> {
+  const { attempt, keysFor } = await readQuota(userId, now);
+  const otherTier: QuotaTier = tier === "fast" ? "smart" : "fast";
+
+  const result = attempt(tier, willGenerateTitle);
   if (typeof result === "string") {
     // Chỉ mời đổi bậc khi bậc kia THẬT SỰ nhận được request này — kể cả sau khi
     // đã hạ cấp. Đây là lý do phép thử chạy qua `attempt` chứ không phải chỉ
     // hỏi "bậc kia còn lượt không".
-    const alternative = typeof attempt(otherTier) === "string" ? null : otherTier;
+    const alternative = typeof attempt(otherTier, willGenerateTitle) === "string" ? null : otherTier;
     const reason = result;
     return { allowed: false, reason, tier, alternative };
   }
@@ -284,4 +298,70 @@ export async function checkAndConsume(
   `);
 
   return { allowed: true, titleGranted: result.titleGranted };
+}
+
+/**
+ * Cộng `amount` vào một bộ đếm nếu còn chỗ. Trả false, và không cộng gì, nếu hết.
+ *
+ * Kiểm và cộng trong MỘT câu lệnh, khác với `checkAndConsume`: trần phút sinh ra
+ * để chặn script gửi dồn, mà gửi dồn chính là lúc "đọc rồi mới ghi" để lọt.
+ */
+async function tryConsume(key: string, amount: number, limit: number): Promise<boolean> {
+  if (amount > limit) return false;
+  const rows = await db
+    .insert(usageCounters)
+    .values({ key, count: amount })
+    .onConflictDoUpdate({
+      target: usageCounters.key,
+      set: { count: sql`${usageCounters.count} + ${amount}`, updatedAt: new Date() },
+      setWhere: sql`${usageCounters.count} + ${amount} <= ${limit}`,
+    })
+    .returning({ count: usageCounters.count });
+  return rows.length > 0;
+}
+
+/**
+ * Trần cho hai bậc tự host. Không đụng tới hạn mức Google, nên lượt đặt tiêu đề
+ * (chạy trên chính GPU đó) không tính riêng.
+ *
+ * Chủ app KHÔNG được miễn: đây là tiền thuê GPU, và chính chủ app trả.
+ */
+export async function consumeLocalTurn(
+  userId: string,
+  tier: LocalTier,
+  willGenerateTitle: boolean,
+  now: Date = new Date()
+): Promise<RateLimitDecision> {
+  const minute = now.toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
+  // Trần phút trước: lượt bị chặn vì gửi nhanh không được ăn vào trần ngày.
+  const minuteLimit = envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute);
+  if (!(await tryConsume(`u:${userId}:local:m:${minute}`, 1, minuteLimit))) {
+    return { allowed: false, reason: "user-minute", tier, alternative: null };
+  }
+
+  const dayLimit = envInt("RATE_LIMIT_LOCAL_USER_DAILY", DEFAULTS.localUserDaily);
+  if (await tryConsume(`u:${userId}:local:${quotaDay(now)}`, 1, dayLimit)) {
+    return { allowed: true, titleGranted: true };
+  }
+
+  const { attempt } = await readQuota(userId, now);
+  const alternative =
+    (["fast", "smart"] as const).find((t) => typeof attempt(t, willGenerateTitle) !== "string") ?? null;
+  return { allowed: false, reason: "user-daily", tier, alternative };
+}
+
+/**
+ * Lượt này có được tìm web không. false thì vẫn trả lời, chỉ là không tra cứu.
+ *
+ * Trần mỗi người xét trước: người đã hết lượt không được ăn vào phần của cả app.
+ */
+export async function consumeWebSearch(
+  userId: string,
+  credits: number,
+  now: Date = new Date()
+): Promise<boolean> {
+  const day = quotaDay(now);
+  const userLimit = envInt("RATE_LIMIT_WEB_USER_DAILY", DEFAULTS.webUserDaily);
+  if (!(await tryConsume(`u:${userId}:web:${day}`, 1, userLimit))) return false;
+  return tryConsume(`a:web:${day}`, credits, envInt("RATE_LIMIT_WEB_APP_DAILY", DEFAULTS.webAppDaily));
 }

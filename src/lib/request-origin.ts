@@ -67,3 +67,24 @@ export function resolveRequestOrigin({
   const trusted = host === siteHost || host.endsWith(".vercel.app");
   return trusted ? candidate : siteUrl;
 }
+
+/**
+ * Đường dẫn nội bộ để tới sau khi đăng nhập; thứ gì trỏ ra ngoài thì về /chat.
+ *
+ * `next` nằm trên URL nên ai cũng sửa được, và nó được ghép thẳng sau origin:
+ * `next=@evil.com` thành `https://site@evil.com`, tức là evil.com.
+ *
+ * Để `URL` phân giải rồi so origin, không tự dò chuỗi: trình duyệt coi `\` như
+ * `/` và bỏ qua tab, xuống dòng, nên tự dò rất dễ sót.
+ */
+export function safeNextPath(next: string | null): string {
+  const fallback = "/chat";
+  if (!next?.startsWith("/")) return fallback;
+  try {
+    const base = "http://internal.invalid";
+    const url = new URL(next, base);
+    return url.origin === base ? url.pathname : fallback;
+  } catch {
+    return fallback;
+  }
+}

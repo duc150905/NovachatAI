@@ -1,5 +1,5 @@
-import { MODEL_TIERS } from "./models";
-import type { QuotaTier } from "./models";
+import { isQuotaTier, MODEL_TIERS } from "./models";
+import type { ModelTier, QuotaTier } from "./models";
 
 /**
  * Định dạng dây dẫn giữa route chat và giao diện khi một lượt bị chặn vì trần,
@@ -15,14 +15,14 @@ import type { QuotaTier } from "./models";
  * thật.
  */
 
-export type RateLimitReason = "user-daily" | "app-daily" | "app-hourly";
+export type RateLimitReason = "user-daily" | "user-minute" | "app-daily" | "app-hourly";
 
 /** "none" chứ không phải chuỗi rỗng: chuỗi rỗng làm regex bên dưới mơ hồ. */
 type Alternative = QuotaTier | "none";
 
 export function formatRateLimited(
   reason: RateLimitReason,
-  tier: QuotaTier,
+  tier: ModelTier,
   alternative: QuotaTier | null
 ): string {
   const alt: Alternative = alternative ?? "none";
@@ -31,16 +31,16 @@ export function formatRateLimited(
 
 export function parseRateLimited(errorMessage: string): {
   reason: RateLimitReason;
-  tier: QuotaTier;
+  tier: ModelTier;
   alternative: QuotaTier | null;
 } | null {
   const match = errorMessage.match(
-    /RATE_LIMITED:(user-daily|app-daily|app-hourly):(fast|smart):(fast|smart|none)/
+    /RATE_LIMITED:(user-daily|user-minute|app-daily|app-hourly):(fast|smart|local|local-code):(fast|smart|none)/
   );
   if (!match) return null;
   return {
     reason: match[1] as RateLimitReason,
-    tier: match[2] as QuotaTier,
+    tier: match[2] as ModelTier,
     alternative: match[3] === "none" ? null : (match[3] as QuotaTier),
   };
 }
@@ -63,13 +63,23 @@ export function parseRateLimited(errorMessage: string): {
  */
 export function rateLimitNotice(
   reason: RateLimitReason,
-  tier: QuotaTier,
+  tier: ModelTier,
   alternative: QuotaTier | null
 ): string {
   // Lấy nhãn từ MODEL_TIERS để câu thông báo không tự khai lại tên bậc — đổi
   // tên bậc trong menu mà quên chỗ này thì hai nơi gọi cùng một thứ bằng hai
   // cái tên.
-  const name = MODEL_TIERS[tier].label;
+  //
+  // Hai bậc tự host chung một trần, nên phải nêu cả hai: chỉ nói "hết Nova" là
+  // đẩy người ta sang Nova Code, vốn cũng đã hết.
+  const name = isQuotaTier(tier)
+    ? MODEL_TIERS[tier].label
+    : `${MODEL_TIERS.local.label} và ${MODEL_TIERS["local-code"].label}`;
+
+  if (reason === "user-minute") {
+    return "Bạn gửi hơi nhanh. Chờ khoảng một phút rồi thử lại nhé.";
+  }
+
   const hint = alternative
     ? ` Đổi sang mức ${MODEL_TIERS[alternative].label} để trò chuyện tiếp.`
     : " Hẹn gặp lại bạn vào ngày mai.";

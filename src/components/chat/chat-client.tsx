@@ -423,7 +423,8 @@ export default function ChatClient({
               Chạm trần lượt cũng vậy — và ở đây nút còn tai hại hơn: mỗi lần bấm
               là một request nữa đâm vào đúng cái trần đó. Việc cần làm là đổi bậc
               hoặc quay lại sau, không phải bấm lại. */}
-          {!rateLimited &&
+          {/* Trần phút tự mở lại ngay, nên vẫn cho thử lại. */}
+          {(!rateLimited || rateLimited.reason === "user-minute") &&
             !error.message.includes("ATTACHMENTS_TOO_LARGE") &&
             !error.message.includes("ALL_MODELS_EXHAUSTED") && (
             <button

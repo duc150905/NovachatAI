@@ -78,6 +78,11 @@ async function postChat(chatId: string, tier: string, messages: unknown[]) {
   );
 }
 
+/** Bộ đếm của quỹ Gemini; bậc tự host có bộ đếm riêng mang chữ ":local:". */
+async function googleCounters() {
+  return (await testDb.select().from(usageCounters)).filter((row) => /:(fast|smart):/.test(row.key));
+}
+
 const textOnly = [{ id: "u1", role: "user", parts: [{ type: "text", text: "Xin chào" }] }];
 
 beforeAll(async () => {
@@ -105,10 +110,20 @@ describe("POST /api/chat — bậc local", () => {
     expect(captured.modelId).toBe(MODEL_TIERS[tier as "local" | "local-code"].chain[0].id);
   });
 
-  it("bậc local-code cũng không cộng vào bộ đếm, kể cả lượt đặt tiêu đề", async () => {
+  it("bậc local-code cũng không cộng vào bộ đếm Google, kể cả lượt đặt tiêu đề", async () => {
     const chatId = await seedChat(USER_A, DEFAULT_CHAT_TITLE);
     await postChat(chatId, "local-code", textOnly);
-    expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+    expect(await googleCounters()).toHaveLength(0);
+  });
+
+  it("gửi dồn quá trần phút: 429 với đúng lý do, model không bị gọi", async () => {
+    vi.stubEnv("RATE_LIMIT_LOCAL_USER_MINUTE", "0");
+    const chatId = await seedChat(USER_A);
+    const res = await postChat(chatId, "local", textOnly);
+    vi.unstubAllEnvs();
+    expect(res.status).toBe(429);
+    expect(await res.text()).toBe("RATE_LIMITED:user-minute:local:none");
+    expect(captured.modelId).toBeNull();
   });
 
   // Đoạn chat còn tên mặc định nên lượt này kèm cả lượt đặt tiêu đề — thứ mà
@@ -116,7 +131,7 @@ describe("POST /api/chat — bậc local", () => {
   it("không cộng gì vào bộ đếm hạn mức Google, kể cả lượt đặt tiêu đề", async () => {
     const chatId = await seedChat(USER_A, DEFAULT_CHAT_TITLE);
     await postChat(chatId, "local", textOnly);
-    expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+    expect(await googleCounters()).toHaveLength(0);
   });
 
   it("vẫn đếm như cũ ở bậc Gemini — đối chứng cho bài trên", async () => {
@@ -249,7 +264,7 @@ describe("POST /api/chat — bậc local", () => {
       await postChat(chatId, "local", textOnly);
       expect(captured.modelId).toBeNull();
       expect(await testDb.select().from(messages)).toHaveLength(1);
-      expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+      expect(await googleCounters()).toHaveLength(0);
     });
   });
 });
