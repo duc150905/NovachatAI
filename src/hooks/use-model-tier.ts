@@ -13,7 +13,7 @@ export const MODEL_TIER_STORAGE_KEY = "model_tier";
  * bị động theo thứ tự khai báo trong CÙNG một lượt — effect đọc localStorage
  * chạy trước, gọi setTier("smart") chỉ XẾP LỊCH một lần render lại, KHÔNG làm
  * mới closure của các effect đứng sau nó trong cùng lượt đó. Effect tự gửi tin
- * nhắn đầu (khi vào /chat?prompt=...) đứng sau, và closure của nó vẫn đang giữ
+ * nhắn đầu (bàn giao từ trang /chat) đứng sau, và closure của nó vẫn đang giữ
  * `tier` từ lần render lúc mount — tức DEFAULT_TIER. Nó gọi submitText() với
  * giá trị cũ, đặt didSendInitialPrompt.current = true, rồi lượt render lại (đã
  * có tier đúng) không bao giờ gửi lại tin đó nữa. Người chọn "Thông minh" trên

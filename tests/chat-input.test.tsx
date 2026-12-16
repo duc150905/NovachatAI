@@ -113,3 +113,17 @@ describe("con trỏ sau khi đính kèm tệp", () => {
     expect(document.activeElement).toBe(oNhap);
   });
 });
+
+describe("tin nhắn quá dài", () => {
+  it("không gửi, báo lý do; đúng mức tối đa thì vẫn gửi", () => {
+    const dai = dung({ input: "a".repeat(20_001) });
+    fireEvent.submit(dai.oNhap.closest("form")!);
+    expect(dai.handleSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText(/tối đa 20\.000/)).toBeTruthy();
+    cleanup();
+
+    const vua = dung({ input: "a".repeat(20_000) });
+    fireEvent.submit(vua.oNhap.closest("form")!);
+    expect(vua.handleSubmit).toHaveBeenCalledTimes(1);
+  });
+});

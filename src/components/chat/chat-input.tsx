@@ -4,6 +4,7 @@ import React, { useCallback, useRef, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, Mic, Paperclip, Plus, SendHorizontal, Square } from "lucide-react";
 import AttachmentPreview from "./attachment-preview";
+import { messageTooLongNotice } from "@/lib/message-limits";
 import { useToast } from "@/components/ui/toast";
 import { ACCENT, ACCENT_FILL } from "@/lib/brand";
 import ModelPicker from "./model-picker";
@@ -137,6 +138,18 @@ export default function ChatInput({
   };
 
   // Voice input
+  // Chặn ở đây vì cả màn hình chào lẫn phòng chat đều gửi qua form này. Chữ vẫn
+  // nằm nguyên trong ô nhập để người dùng rút bớt.
+  const submitIfNotTooLong = (e: React.FormEvent<HTMLFormElement>) => {
+    const notice = messageTooLongNotice(input);
+    if (notice) {
+      e.preventDefault();
+      showToast(notice);
+      return;
+    }
+    handleSubmit(e);
+  };
+
   const handleVoiceInput = () => {
     if (isListening) { stopListening(); return; }
     if (typeof window === "undefined") return;
@@ -407,7 +420,7 @@ export default function ChatInput({
       {/* Single-row input container */}
       <form
         ref={formRef}
-        onSubmit={handleSubmit}
+        onSubmit={submitIfNotTooLong}
         className="max-w-3xl mx-auto flex items-center gap-1 rounded-3xl px-2 py-2 border transition-all duration-200"
         style={{
           backgroundColor: "var(--nc-input-bg)",

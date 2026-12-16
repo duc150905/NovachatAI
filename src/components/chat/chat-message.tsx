@@ -16,6 +16,7 @@ import type { MessageFeedback } from "@/db/schema";
 import { getModelDisplayName } from "@/lib/models";
 import { useSmoothText } from "@/hooks/use-smooth-text";
 import { completePartialMarkdown } from "@/lib/markdown/complete-partial-markdown";
+import { messageTooLongNotice } from "@/lib/message-limits";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/copy-text";
 import ImageLightbox from "./image-lightbox";
@@ -190,6 +191,11 @@ function ChatMessage({
       const trimmed = editValue.trim();
       if (!trimmed || !message.id) {
         setIsEditing(false);
+        return;
+      }
+      const notice = messageTooLongNotice(trimmed);
+      if (notice) {
+        showToast(notice);
         return;
       }
       onEdit?.(message.id, trimmed);

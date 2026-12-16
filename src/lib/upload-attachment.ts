@@ -5,6 +5,22 @@ import { attachmentHref } from "./attachment-source";
 import { ATTACHMENTS_BUCKET, buildAttachmentPath } from "./storage-paths";
 import { reportError } from "./report-error";
 
+/** Hết mức 50 MB trong 24 giờ. Lớp riêng vì đây là chuyện bình thường, không phải lỗi cần ghi. */
+export class UploadQuotaError extends Error {
+  constructor() {
+    super("Bạn đã tải lên tối đa 50 MB trong 24 giờ qua. Hãy thử lại sau.");
+  }
+}
+
+/**
+ * Storage từ chối vì policy. Ở đây điều đó chỉ còn một nghĩa là hết mức: đường dẫn
+ * luôn do `buildAttachmentPath` dựng trong thư mục của chính người đang đăng nhập.
+ */
+function isPolicyRefusal(error: { message: string }): boolean {
+  // So theo câu chữ, không theo mã 403: phiên hết hạn cũng trả 403.
+  return /row-level security/i.test(error.message);
+}
+
 /**
  * Nạp tệp đính kèm lên Storage TỪ TRÌNH DUYỆT, trả về file part để gửi kèm
  * tin nhắn.
@@ -56,6 +72,7 @@ export async function uploadAttachments(
       .upload(path, file, { contentType: file.type });
 
     if (error) {
+      if (isPolicyRefusal(error)) throw new UploadQuotaError();
       // NÉM LỖI, không trả về một part trỏ tới tệp không tồn tại. Nuốt lỗi ở
       // đây nghĩa là tin nhắn vẫn gửi đi và tấm ảnh vỡ vĩnh viễn trong lịch sử,
       // không có gì nói cho ai biết vì sao.
