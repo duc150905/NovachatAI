@@ -247,3 +247,30 @@ describe("applyHistoryWindow — đính kèm trên Storage", () => {
     expect(fileCount(windowed[0])).toBe(1);
   });
 });
+
+describe("applyHistoryWindow — trần tổng số chữ", () => {
+  it("bỏ các lượt cũ nhất, và vẫn mở đầu bằng tin của người dùng", () => {
+    const messages = [
+      userText("u0", "a".repeat(40)),
+      assistantText("a0", "b".repeat(40)),
+      userText("u1", "c".repeat(40)),
+      assistantText("a1", "d".repeat(40)),
+      userText("u2", "e".repeat(40)),
+    ];
+    const ids = (maxTextChars: number) => applyHistoryWindow(messages, { maxTextChars }).map((m) => m.id);
+
+    expect(ids(200)).toEqual(["u0", "a0", "u1", "a1", "u2"]);
+    expect(ids(199)).toEqual(["u1", "a1", "u2"]);
+    // Trần rơi giữa một lượt: câu trả lời mồ côi phải bị bỏ theo câu hỏi của nó.
+    expect(ids(90)).toEqual(["u2"]);
+  });
+
+  it("tin vừa gửi luôn được giữ, kể cả khi một mình nó vượt trần", () => {
+    expect(applyHistoryWindow([userText("u0", "dài quá")], { maxTextChars: 1 })).toHaveLength(1);
+  });
+
+  it("mặc định chặn ba mươi tin ở mức tối đa", () => {
+    const messages = Array.from({ length: 30 }, (_, i) => userText(`u${i}`, "x".repeat(20_000)));
+    expect(applyHistoryWindow(messages)).toHaveLength(6);
+  });
+});

@@ -119,6 +119,14 @@ describe("uploadAttachments", () => {
     const { uploadAttachments } = await lib();
     uploadError = new Error("storage down");
 
-    await expect(uploadAttachments([png()], CHAT)).rejects.toThrow();
+    await expect(uploadAttachments([png()], CHAT)).rejects.toThrow(/Không tải lên được/);
+  });
+
+  it("bị policy từ chối thì báo hết mức 50 MB, không báo lỗi chung chung", async () => {
+    const { uploadAttachments, UploadQuotaError } = await lib();
+    uploadError = new Error("new row violates row-level security policy");
+
+    await expect(uploadAttachments([png()], CHAT)).rejects.toBeInstanceOf(UploadQuotaError);
+    await expect(uploadAttachments([png()], CHAT)).rejects.toThrow(/50 MB trong 24 giờ/);
   });
 });

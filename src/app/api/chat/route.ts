@@ -9,6 +9,7 @@ import {
   type UIMessage,
 } from "ai";
 import { createClient } from "@/lib/supabase/server";
+import { MAX_MESSAGE_CHARS } from "@/lib/message-limits";
 import { db } from "@/db";
 import { chats, messages as dbMessages, userSettings } from "@/db/schema";
 import type { MessageAttachment } from "@/db/schema";
@@ -203,6 +204,15 @@ export async function POST(req: Request) {
       return new Response("Unauthorized", { status: 401 });
     }
     userId = user.id;
+
+    // Chặn TRƯỚC mọi lượt ghi: tin quá dài không được tốn hạn mức, cũng không được
+    // xoá tin cũ khi nó là một lần sửa. Xét cả tin cuối mảng chứ không chỉ tin
+    // người dùng: cửa sổ lịch sử luôn giữ tin cuối, dù role của nó là gì.
+    const newest = [messages.findLast((message) => message.role === "user"), messages.at(-1)];
+    if (newest.some((message) => getMessageText(message).trim().length > MAX_MESSAGE_CHARS)) {
+      return new Response("MESSAGE_TOO_LONG", { status: 413 });
+    }
+
     // Kiểm tra Quyền Sở Hữu Đoạn Chat
     // Lời dặn riêng đi kèm LEFT JOIN ngay trong truy vấn kiểm quyền sở hữu, chứ
     // không phải một vòng gọi DB thứ hai: mỗi lượt chat đã phải chờ vài vòng

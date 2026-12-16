@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
+import { takePendingPrompt } from "@/lib/pending-prompt";
 import { useMessageFeedback } from "@/hooks/use-message-feedback";
 import { useOlderMessages } from "@/hooks/use-older-messages";
 import { useMessageComposer } from "@/hooks/use-message-composer";
@@ -85,8 +86,6 @@ export default function ChatClient({
   initialHasMore,
 }: ChatClientProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const promptParam = searchParams.get("prompt");
   const didSendInitialPrompt = useRef(false);
   // Chỉ chờ tên đoạn chat đúng một lần — tên chỉ được sinh cho lượt đầu tiên.
   const didWaitForTitle = useRef(false);
@@ -341,16 +340,16 @@ export default function ChatClient({
   useEffect(() => {
     if (didSendInitialPrompt.current || initialMessages.length > 0) return;
 
-    // Nhận tệp mà trang /chat gửi kèm sang (URL không mang được đối tượng File).
-    // Phải lấy trước khi kiểm tra promptParam, vì người dùng có thể chỉ đính kèm
-    // tệp mà không gõ chữ nào.
+    // Nhận chữ và tệp mà trang /chat gửi sang. Lấy CẢ HAI trước khi kiểm tra, vì
+    // người dùng có thể chỉ đính kèm tệp mà không gõ chữ nào.
+    const prompt = takePendingPrompt(chatId);
     const handedOverFiles = takePendingAttachments();
-    if (!promptParam && handedOverFiles.length === 0) return;
+    if (!prompt && handedOverFiles.length === 0) return;
 
     didSendInitialPrompt.current = true;
     // Tự gửi tin nhắn đầu tiên khi vừa mở phòng chat từ trang /chat. Không có
-    // thao tác người dùng nào để móc vào: điều kiện kích hoạt là trang được mở
-    // kèm `?prompt=`, nên buộc phải nằm trong effect. `didSendInitialPrompt`
+    // thao tác người dùng nào để móc vào: điều kiện kích hoạt là có chữ hoặc tệp
+    // được bàn giao sang, nên buộc phải nằm trong effect. `didSendInitialPrompt`
     // bảo đảm chỉ chạy đúng một lần.
     //
     // Dòng `eslint-disable react-hooks/set-state-in-effect` từng nằm ở đây đã
@@ -358,9 +357,8 @@ export default function ChatClient({
     // luật không nhìn thấy lệnh đặt state bên trong nó nữa. Nguy cơ thì vẫn y
     // nguyên — effect này vẫn kích hoạt một chuỗi đặt state — chỉ là công cụ
     // hết thấy. Đừng đọc việc luật im lặng thành việc vấn đề đã biến mất.
-    submitText(promptParam ?? "", handedOverFiles.length > 0 ? handedOverFiles : undefined);
-    window.history.replaceState({}, "", window.location.pathname);
-  }, [promptParam, submitText, initialMessages.length]);
+    submitText(prompt, handedOverFiles.length > 0 ? handedOverFiles : undefined);
+  }, [chatId, submitText, initialMessages.length]);
 
   // Khai báo component ChatInput để dùng chung ở cả 2 vị trí
   const renderChatInput = (
@@ -411,6 +409,8 @@ export default function ChatClient({
                   : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
                 : error.message.includes("ATTACHMENTS_TOO_LARGE")
                   ? "Tệp đính kèm quá lớn."
+                  : error.message.includes("MESSAGE_TOO_LONG")
+                  ? "Tin nhắn quá dài. Hãy sửa cho ngắn lại hoặc gửi dạng tệp .txt."
                   : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
                     // ("Unauthorized", "Missing messages or chatId", ...) —
                     // không phải thứ để chường ra cho người dùng đọc.
@@ -426,6 +426,7 @@ export default function ChatClient({
           {/* Trần phút tự mở lại ngay, nên vẫn cho thử lại. */}
           {(!rateLimited || rateLimited.reason === "user-minute") &&
             !error.message.includes("ATTACHMENTS_TOO_LARGE") &&
+            !error.message.includes("MESSAGE_TOO_LONG") &&
             !error.message.includes("ALL_MODELS_EXHAUSTED") && (
             <button
               onClick={() => regenerate({ body: { tier: getModelTier() } })}

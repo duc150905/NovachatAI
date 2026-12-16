@@ -2,8 +2,8 @@
  * Chỗ giữ tạm tệp đính kèm khi chuyển từ trang /chat sang phòng chat mới.
  *
  * Vì sao cần: trang /chat tạo phòng chat rồi điều hướng sang /chat/{id}, và chỉ
- * mang đoạn text theo được qua tham số `?prompt=`. Đối tượng `File` không thể
- * nhét vào URL, cũng không thể lưu vào sessionStorage (không tuần tự hoá được).
+ * mang đoạn text theo được qua sessionStorage (xem `pending-prompt.ts`). Đối tượng
+ * `File` thì không lưu vào đó được (không tuần tự hoá được).
  *
  * Điều hướng phía client của Next.js không tải lại trang, nên biến ở phạm vi
  * module vẫn còn nguyên xuyên qua lần chuyển trang đó — vừa đủ để bàn giao.

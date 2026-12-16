@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import type { UIMessage } from "ai";
 import type { UseChatHelpers } from "@ai-sdk/react";
-import { uploadAttachments } from "@/lib/upload-attachment";
+import { uploadAttachments, UploadQuotaError } from "@/lib/upload-attachment";
 import { getModelTier } from "@/hooks/use-model-tier";
 import { reportError } from "@/lib/report-error";
 
@@ -68,7 +68,7 @@ export function useMessageComposer({
         try {
           parts = await uploadAttachments(filesToSend, chatId);
         } catch (error) {
-          reportError("chat/nạp tệp đính kèm", error);
+          if (!(error instanceof UploadQuotaError)) reportError("chat/nạp tệp đính kèm", error);
           showToast(
             error instanceof Error ? error.message : "Không tải lên được tệp đính kèm."
           );

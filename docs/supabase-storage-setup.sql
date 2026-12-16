@@ -132,28 +132,43 @@ create policy "attachments_owner_select" on storage.objects
     and (storage.foldername(name))[1] = (select auth.uid())::text
   );
 
+-- ── Mức tải lên: 50 MB trong 24 giờ gần nhất, mỗi tài khoản ────────────────
+--
+-- Phải nằm ở đây: trình duyệt nạp tệp THẲNG lên Storage, không qua server của app.
+--
+-- Xét phần ĐÃ nạp, chưa biết dung lượng tệp đang tới, nên tệp cuối cùng có thể
+-- vượt tối đa 5 MB, và nhiều tệp nạp song song thì vượt thêm vài tệp nữa.
+--
+-- `security invoker` (mặc định): người dùng vốn đọc được các hàng của chính mình
+-- qua policy SELECT ở trên, nên không cần mượn quyền của ai.
+create or replace function private.attachment_upload_allowed()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(sum((metadata->>'size')::bigint), 0) < 52428800 -- 50 MB
+  from storage.objects
+  where bucket_id = 'attachments'
+    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and created_at > now() - interval '24 hours';
+$$;
+
+grant execute on function private.attachment_upload_allowed() to authenticated;
+
 drop policy if exists "attachments_owner_insert" on storage.objects;
 create policy "attachments_owner_insert" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (select private.attachment_upload_allowed())
   );
 
--- UPDATE cần CẢ USING lẫn WITH CHECK: USING quyết định được sửa hàng nào,
--- WITH CHECK quyết định hàng sau khi sửa trông ra sao. Thiếu WITH CHECK thì
--- một người đổi được đường dẫn tệp của mình sang thư mục của người khác.
+-- CỐ Ý KHÔNG có policy UPDATE, và dòng dưới gỡ bản cũ. App luôn tạo tệp mới với
+-- tên ngẫu nhiên, không bao giờ ghi đè. Cho ghi đè là mở lối né mức 50 MB: gieo
+-- nhiều tệp tí hon, chờ 24 giờ, rồi ghi đè mỗi tệp thành 5 MB.
 drop policy if exists "attachments_owner_update" on storage.objects;
-create policy "attachments_owner_update" on storage.objects
-  for update to authenticated
-  using (
-    bucket_id = 'attachments'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  )
-  with check (
-    bucket_id = 'attachments'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
-  );
 
 drop policy if exists "attachments_owner_delete" on storage.objects;
 create policy "attachments_owner_delete" on storage.objects

@@ -8,6 +8,7 @@ import ChatInput from "@/components/chat/chat-input";
 import ChatWelcome from "@/components/chat/chat-welcome";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import { setPendingAttachments } from "@/lib/pending-attachments";
+import { setPendingPrompt } from "@/lib/pending-prompt";
 import { useModelTier } from "@/hooks/use-model-tier";
 import { reportError } from "@/lib/report-error";
 
@@ -78,10 +79,11 @@ export default function ChatLandingPage() {
         // đây sẽ khiến điều kiện đó không bao giờ đúng, và mọi đoạn chat bắt đầu
         // từ trang này sẽ mất phần đặt tên bằng AI.
         const chatId = await createChatSession();
-        // Bàn giao tệp qua bộ nhớ tạm — URL không mang được đối tượng File.
+        // Bàn giao chữ và tệp qua bộ nhớ tạm, không qua URL — xem pending-prompt.ts.
+        setPendingPrompt(chatId, promptText);
         setPendingAttachments(pendingFiles);
         setPendingFiles([]);
-        router.push(`/chat/${chatId}?prompt=${encodeURIComponent(promptText)}`);
+        router.push(`/chat/${chatId}`);
       } catch (error) {
         reportError("chat/mở đoạn chat mới", error);
       }

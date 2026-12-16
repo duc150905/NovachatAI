@@ -43,7 +43,15 @@ export const MAX_HISTORY_MESSAGES = 30;
  */
 export const MAX_HISTORY_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
+/**
+ * Trần tổng số chữ gửi lên model, khoảng 34.000 token tiếng Việt.
+ *
+ * Ba mươi tin ở mức tối đa là 600.000 ký tự, nên đếm tin nhắn thôi không đủ chặn.
+ */
+export const MAX_HISTORY_TEXT_CHARS = 120_000;
+
 export type HistoryWindowOptions = {
+  maxTextChars?: number;
   maxMessages?: number;
   maxAttachmentBytes?: number;
   /**
@@ -81,6 +89,22 @@ function startOfTurn(messages: UIMessage[], from: number): number {
 function takeRecentTurns(messages: UIMessage[], maxMessages: number): UIMessage[] {
   if (messages.length <= maxMessages) return messages;
   return messages.slice(startOfTurn(messages, messages.length - maxMessages));
+}
+
+function textLength(message: UIMessage): number {
+  return message.parts.reduce((sum, part) => sum + (part.type === "text" ? part.text.length : 0), 0);
+}
+
+/** Giữ các lượt mới nhất còn nằm trong trần chữ. Tin cuối cùng luôn được giữ. */
+function takeWithinTextLimit(messages: UIMessage[], maxChars: number): UIMessage[] {
+  let total = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    total += textLength(messages[i]);
+    if (total > maxChars && i < messages.length - 1) {
+      return messages.slice(startOfTurn(messages, i + 1));
+    }
+  }
+  return messages;
 }
 
 /** Bỏ phần tệp, để lại một dòng nói rõ đã bỏ — xem lý do ở chỗ gọi. */
@@ -165,7 +189,10 @@ export function applyHistoryWindow(
   options: HistoryWindowOptions = {}
 ): UIMessage[] {
   return windowAttachments(
-    takeRecentTurns(messages, options.maxMessages ?? MAX_HISTORY_MESSAGES),
+    takeWithinTextLimit(
+      takeRecentTurns(messages, options.maxMessages ?? MAX_HISTORY_MESSAGES),
+      options.maxTextChars ?? MAX_HISTORY_TEXT_CHARS
+    ),
     options.maxAttachmentBytes ?? MAX_HISTORY_ATTACHMENT_BYTES,
     options.attachmentSizes ?? new Map()
   );
