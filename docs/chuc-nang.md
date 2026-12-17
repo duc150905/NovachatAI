@@ -1,0 +1,267 @@
+# NovaChat: toàn bộ chức năng
+
+Cập nhật ngày 16/12/2026, viết từ code.
+
+Dấu 🆕 là phần mới thêm ngày 16/12/2026, trong
+[PR #80](https://github.com/duc150905/NovachatAI/pull/80) và
+[PR #81](https://github.com/duc150905/NovachatAI/pull/81). Cả hai đã merge vào `main`, và mức tệp
+50 MB đã chạy trên Supabase.
+
+## Mục lục
+
+1. [Nên đọc code theo thứ tự nào](#1-nên-đọc-code-theo-thứ-tự-nào)
+2. [Đường đi của một tin nhắn](#2-đường-đi-của-một-tin-nhắn)
+3. [Tài khoản](#3-tài-khoản)
+4. [Chat với AI](#4-chat-với-ai)
+5. [Tệp đính kèm](#5-tệp-đính-kèm)
+6. [Quản lý, chia sẻ, xuất](#6-quản-lý-chia-sẻ-xuất)
+7. [Phân trang](#7-phân-trang)
+8. [Tất cả giới hạn](#8-tất-cả-giới-hạn)
+9. [Chống tấn công](#9-chống-tấn-công)
+10. [Giao diện và vận hành](#10-giao-diện-và-vận-hành)
+11. [Cơ sở dữ liệu](#11-cơ-sở-dữ-liệu)
+12. [Những chỗ còn thiếu](#12-những-chỗ-còn-thiếu)
+
+## 1. Nên đọc code theo thứ tự nào
+
+1. [api/chat/route.ts](../src/app/api/chat/route.ts): đi theo một tin nhắn từ lúc gửi tới lúc lưu.
+   Đọc cùng mục 2 bên dưới.
+2. [rate-limit.ts](../src/lib/rate-limit.ts): cách đếm lượt và lý do tách riêng từng bậc.
+3. [schema.ts](../src/db/schema.ts) và
+   [0006_rls_policies.sql](../supabase/migrations/0006_rls_policies.sql): dữ liệu nằm đâu, ai được đọc.
+4. [default.conf](../deploy/nginx/default.conf): lớp đứng trước app, cần hiểu trước khi lên VPS.
+
+Mỗi tính năng đều có test trong thư mục [tests](../tests). Đọc tên các bài test là cách nhanh nhất
+để biết một phần code phải làm đúng những gì.
+
+## 2. Đường đi của một tin nhắn
+
+Các bước chạy lần lượt trong [api/chat/route.ts](../src/app/api/chat/route.ts):
+
+1. Kiểm tra đã đăng nhập chưa. Chưa thì trả lỗi 401.
+2. 🆕 Kiểm tra độ dài tin nhắn. Quá 20.000 ký tự thì trả 413.
+3. Kiểm tra đoạn chat có phải của người này không. Không phải thì trả 404.
+4. Kiểm tra và trừ lượt. Hết lượt thì trả 429.
+5. Chọn model còn dùng được trong bậc, bỏ qua model đang tạm nghỉ.
+6. Loại tệp có địa chỉ lạ, kiểm tra tổng dung lượng.
+7. Nếu là sửa tin hoặc tạo lại câu trả lời thì xoá các tin phía sau.
+8. Lưu tin nhắn của người dùng. Từ đây đóng tab cũng không mất câu hỏi.
+9. Nếu câu hỏi cần thông tin mới thì tìm web, 🆕 miễn là còn lượt tìm.
+10. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì chuyển sang bậc Nhanh.
+11. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được.
+12. Gọi AI, gửi chữ về trình duyệt từng đoạn.
+13. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên.
+
+## 3. Tài khoản
+
+- Đăng ký, đăng nhập bằng email hoặc Google. Mật khẩu tối thiểu 6 ký tự, có email xác nhận.
+- Quên mật khẩu, đặt lại mật khẩu. Đổi mật khẩu phải nhập đúng mật khẩu cũ.
+- Đăng xuất, xoá tài khoản, xoá toàn bộ đoạn chat.
+- Lời dặn riêng cho AI, tối đa 2.000 ký tự, áp dụng cho mọi đoạn chat.
+
+Code: [(auth)/actions.ts](<../src/app/(auth)/actions.ts>),
+[auth/callback/route.ts](../src/app/auth/callback/route.ts),
+[account-settings.tsx](../src/components/account/account-settings.tsx)
+
+## 4. Chat với AI
+
+| Bậc | Model chính | Dự phòng |
+|---|---|---|
+| Nhanh | Gemini 3.5 Flash Lite | Gemini 3.1 Flash Lite |
+| Thông minh | Gemini 3.6 Flash | Gemini 3 Flash Preview |
+| Nova | Qwen3 14B (GPU thuê) | Bậc Nhanh |
+| Nova Code | Qwen2.5 Coder 14B (GPU thuê) | Bậc Nhanh |
+
+- Chữ hiện dần, dừng được giữa chừng, có tên model dưới câu trả lời.
+- Sửa tin đã gửi, tạo lại câu trả lời, sao chép.
+- Thích hoặc không thích, kèm lý do.
+- AI tự đặt tiêu đề đoạn chat.
+- Hiển thị Markdown, bảng, công thức toán, code có màu và nút copy.
+- Nhập giọng nói tiếng Việt (Chrome, Edge).
+- Tìm web bằng Tavily: tự nhận ra câu cần tra cứu, hiện nguồn dưới câu trả lời.
+- Nova và Nova Code tự chuyển sang Qwen3 VL 8B khi có ảnh.
+- Nova Code chuyển sang Qwen3 14B khi có kết quả tìm web.
+- 🆕 Tin dài gửi từ màn hình chào không còn lỗi 431.
+
+Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-provider.ts),
+[model-wakeup.ts](../src/lib/model-wakeup.ts), [web-search.ts](../src/lib/web-search.ts),
+[needs-web-search.ts](../src/lib/needs-web-search.ts), [system-prompt.ts](../src/lib/system-prompt.ts)
+
+## 5. Tệp đính kèm
+
+- Nhận JPG, PNG, WebP, PDF, Word (.docx), TXT, MD, CSV.
+- Chọn tệp, kéo thả hoặc dán ảnh. Xem ảnh phóng to tới 5 lần.
+- Xem danh sách tệp của từng đoạn chat.
+- Trình duyệt tải tệp thẳng lên Supabase, không đi qua server của app.
+- Word được server bóc chữ và ảnh ra trước khi gửi cho AI.
+- Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình.
+
+Code: [attachments.ts](../src/lib/attachments.ts),
+[upload-attachment.ts](../src/lib/upload-attachment.ts),
+[attachment-bytes.ts](../src/lib/attachment-bytes.ts), [docx-text.ts](../src/lib/docx-text.ts),
+[pdf-text.ts](../src/lib/pdf-text.ts)
+
+## 6. Quản lý, chia sẻ, xuất
+
+- Tạo, đổi tên, ghim, xoá đoạn chat.
+- Tìm theo tiêu đề và nội dung, tối đa 30 kết quả.
+- Link công khai là bản chụp cố định: chat tiếp thì link cũ không đổi. Xoá được từng link hoặc tất cả.
+- Xuất PDF, Word, Markdown, tối đa 500 tin nhắn.
+
+Code: [chat/actions.ts](../src/app/chat/actions.ts),
+[share-actions.ts](../src/app/chat/share-actions.ts),
+[share/[shareId]/page.tsx](<../src/app/share/[shareId]/page.tsx>),
+[lib/pdf](../src/lib/pdf), [lib/docx](../src/lib/docx)
+
+## 7. Phân trang
+
+| Chỗ | Mỗi lần tải | Cách tải |
+|---|---|---|
+| Danh sách đoạn chat | 40 (trần 100) | Cuộn xuống tự tải |
+| Tin nhắn | 200 | Cuộn lên tự tải, có nút tải toàn bộ |
+| Trang Phản hồi | 100 mục mới nhất | Không có trang sau |
+| Trang Lỗi | 200 nhóm mới nhất | Không có trang sau |
+
+Danh sách đoạn chat dùng **con trỏ** (nhớ mục cuối đã tải) thay vì số trang. Nhờ vậy có đoạn chat
+mới chen vào đầu danh sách cũng không bị lặp hay sót mục.
+
+Code: [chat-paging.ts](../src/lib/chat-paging.ts),
+[use-older-messages.ts](../src/hooks/use-older-messages.ts)
+
+## 8. Tất cả giới hạn
+
+### Lượt gọi AI
+
+| | Nhanh | Thông minh | 🆕 Nova + Nova Code |
+|---|---|---|---|
+| Mỗi người/phút | Không có | Không có | 6 |
+| Mỗi người/ngày | 90 | 5 | 60 |
+| Chủ app/ngày | 100 | 15 | 60 |
+| Toàn app/giờ | 200 | 12 | Không có |
+| Toàn app/ngày | 800 | 20 | Không có |
+
+- Nova và Nova Code dùng chung một mức vì chạy trên cùng một GPU.
+- Với Gemini, đặt tiêu đề cũng tốn 1 lượt Nhanh.
+- Một ngày tính theo giờ Thái Bình Dương, khớp với lúc Google reset hạn mức.
+
+### Tìm web (tính chung cả 4 bậc)
+
+| Giới hạn | Mức |
+|---|---|
+| 🆕 Mỗi người/ngày | 30 lần |
+| 🆕 Toàn app/ngày | 100 credit |
+
+Câu thường tốn 1 credit, câu cần tin trong ngày tốn 2. Gói miễn phí của Tavily có 1.000 credit mỗi
+tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
+
+### Tin nhắn và tệp
+
+| Giới hạn | Mức |
+|---|---|
+| 🆕 Mỗi tin nhắn | 20.000 ký tự |
+| 🆕 Tổng chữ lịch sử gửi cho AI | 120.000 ký tự |
+| Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
+| Tệp cũ gửi lại cho AI | 4 MB |
+| Tệp mỗi tin nhắn | 10 tệp, 5 MB/tệp, tổng 15 MB |
+| 🆕 Tệp mỗi người | 50 MB trong 24 giờ gần nhất |
+
+Mức 50 MB tính cuốn chiếu. Tệp cũ hơn 24 giờ không tính nữa nhưng vẫn được giữ nguyên.
+
+### Hạ tầng
+
+| Giới hạn | Mức |
+|---|---|
+| Nginx, chat | 12 lượt/phút mỗi IP, dồn thêm được 6 |
+| Nginx, phần còn lại | 20 request/giây mỗi IP, dồn thêm được 60 |
+| Nginx, kích thước gửi lên | 20 MB |
+| Báo lỗi ẩn danh | 20 lần/giờ mỗi IP |
+| GPU | 1 máy, 2 câu cùng lúc, tự tắt khi rảnh |
+
+Giới hạn của Nginx chỉ có tác dụng khi chạy app bằng Docker.
+
+### Model bị lỗi thì tạm nghỉ bao lâu
+
+| Lỗi từ Gemini | Thời gian nghỉ |
+|---|---|
+| Gọi quá nhanh | Theo thời gian Google báo |
+| Quá tải | 15 phút |
+| Hết lượt trong ngày | Tới lúc Google reset |
+| Model không còn tồn tại | 24 giờ |
+
+### Đổi các giới hạn ở đâu
+
+Số lượt và số lần tìm web đổi bằng biến môi trường, không cần sửa code. Danh sách nằm trong
+[.env.example](../.env.example), phần `RATE_LIMIT_...`. Độ dài tin nhắn nằm trong
+[message-limits.ts](../src/lib/message-limits.ts). Mức 50 MB nằm trong
+[supabase-storage-setup.sql](supabase-storage-setup.sql), sửa xong phải chạy lại trên Supabase.
+
+Code: [rate-limit.ts](../src/lib/rate-limit.ts), [model-cooldown.ts](../src/lib/model-cooldown.ts),
+[history-window.ts](../src/lib/history-window.ts), [default.conf](../deploy/nginx/default.conf)
+
+## 9. Chống tấn công
+
+| Kiểu tấn công | Cách chặn |
+|---|---|
+| Xem trộm dữ liệu người khác | Kiểm tra chủ sở hữu trong code, thêm RLS ở database |
+| Xem trộm tệp | Kho riêng tư, link tạm sống 60 giây |
+| SQL injection | Truy vấn có tham số |
+| XSS (chèn mã vào trang) | Không hiển thị HTML thô từ AI |
+| CSRF (trang khác gửi lệnh thay bạn) | Next.js so địa chỉ gửi với địa chỉ server |
+| Nhúng trang vào web khác | CSP và `X-Frame-Options` |
+| Bắt server tải địa chỉ nội bộ (SSRF) | Không nhận địa chỉ tệp lạ từ trình duyệt |
+| Lệnh độc cài trong trang web | Đánh dấu là không đáng tin, AI không có công cụ để bị lợi dụng |
+| Dò email qua quên mật khẩu | Luôn trả cùng một câu |
+| Gửi dữ liệu nhỏ giọt để giữ kết nối | Nginx ngắt sau 15 giây không nhận thêm dữ liệu |
+| Lộ khoá trong log | Tự che khoá, token, mật khẩu |
+| Dò trang quản trị | Người lạ chỉ thấy 404 |
+| 🆕 Gửi dồn để vượt giới hạn Nova và tìm web | Kiểm tra và cộng trong một câu SQL |
+| 🆕 Giả IP | Nginx ghi đè bằng IP thật |
+| 🆕 Chuyển hướng ra trang lạ sau đăng nhập | Chỉ nhận đường dẫn nội bộ |
+| 🆕 Ghi đè tệp cũ để né mức 50 MB | Gỡ quyền ghi đè trong Supabase |
+
+Cách chặn lệnh độc trong trang web chỉ giảm rủi ro, không loại bỏ hoàn toàn.
+
+Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
+[request-origin.ts](../src/lib/request-origin.ts), [storage-paths.ts](../src/lib/storage-paths.ts),
+[supabase-storage-setup.sql](supabase-storage-setup.sql)
+
+## 10. Giao diện và vận hành
+
+- Sáng/tối. Bố cục riêng cho máy tính, tablet, điện thoại. Cài lên điện thoại được.
+- Phím tắt: Ctrl+K để tìm, Ctrl+Shift+O để tạo chat mới.
+- Trang chủ giới thiệu, sitemap, robots, ảnh xem trước khi dán link.
+- Chủ app có trang Phản hồi và trang Lỗi. Lỗi giống nhau được gom lại, giữ 30 ngày.
+- CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
+- Docker + Nginx cho web, Modal cho GPU.
+
+Code: [ci.yml](../.github/workflows/ci.yml), [Dockerfile](../Dockerfile),
+[compose.yml](../deploy/compose.yml), [ollama_app.py](../deploy/modal/ollama_app.py),
+[error-log.ts](../src/lib/error-log.ts)
+
+## 11. Cơ sở dữ liệu
+
+| Bảng | Chứa gì |
+|---|---|
+| `chats` | Đoạn chat: chủ, tiêu đề, có ghim không |
+| `messages` | Tin nhắn, tệp đính kèm, nguồn web, đánh giá, tên model |
+| `shared_chats` | Bản chụp của các đoạn chat đã chia sẻ |
+| `user_settings` | Lời dặn riêng |
+| `usage_counters` | Bộ đếm lượt của mọi giới hạn |
+| `model_cooldowns` | Model nào đang tạm nghỉ, tới khi nào |
+| `error_log` | Lỗi của app |
+
+Ba bảng cuối là bảng hệ thống: người dùng không đọc hay ghi trực tiếp được. Tệp đính kèm nằm trong
+Supabase Storage, bảng `messages` chỉ giữ đường dẫn.
+
+Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
+
+## 12. Những chỗ còn thiếu
+
+- **HTTPS cho Nginx**: bắt buộc trước khi lên VPS.
+- **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được
+  giới hạn mỗi người.
+- **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.
+- **Tách Supabase**: hiện dùng chung một project cho cả thử nghiệm lẫn chạy thật.
+- **Sao lưu database và cảnh báo khi app sập.**
+- **CSP chặn script lạ, xác thực 2 lớp**: để sau được.
+- **Mức 50 MB không tuyệt đối**: tệp cuối có thể vượt 5 MB, tải song song thì vượt thêm vài tệp.

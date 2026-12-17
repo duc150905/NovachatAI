@@ -16,7 +16,7 @@ import type { MessageAttachment } from "@/db/schema";
 // Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
-import { and, eq, gt } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models";
 import { hasRecentImage, languageModelFor, localModelMessages, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
@@ -182,11 +182,13 @@ export async function POST(req: Request) {
       messages,
       chatId,
       truncateAfterMessageId,
+      truncateFromMessageId,
       tier,
     }: {
       messages?: UIMessage[];
       chatId?: string;
       truncateAfterMessageId?: string;
+      truncateFromMessageId?: string;
       tier?: unknown;
     } = await req.json();
 
@@ -318,22 +320,28 @@ export async function POST(req: Request) {
       return new Response("ATTACHMENTS_TOO_LARGE", { status: 413 });
     }
 
-    // truncateAfterMessageId đến từ client nên không được tin cậy mù quáng: tra
-    // tin nhắn mốc PHẢI giới hạn trong đúng đoạn chat này, nếu không một client có
-    // thể truyền id tin nhắn thuộc cuộc trò chuyện của người khác để xoá nó. Không
-    // tìm thấy trong đoạn chat này thì không xoá gì cả, cứ tiếp tục lượt chat.
-    if (truncateAfterMessageId) {
-      const referenceMessage = await db
-        .select({ createdAt: dbMessages.createdAt })
-        .from(dbMessages)
-        .where(and(eq(dbMessages.id, truncateAfterMessageId), eq(dbMessages.chatId, chatId)))
-        .limit(1);
-
-      if (referenceMessage.length > 0) {
-        await db
-          .delete(dbMessages)
-          .where(and(eq(dbMessages.chatId, chatId), gt(dbMessages.createdAt, referenceMessage[0].createdAt)));
-      }
+    // Sửa tin hoặc tạo lại câu trả lời: bỏ các tin SAU tin mốc, hoặc TỪ chính tin
+    // mốc khi tin được sửa không có tin nào đứng trước (xem truncate-target.ts).
+    //
+    // Id mốc đến từ client nên không được tin: tra nó PHẢI giới hạn trong đúng đoạn
+    // chat này. Không tìm thấy thì truy vấn con ra NULL và không xoá gì cả.
+    //
+    // So giờ NGAY TRONG Postgres, đừng đọc created_at ra rồi so: cột đó có tới
+    // micro giây còn `Date` chỉ giữ mili giây, nên tin mốc luôn "muộn hơn" chính
+    // nó và bị xoá theo.
+    const cutoffId = truncateAfterMessageId ?? truncateFromMessageId;
+    if (cutoffId) {
+      const cutoff = sql`(select m.created_at from messages m where m.id = ${cutoffId} and m.chat_id = ${chatId})`;
+      await db
+        .delete(dbMessages)
+        .where(
+          and(
+            eq(dbMessages.chatId, chatId),
+            truncateAfterMessageId
+              ? sql`${dbMessages.createdAt} > ${cutoff}`
+              : sql`${dbMessages.createdAt} >= ${cutoff}`
+          )
+        );
     }
 
     // Ghi tin nhắn của người dùng ngay khi lượt chat đến, thay vì đợi model trả lời
