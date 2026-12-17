@@ -29,7 +29,6 @@ import { buildSystemPrompt } from "@/lib/system-prompt";
 import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
-import { MAX_HISTORY_ATTACHMENT_BYTES } from "@/lib/history-window";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
 import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
@@ -432,7 +431,9 @@ export async function POST(req: Request) {
       await convertToModelMessages(
         await inlineStoredFileParts(
           applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
-          MAX_HISTORY_ATTACHMENT_BYTES,
+          // Trần của TIN VỪA GỬI, không phải 4MB của tệp cũ: tệp cũ đã được
+          // applyHistoryWindow cắt ở trên, nên ở đây chỉ còn thứ phải tới model.
+          MAX_TOTAL_BYTES,
           // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
           // đánh số, trang PDF có hình được chụp lại). Gemini nhận tệp gốc.
           selectedModel.provider === "ollama"
