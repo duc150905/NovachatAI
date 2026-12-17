@@ -6,6 +6,7 @@ import {
   CHARS_PER_TOKEN,
   IMAGE_TOKENS,
   imageSlots,
+  LOCAL_KEEP_TURNS,
   MAX_LOCAL_DOCS_TOKENS,
   remainingTokens,
   takeTokens,
@@ -186,6 +187,49 @@ function fitDocuments(messages: ModelMessage[], otherTokens: number): ModelMessa
   return out;
 }
 
+/** Token của tài liệu (`text/*`) trong một tin nhắn. */
+function documentTokens(message: ModelMessage): number {
+  if (message.role !== "user" || typeof message.content === "string") return 0;
+  return (message.content as UserPart[]).reduce((sum, part) => sum + textTokens(documentText(part) ?? ""), 0);
+}
+
+/**
+ * Bỏ các lượt cũ nhất khi tài liệu của tin VỪA GỬI cần chỗ của chúng.
+ *
+ * Gửi tệp thì gần như chắc câu hỏi là về tệp đó, nên lịch sử cũ nhường trước.
+ * Chỉ nhường đúng phần tệp cần — tệp ngắn hay tin không có tệp thì lịch sử giữ
+ * nguyên — và không bao giờ đụng `LOCAL_KEEP_TURNS` lượt cuối.
+ *
+ * Bỏ cả lượt (từ tin người dùng tới hết câu trả lời), không cắt giữa chừng:
+ * nửa câu hỏi hay câu trả lời không có câu hỏi chỉ làm model rối thêm.
+ */
+function yieldHistoryToDocuments(
+  messages: ModelMessage[],
+  systemTokens: number,
+  imageReserve: number
+): ModelMessage[] {
+  const userIndexes = messages.flatMap((message, index) => (message.role === "user" ? [index] : []));
+  if (userIndexes.length <= LOCAL_KEEP_TURNS) return messages;
+
+  const wanted = Math.min(MAX_LOCAL_DOCS_TOKENS, documentTokens(messages[messages.length - 1]));
+  if (wanted === 0) return messages;
+
+  // Tài liệu trong lượt cũ không tính: tin mới được phần trước (`fitDocuments`),
+  // nên tệp cũ chỉ lấy phần thừa chứ không lấy chỗ của tệp mới.
+  const chatTokens = (message: ModelMessage) => messageTokens(message) - documentTokens(message);
+  const keepFrom = userIndexes[userIndexes.length - LOCAL_KEEP_TURNS];
+  let over = messages.reduce((sum, message) => sum + chatTokens(message), systemTokens + imageReserve + wanted) - remainingTokens(0);
+
+  let start = 0;
+  for (const next of userIndexes) {
+    if (over <= 0 || next > keepFrom) break;
+    if (next <= start) continue;
+    over -= messages.slice(start, next).reduce((sum, message) => sum + chatTokens(message), 0);
+    start = next;
+  }
+  return start === 0 ? messages : messages.slice(start);
+}
+
 /**
  * Lọc tin nhắn trước khi gửi cho model tự host: thứ gì model không đọc được,
  * hoặc không còn chỗ trong ngữ cảnh, thì thay bằng một dòng ghi chú nêu tên tệp.
@@ -211,19 +255,22 @@ function fitDocuments(messages: ModelMessage[], otherTokens: number): ModelMessa
  *   ghi chú, kể cả với model nhìn ảnh.
  */
 export function localModelMessages(
-  original: ModelMessage[],
+  input: ModelMessage[],
   options: { keepImages: boolean; systemChars?: number }
 ): ModelMessage[] {
-  const recent = recentUserIndexes(original);
   const systemTokens = Math.ceil((options.systemChars ?? 0) / CHARS_PER_TOKEN);
+  // Chừa chỗ cho một ảnh: `imageSlots` luôn giữ ít nhất một tấm. Ảnh chỉ tính
+  // trong `RECENT_IMAGE_TURNS` lượt cuối, mà các lượt đó không bao giờ bị bỏ ở
+  // bước dưới, nên tính trước hay sau khi bỏ cũng như nhau.
+  const imageReserve = options.keepImages && hasRecentImage(input) ? IMAGE_TOKENS : 0;
+  const original = yieldHistoryToDocuments(input, systemTokens, imageReserve);
+  const recent = recentUserIndexes(original);
 
-  const documentTokens = original
+  const allDocumentTokens = original
     .flatMap((message) => (message.role === "user" && typeof message.content !== "string" ? message.content : []))
     .reduce((sum, part) => sum + textTokens(documentText(part) ?? ""), 0);
   const allTokens = original.reduce((sum, message) => sum + messageTokens(message), systemTokens);
-  // Chừa chỗ cho một ảnh: `imageSlots` luôn giữ ít nhất một tấm.
-  const imageReserve = options.keepImages && hasRecentImage(original) ? IMAGE_TOKENS : 0;
-  const messages = fitDocuments(original, allTokens - documentTokens + imageReserve);
+  const messages = fitDocuments(original, allTokens - allDocumentTokens + imageReserve);
 
   const kept = new Set<string>();
   if (options.keepImages) {

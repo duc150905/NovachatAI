@@ -59,7 +59,7 @@ describe("localModelMessages — ngân sách chữ trong tệp", () => {
   });
 
   it("hết chỗ: ưu tiên tệp của tin mới, tệp cũ thành ghi chú có tên", () => {
-    const out = run(ask(file("cu.txt", LONG)), { role: "assistant", content: "ok" }, ask(file("moi.txt", LONG)));
+    const out = run(ask(file("cu.txt", LONG)), { role: "assistant", content: "ok" }, ask(file("moi.txt", LONG.repeat(2))));
     expect(partsOf(out[2])[0].type).toBe("file");
     expect(partsOf(out[0])[0]).toMatchObject({ type: "text" });
     expect(read(partsOf(out[0])[0])).toContain('"cu.txt"');
@@ -69,5 +69,60 @@ describe("localModelMessages — ngân sách chữ trong tệp", () => {
     const chat = ask({ type: "text", text: PROSE.repeat(1000) });
     const out = run(chat, { role: "assistant", content: "ok" }, ask(file("a.txt", LONG)));
     expect(total([out[0], out[2]])).toBeLessThanOrEqual(LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS);
+  });
+});
+
+/**
+ * Tài liệu của tin vừa gửi được ưu tiên hơn lịch sử cũ: gửi tệp thì gần như
+ * chắc câu hỏi là về tệp đó. Nhưng lượt ngay trước luôn được giữ — "so tệp này
+ * với cái lúc nãy" cần nó — và lịch sử chỉ nhường chỗ khi tệp thật sự cần.
+ */
+describe("localModelMessages — lịch sử cũ nhường chỗ cho tài liệu mới", () => {
+  const reply = (text: string) => ({ role: "assistant", content: text }) as ModelMessage;
+  const say = (text: string) => ask({ type: "text", text });
+  // Bốn lượt cũ, mỗi lượt ~1.400 token: cộng lại gần đủ trần lịch sử của Nova.
+  const OLD_TURNS = Array.from({ length: 4 }, (_, i) => [say(`lượt ${i}: ${PROSE.repeat(70)}`), reply(PROSE.repeat(60))]).flat();
+  const HUGE = PROSE.repeat(1500); // ~57.000 ký tự, dài hơn hẳn trần tài liệu
+  const all = (messages: ModelMessage[]) =>
+    messages.reduce(
+      (sum, message) => sum + (typeof message.content === "string" ? textTokens(message.content) : total([message])),
+      0
+    );
+  const fileTokens = (message: ModelMessage) =>
+    partsOf(message).filter((part) => part.type === "file").reduce((sum, part) => sum + textTokens(read(part)), 0);
+
+  it("tệp mới dài: bỏ lượt cũ nhất, tệp được gần đủ trần, lượt ngay trước còn nguyên", () => {
+    const out = run(...OLD_TURNS, ask(file("dai.txt", HUGE)));
+    const newest = out[out.length - 1];
+
+    expect(fileTokens(newest)).toBeGreaterThan(MAX_LOCAL_DOCS_TOKENS - 300);
+    expect(out.length).toBeLessThan(OLD_TURNS.length + 1);
+    // Lượt ngay trước (user + assistant) luôn còn.
+    expect(out.slice(-3, -1)).toEqual(OLD_TURNS.slice(-2));
+    expect(all(out)).toBeLessThanOrEqual(LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS);
+  });
+
+  it("tệp mới ngắn: lịch sử giữ nguyên", () => {
+    const newest = ask(file("ngan.txt", PROSE.repeat(100)));
+    expect(run(...OLD_TURNS, newest)).toEqual([...OLD_TURNS, newest]);
+  });
+
+  it("tin mới không có tệp: lịch sử giữ nguyên", () => {
+    const newest = say("còn gì nữa không?");
+    expect(run(...OLD_TURNS, newest)).toEqual([...OLD_TURNS, newest]);
+  });
+
+  it("chỉ bỏ đúng phần cần: còn chỗ thì giữ lượt cũ hơn", () => {
+    // Tệp ~9.400 token + lịch sử ~5.600 vượt ngữ cảnh một chút: chỉ cần bỏ
+    // một lượt cũ, không phải tất cả.
+    const out = run(...OLD_TURNS, ask(file("vua.txt", PROSE.repeat(870))));
+    expect(out.length).toBeGreaterThan(3);
+    expect(out.length).toBeLessThan(OLD_TURNS.length + 1);
+  });
+
+  it("lượt ngay trước rất dài vẫn được giữ, tệp co lại cho vừa", () => {
+    const out = run(say(PROSE.repeat(900)), reply("ok"), ask(file("dai.txt", HUGE)));
+    expect(out).toHaveLength(3);
+    expect(all(out)).toBeLessThanOrEqual(LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS);
   });
 });
