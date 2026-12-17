@@ -180,6 +180,25 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
     expect(captured.modelMessages!.length).toBeLessThanOrEqual(30);
     expect(captured.originalMessages).toHaveLength(60);
   });
+
+  /** Ngữ cảnh của model tự host chỉ 16K token, và tràn thì mất phần đầu mà không báo. */
+  it("bậc tự host nhận lịch sử ngắn hơn Gemini, luôn còn tin mới nhất", async () => {
+    currentUserId = USER_A;
+    const messages = Array.from({ length: 21 }, (_, i) => ({
+      id: `h${i}`,
+      role: i % 2 === 0 ? "user" : "assistant",
+      parts: [{ type: "text", text: `[${i}] ${"a".repeat(4_000)}` }],
+    }));
+    const sentChars = async (tier: string) => {
+      await resetTables();
+      await postChat(await seedChat(USER_A), messages, tier);
+      const sent = JSON.stringify(captured.modelMessages);
+      expect(sent).toContain("[20]");
+      return sent.length;
+    };
+    expect(await sentChars("fast")).toBeGreaterThan(80_000);
+    expect(await sentChars("local")).toBeLessThan(21_000);
+  });
 });
 
 describe("POST /api/chat — lời dặn riêng", () => {

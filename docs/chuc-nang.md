@@ -159,7 +159,8 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 | Giới hạn | Mức |
 |---|---|
 | 🆕 Mỗi tin nhắn | 20.000 ký tự |
-| 🆕 Tổng chữ lịch sử gửi cho AI | 120.000 ký tự |
+| 🆕 Tổng chữ lịch sử gửi cho AI | 120.000 ký tự, với Nova là 20.000 |
+| Chữ trong tệp gửi cho Nova | Khoảng 24.000 ký tự cho tất cả tệp, bảng số thì ít hơn |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
 | Tệp cũ gửi lại cho AI | 4 MB |
 | Tệp mỗi tin nhắn | 10 tệp, 5 MB/tệp, tổng 15 MB |

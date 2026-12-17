@@ -25,6 +25,7 @@ import { checkAndConsume, consumeLocalTurn, consumeWebSearch, type RateLimitDeci
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
+import { MAX_LOCAL_HISTORY_CHARS } from "@/lib/local-context";
 import { buildSystemPrompt } from "@/lib/system-prompt";
 import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
@@ -430,7 +431,12 @@ export async function POST(req: Request) {
     const convertedMessages = attachWebResults(
       await convertToModelMessages(
         await inlineStoredFileParts(
-          applyHistoryWindow(sanitizedMessages, { attachmentSizes: sizes }),
+          applyHistoryWindow(sanitizedMessages, {
+            attachmentSizes: sizes,
+            // Model tự host có ngữ cảnh nhỏ hơn nhiều, và tràn thì mất phần đầu
+            // prompt mà không báo gì.
+            maxTextChars: selectedModel.provider === "ollama" ? MAX_LOCAL_HISTORY_CHARS : undefined,
+          }),
           // Trần của TIN VỪA GỬI, không phải 4MB của tệp cũ: tệp cũ đã được
           // applyHistoryWindow cắt ở trên, nên ở đây chỉ còn thứ phải tới model.
           MAX_TOTAL_BYTES,

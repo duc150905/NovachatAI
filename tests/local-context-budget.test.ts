@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import type { ModelMessage } from "ai";
+import { ANSWER_RESERVE_TOKENS, LOCAL_CONTEXT_TOKENS, MAX_LOCAL_DOCS_TOKENS, textTokens } from "@/lib/local-context";
+import { localModelMessages } from "@/lib/model-provider";
+
+/**
+ * Ollama tràn ngữ cảnh thì cắt phần ĐẦU prompt mà không báo gì, nên chữ trong
+ * tệp phải có trần chung cho cả lượt chat, không phải trần riêng từng tệp.
+ */
+const file = (filename: string, text: string, mediaType = "text/plain") => ({
+  type: "file" as const,
+  mediaType,
+  filename,
+  data: `data:${mediaType};base64,${Buffer.from(text, "utf8").toString("base64")}`,
+});
+const ask = (...parts: object[]) =>
+  ({ role: "user", content: [...parts, { type: "text", text: "tóm tắt" }] }) as ModelMessage;
+
+type Part = { type: string; text?: string; filename?: string; data?: string };
+const partsOf = (message: ModelMessage) => message.content as unknown as Part[];
+const read = (part: Part) =>
+  part.type === "text" ? part.text! : Buffer.from(part.data!.slice(part.data!.indexOf(",") + 1), "base64").toString("utf8");
+const total = (messages: ModelMessage[]) =>
+  messages.flatMap(partsOf).reduce((sum, part) => sum + textTokens(read(part)), 0);
+const run = (...messages: ModelMessage[]) => localModelMessages(messages, { keepImages: false });
+
+const PROSE = "Doanh thu quý ba tăng trưởng ổn định. ";
+const LONG = PROSE.repeat(650); // ~24.700 ký tự
+const CSV = Array.from({ length: 1000 }, (_, i) => `2026-11-03,${1000 + i},${i * 7919},50`).join("\n");
+
+describe("textTokens — khớp số đo thật trên GPU", () => {
+  it("chữ thường ~3,5 ký tự một token, bảng số ~1", () => {
+    expect(LONG.length / textTokens(LONG)).toBeCloseTo(3.5, 1);
+    expect(CSV.length / textTokens(CSV)).toBeLessThan(1.1);
+  });
+});
+
+describe("localModelMessages — ngân sách chữ trong tệp", () => {
+  it("tệp vừa trần thì giữ nguyên", () => {
+    const message = ask(file("a.txt", PROSE.repeat(100)));
+    expect(run(message)).toEqual([message]);
+  });
+
+  it.each([
+    ["ba tài liệu dài", [file("a.txt", LONG), file("b.txt", LONG), file("c.txt", LONG)]],
+    ["một CSV toàn số", [file("so.csv", CSV, "text/csv")]],
+    ["một tệp chữ rất lớn", [file("to.md", PROSE.repeat(20_000), "text/markdown")]],
+  ])("%s: nằm trong trần, tệp nào cũng còn và ghi rõ đã cắt", (_name, files) => {
+    const [out] = run(ask(...files));
+    expect(total([out])).toBeLessThanOrEqual(MAX_LOCAL_DOCS_TOKENS + 50);
+    const kept = partsOf(out).filter((part) => part.type === "file");
+    expect(kept.map((part) => part.filename)).toEqual(files.map((f) => f.filename));
+    for (const part of kept) expect(read(part)).toContain("CẮT BỚT");
+  });
+
+  it("tệp ngắn đi cùng tệp dài thì giữ trọn tệp ngắn", () => {
+    const [out] = run(ask(file("dai.txt", LONG.repeat(2)), file("ngan.txt", PROSE)));
+    expect(read(partsOf(out)[1])).toBe(PROSE);
+  });
+
+  it("hết chỗ: ưu tiên tệp của tin mới, tệp cũ thành ghi chú có tên", () => {
+    const out = run(ask(file("cu.txt", LONG)), { role: "assistant", content: "ok" }, ask(file("moi.txt", LONG)));
+    expect(partsOf(out[2])[0].type).toBe("file");
+    expect(partsOf(out[0])[0]).toMatchObject({ type: "text" });
+    expect(read(partsOf(out[0])[0])).toContain('"cu.txt"');
+  });
+
+  it("chữ trò chuyện đã nhiều thì phần của tệp co lại, cả lượt vẫn vừa ngữ cảnh", () => {
+    const chat = ask({ type: "text", text: PROSE.repeat(1000) });
+    const out = run(chat, { role: "assistant", content: "ok" }, ask(file("a.txt", LONG)));
+    expect(total([out[0], out[2]])).toBeLessThanOrEqual(LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS);
+  });
+});

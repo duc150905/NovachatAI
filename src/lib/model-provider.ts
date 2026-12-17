@@ -2,7 +2,15 @@ import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { ModelMessage, wrapLanguageModel } from "ai";
 import type { ModelChainLink } from "./models";
-import { imageSlots } from "./local-context";
+import {
+  CHARS_PER_TOKEN,
+  IMAGE_TOKENS,
+  imageSlots,
+  MAX_LOCAL_DOCS_TOKENS,
+  remainingTokens,
+  takeTokens,
+  textTokens,
+} from "./local-context";
 import { wakeModelServer, type WakeResult } from "./model-wakeup";
 
 /** Một model đã dựng xong, ở dạng bọc thêm được middleware (xem web-search.ts). */
@@ -107,26 +115,75 @@ export function hasRecentImage(messages: ModelMessage[]): boolean {
   );
 }
 
-/** Số ký tự chữ một part chiếm — ước DƯ cho tệp chữ (đếm byte, không đếm ký tự). */
-function partChars(part: UserPart | { type: string; text?: string }): number {
-  if (part.type === "text") return (part as { text: string }).text.length;
-  if (part.type !== "file") return 0;
-  const file = part as Extract<UserPart, { type: "file" }>;
-  if (!file.mediaType.startsWith("text/")) return 0;
-  const data = file.data;
-  if (typeof data === "string") {
-    const base64 = data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data;
-    return Math.ceil(base64.length * 0.75);
-  }
-  return data instanceof URL ? 0 : data.byteLength;
+type FilePart = Extract<UserPart, { type: "file" }>;
+
+/** Chữ bên trong một tệp `text/*`; `null` nếu part không phải tệp chữ đọc được. */
+function documentText(part: UserPart): string | null {
+  if (part.type !== "file" || !part.mediaType.startsWith("text/")) return null;
+  const { data } = part;
+  if (data instanceof URL) return null;
+  if (typeof data !== "string") return Buffer.from(data as Uint8Array).toString("utf8");
+  return Buffer.from(data.startsWith("data:") ? data.slice(data.indexOf(",") + 1) : data, "base64").toString("utf8");
 }
 
-function messageChars(message: ModelMessage): number {
-  if (typeof message.content === "string") return message.content.length;
-  return (message.content as { type: string; text?: string }[]).reduce(
-    (sum, part) => sum + partChars(part as UserPart),
-    0
-  );
+/** Token của phần chữ trong một tin nhắn, kể cả chữ nằm trong tệp. */
+function messageTokens(message: ModelMessage): number {
+  if (typeof message.content === "string") return textTokens(message.content);
+  return (message.content as UserPart[]).reduce((sum, part) => {
+    const text = part.type === "text" ? part.text : documentText(part);
+    return sum + (text ? textTokens(text) : 0);
+  }, 0);
+}
+
+const CUT_NOTE =
+  "\n\n[Tệp dài nên đã bị CẮT BỚT từ đây. Nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.]";
+const CUT_NOTE_TOKENS = textTokens(CUT_NOTE);
+/** Ít hơn chừng này thì một mẩu tệp không giúp được gì, thay hẳn bằng ghi chú. */
+const MIN_DOCUMENT_TOKENS = 200;
+
+/**
+ * Cắt chữ trong các tệp để cả lượt chat vừa ngữ cảnh.
+ *
+ * Tin mới được phần trước. Trong một tin thì chia đều, phần thừa của tệp ngắn
+ * dồn cho tệp dài: gửi ba tệp để so sánh mà chỉ tệp đầu tới nơi là trả lời sai.
+ */
+function fitDocuments(messages: ModelMessage[], otherTokens: number): ModelMessage[] {
+  let budget = Math.min(MAX_LOCAL_DOCS_TOKENS, remainingTokens(otherTokens));
+  const out = [...messages];
+
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role !== "user" || typeof message.content === "string") continue;
+
+    const documents = message.content
+      .flatMap((part, partIndex) => {
+        const text = documentText(part);
+        return text === null ? [] : [{ part: part as FilePart, partIndex, text, tokens: textTokens(text) }];
+      })
+      .sort((a, b) => a.tokens - b.tokens);
+    if (documents.length === 0) continue;
+
+    const content = [...message.content];
+    documents.forEach(({ part, partIndex, text, tokens }, order) => {
+      const share = Math.floor(budget / (documents.length - order));
+      if (tokens <= share) {
+        budget -= tokens;
+        return;
+      }
+      if (share < MIN_DOCUMENT_TOKENS) {
+        content[partIndex] = { type: "text", text: unreadableNote(part.filename, "tài liệu", "no-room") };
+        return;
+      }
+      const cut = takeTokens(text, share - CUT_NOTE_TOKENS).text + CUT_NOTE;
+      budget -= share;
+      content[partIndex] = {
+        ...part,
+        data: `data:${part.mediaType};base64,${Buffer.from(cut, "utf8").toString("base64")}`,
+      };
+    });
+    out[index] = { ...message, content };
+  }
+  return out;
 }
 
 /**
@@ -149,21 +206,28 @@ function messageChars(message: ModelMessage): number {
  *   tự — ảnh 1 của tài liệu trước ảnh 5. Đây là chỗ DUY NHẤT đếm ảnh, vì chỉ ở
  *   đây mới thấy cùng lúc ảnh người dùng tự gửi, ảnh trong Word và trang PDF
  *   được chụp.
- * - Tệp `text/*` (gồm Word và PDF đã chuẩn bị) luôn giữ nguyên: provider tự giải
- *   mã chúng thành chữ. Mọi tệp khác (một PDF hỏng không đọc được) luôn thành
+ * - Tệp `text/*` (gồm Word và PDF đã chuẩn bị) được giữ, cắt bớt khi vượt ngân
+ *   sách (`fitDocuments`); provider tự giải mã chúng thành chữ. Mọi tệp khác (một PDF hỏng không đọc được) luôn thành
  *   ghi chú, kể cả với model nhìn ảnh.
  */
 export function localModelMessages(
-  messages: ModelMessage[],
+  original: ModelMessage[],
   options: { keepImages: boolean; systemChars?: number }
 ): ModelMessage[] {
-  const recent = recentUserIndexes(messages);
+  const recent = recentUserIndexes(original);
+  const systemTokens = Math.ceil((options.systemChars ?? 0) / CHARS_PER_TOKEN);
+
+  const documentTokens = original
+    .flatMap((message) => (message.role === "user" && typeof message.content !== "string" ? message.content : []))
+    .reduce((sum, part) => sum + textTokens(documentText(part) ?? ""), 0);
+  const allTokens = original.reduce((sum, message) => sum + messageTokens(message), systemTokens);
+  // Chừa chỗ cho một ảnh: `imageSlots` luôn giữ ít nhất một tấm.
+  const imageReserve = options.keepImages && hasRecentImage(original) ? IMAGE_TOKENS : 0;
+  const messages = fitDocuments(original, allTokens - documentTokens + imageReserve);
 
   const kept = new Set<string>();
   if (options.keepImages) {
-    const textChars =
-      (options.systemChars ?? 0) + messages.reduce((sum, message) => sum + messageChars(message), 0);
-    const slots = imageSlots(textChars);
+    const slots = imageSlots(messages.reduce((sum, message) => sum + messageTokens(message), systemTokens));
     for (const index of [...recent].sort((a, b) => b - a)) {
       const message = messages[index];
       if (typeof message.content === "string") continue;
@@ -198,7 +262,7 @@ export function localModelMessages(
   });
 }
 
-type NoteReason = "cannot-see" | "older" | "over-budget";
+type NoteReason = "cannot-see" | "older" | "over-budget" | "no-room";
 
 function unreadableNote(filename: string | undefined, kind: string, reason: NoteReason): string {
   const name = filename ? `"${filename}" ` : "";
@@ -207,6 +271,9 @@ function unreadableNote(filename: string | undefined, kind: string, reason: Note
   }
   if (reason === "over-budget") {
     return `[Ảnh ${name}KHÔNG được gửi kèm vì model này chỉ xem được vài ảnh mỗi lượt. Nếu câu hỏi cần tới ảnh này, hãy nói rõ là chưa xem được và đề nghị người dùng hỏi riêng về nó.]`;
+  }
+  if (reason === "no-room") {
+    return `[Tệp ${name}KHÔNG được gửi kèm vì model này chỉ đọc được một lượng chữ có hạn mỗi lượt. Nếu câu hỏi cần tới tệp này, hãy nói rõ là chưa đọc được và đề nghị người dùng hỏi riêng về nó.]`;
   }
   return `[Người dùng có đính kèm tệp ${name}(${kind}), nhưng model hiện tại không xem được nội dung tệp này. Hãy nói rõ điều đó nếu câu hỏi cần tới tệp.]`;
 }
