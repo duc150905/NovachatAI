@@ -4,6 +4,8 @@ import type { ModelMessage, wrapLanguageModel } from "ai";
 import type { ModelChainLink } from "./models";
 import {
   CHARS_PER_TOKEN,
+  CUT_NOTE_TOKENS,
+  cutNote,
   IMAGE_TOKENS,
   imageSlots,
   LOCAL_KEEP_TURNS,
@@ -136,9 +138,6 @@ function messageTokens(message: ModelMessage): number {
   }, 0);
 }
 
-const CUT_NOTE =
-  "\n\n[Tệp dài nên đã bị CẮT BỚT từ đây. Nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.]";
-const CUT_NOTE_TOKENS = textTokens(CUT_NOTE);
 /** Ít hơn chừng này thì một mẩu tệp không giúp được gì, thay hẳn bằng ghi chú. */
 const MIN_DOCUMENT_TOKENS = 200;
 
@@ -175,7 +174,8 @@ function fitDocuments(messages: ModelMessage[], otherTokens: number): ModelMessa
         content[partIndex] = { type: "text", text: unreadableNote(part.filename, "tài liệu", "no-room") };
         return;
       }
-      const cut = takeTokens(text, share - CUT_NOTE_TOKENS).text + CUT_NOTE;
+      const kept = takeTokens(text, share - CUT_NOTE_TOKENS).text;
+      const cut = kept + cutNote(kept);
       budget -= share;
       content[partIndex] = {
         ...part,

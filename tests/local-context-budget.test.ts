@@ -126,3 +126,23 @@ describe("localModelMessages — lịch sử cũ nhường chỗ cho tài liệu
     expect(all(out)).toBeLessThanOrEqual(LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS);
   });
 });
+
+describe("localModelMessages — ghi chú cắt bớt nói đọc tới trang nào", () => {
+  it("tệp có đánh dấu trang: ghi chú nêu trang cuối đã đọc và tổng số trang", () => {
+    const pages = Array.from({ length: 60 }, (_, i) => `--- Trang ${i + 1} ---\n${PROSE.repeat(30)}`).join("\n\n");
+    const [out] = run(ask(file("slide.pdf.txt", `[Nội dung trích từ tệp "slide.pdf" (60 trang).]\n\n${pages}`)));
+    const text = read(partsOf(out)[0]);
+    const lastPage = Math.max(...[...text.matchAll(/--- Trang (\d+) ---/g)].map((m) => Number(m[1])));
+
+    expect(lastPage).toBeLessThan(60);
+    expect(text).toContain(`chỉ đọc tới trang ${lastPage} trên tổng 60 trang`);
+    // Tóm tắt là câu hỏi về CẢ tệp: model phải nói ra là chưa đọc hết.
+    expect(text).toMatch(/tóm tắt/i);
+  });
+
+  it("tệp không có trang (txt, Word): ghi chú chung như cũ", () => {
+    const [out] = run(ask(file("dai.txt", PROSE.repeat(3000))));
+    expect(read(partsOf(out)[0])).toContain("CẮT BỚT");
+    expect(read(partsOf(out)[0])).not.toContain("đọc tới trang");
+  });
+});

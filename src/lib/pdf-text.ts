@@ -1,5 +1,5 @@
 import { extractText, getDocumentProxy, inspectPages, renderPageAsImage } from "unpdf";
-import { capLocalDocText } from "./local-context";
+import { capLocalDocText, cutNote } from "./local-context";
 import type { LocalDocument } from "./local-attachments";
 
 /**
@@ -34,6 +34,17 @@ const FIGURE_COVERAGE = 0.15;
  */
 const RENDER_SCALE = 1.5;
 
+/**
+ * Từ chừng này phần trang trở lên đều "có hình" thì đó là ẢNH NỀN của slide,
+ * không phải hình: mỗi trang của một bộ slide xuất ra PDF đều phủ kín bởi ảnh
+ * nền của template. Một chương 138 trang có hình ở 137 trang; chụp bốn trang
+ * đầu (bìa, mục lục) không được gì, mà đẩy cả lượt sang model nhìn ảnh nhỏ hơn
+ * và chậm hơn (qwen3-vl:8b thay vì qwen3:14b, 2 phút cho một câu trả lời).
+ */
+const BACKGROUND_SHARE = 0.8;
+/** Tệp ngắn hơn thì "trang nào cũng có hình" vẫn có thể là thật. */
+const MIN_PAGES_FOR_BACKGROUND = 5;
+
 /** Dưới ngưỡng này coi như PDF KHÔNG có lớp chữ — bản scan hoặc toàn ảnh. */
 const MIN_MEANINGFUL_CHARS = 20;
 
@@ -62,8 +73,20 @@ function tidy(text: string): string {
     .trim();
 }
 
+/**
+ * [1, 2, 3, 5, 7, 8] → "1–3, 5, 7–8". Mỗi chữ số tốn một token, và liệt kê từng
+ * trang của một tệp 138 trang (hai lần, trong ghi chú đầu tệp) đã tốn ~1.060
+ * token — một phần mười chỗ dành cho tài liệu.
+ */
 function listPages(pages: number[]): string {
-  return pages.join(", ");
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const ranges: string[] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const start = sorted[i];
+    while (i + 1 < sorted.length && sorted[i + 1] === sorted[i] + 1) i++;
+    ranges.push(sorted[i] === start ? `${start}` : `${start}–${sorted[i]}`);
+  }
+  return ranges.join(", ");
 }
 
 /**
@@ -92,10 +115,13 @@ export async function preparePdfForLocalModel(
   const mentioned = pagesMentioned(question, totalPages);
   const meaningful = pageTexts.reduce((sum, text) => sum + text.replace(/\s/g, "").length, 0);
   const isScan = meaningful < MIN_MEANINGFUL_CHARS;
-  const figurePages = inspections
+  const coveredPages = inspections
     .map((page, index) => ({ page: index + 1, coverage: page.imageCoverage }))
     .filter((entry) => entry.coverage >= FIGURE_COVERAGE)
     .map((entry) => entry.page);
+  const hasBackground =
+    !isScan && totalPages >= MIN_PAGES_FOR_BACKGROUND && coveredPages.length >= totalPages * BACKGROUND_SHARE;
+  const figurePages = hasBackground ? [] : coveredPages;
 
   // Chọn trang để chụp, theo thứ tự ưu tiên. Trang được nhắc tên đứng đầu —
   // nhưng chỉ khi chụp nó có ích: nó có hình, câu hỏi nói về hình, hoặc cả tệp
@@ -147,6 +173,9 @@ export async function preparePdfForLocalModel(
         : "Tệp là bản scan, không có lớp chữ, và không chụp được trang nào — model không đọc được nội dung."
     );
   } else {
+    if (hasBackground) {
+      notes.push("Gần như trang nào cũng có ảnh nền (tệp dạng slide) nên không trang nào được coi là có hình riêng — nếu câu hỏi cần xem hình hay sơ đồ ở một trang, hãy đề nghị người dùng hỏi về hình ở trang đó.");
+    }
     if (figurePages.length > 0) notes.push(`Trang có hình: ${listPages(figurePages)}.`);
     if (rendered.length > 0) notes.push(`Ảnh chụp trang ${listPages(rendered)} được gửi kèm.`);
     const unseen = figurePages.filter((page) => !rendered.includes(page));
@@ -154,9 +183,12 @@ export async function preparePdfForLocalModel(
       notes.push(`Hình ở trang ${listPages(unseen)} KHÔNG được gửi kèm, model không xem được — nếu câu hỏi cần tới, hãy đề nghị người dùng hỏi riêng về trang đó.`);
     }
     if (mentioned.length > 0) notes.push(`Trang ${listPages(mentioned)} (được nhắc trong câu hỏi) đứng đầu phần chữ.`);
-    if (truncated) notes.push("Tài liệu dài nên phần chữ đã bị CẮT BỚT — nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.");
   }
 
   const header = `[Nội dung trích từ tệp ${name} (${totalPages} trang). ${notes.join(" ")}]`;
-  return { text: isScan ? header : `${header}\n\n${text}`, images };
+  if (isScan) return { text: header, images };
+  // Ghi chú cắt bớt ở CUỐI, xem `cutNote`. Nó cần cả đầu tệp (số trang) lẫn
+  // phần chữ (trang cuối đã đọc), nên tính trên chuỗi đã ghép.
+  const full = `${header}\n\n${text}`;
+  return { text: truncated ? full + cutNote(full) : full, images };
 }

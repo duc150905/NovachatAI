@@ -44,8 +44,22 @@ describe("preparePdfForLocalModel — chữ", () => {
     const pages = Array(Math.ceil(MAX_LOCAL_DOC_CHARS / page.length) + 1).fill(page);
     const doc = await preparePdfForLocalModel(await pdfWithPages(pages), "dai.pdf", "tóm tắt");
     expect(doc?.text).toContain("CẮT BỚT");
-    const body = doc!.text!.slice(doc!.text!.indexOf("---"));
+    const body = doc!.text!.slice(doc!.text!.indexOf("---"), doc!.text!.lastIndexOf("\n\n["));
     expect(body.length).toBe(MAX_LOCAL_DOC_CHARS);
+  });
+
+  // Ghi chú ở CUỐI phần chữ, nói đọc tới trang nào: bước chia token sau đó có
+  // thể cắt tiếp, và khi đó nó thay ghi chú này bằng ghi chú của chính nó —
+  // một ghi chú ở đầu tệp sẽ nói sai số trang.
+  it("ghi chú cắt bớt nằm cuối phần chữ và nói đọc tới trang nào", async () => {
+    const page = "Nội dung rất dài lặp lại. ".repeat(200);
+    const pages = Array(Math.ceil(MAX_LOCAL_DOC_CHARS / page.length) + 3).fill(page);
+    const doc = await preparePdfForLocalModel(await pdfWithPages(pages), "dai.pdf", "tóm tắt");
+    const lastPage = Math.max(...[...doc!.text!.matchAll(/--- Trang (\d+) ---/g)].map((m) => Number(m[1])));
+    // pdfWithPages tự ngắt chữ dài sang trang mới: tổng số trang lấy từ đầu tệp.
+    expect(doc!.text!.slice(doc!.text!.lastIndexOf("\n\n["))).toContain(
+      `chỉ đọc tới trang ${lastPage} trên tổng ${doc!.text!.match(/\((\d+) trang\)/)![1]} trang`
+    );
   });
 
   it("tệp hỏng trả null thay vì ném lỗi", async () => {
@@ -67,10 +81,16 @@ describe("preparePdfForLocalModel — hình", () => {
 
   it(`chụp tối đa ${MAX_PDF_RENDER_PAGES} trang, trang còn lại được nêu là KHÔNG gửi`, async () => {
     const pdf = await pdfMixed(
-      Array.from({ length: MAX_PDF_RENDER_PAGES + 1 }, (_, i) => ({
-        text: `Phần thứ ${i + 1} của báo cáo`,
-        figure: true,
-      }))
+      [
+        ...Array.from({ length: MAX_PDF_RENDER_PAGES + 1 }, (_, i) => ({
+          text: `Phần thứ ${i + 1} của báo cáo`,
+          figure: true,
+        })),
+        // Hai trang chỉ có chữ: không có chúng thì trang nào cũng có hình, và
+        // tệp bị coi là slide có ảnh nền (xem test bên dưới).
+        { text: "Phụ lục chữ một" },
+        { text: "Phụ lục chữ hai" },
+      ]
     );
     const doc = await preparePdfForLocalModel(pdf, "bc.pdf", "tóm tắt");
     expect(doc?.images.map((image) => image.label)).toEqual(
@@ -95,6 +115,34 @@ describe("preparePdfForLocalModel — hình", () => {
     const pdf = await pdfWithPages(["Mở đầu của báo cáo năm", "Bảng số liệu doanh thu quý 3"]);
     const doc = await preparePdfForLocalModel(pdf, "bc.pdf", "biểu đồ trang 2 nói gì");
     expect(doc?.images.map((image) => image.label)).toEqual(['Ảnh chụp trang 2 của tệp "bc.pdf":']);
+  });
+
+  // Mỗi chữ số tốn một token: liệt kê "1, 2, 3, …, 138" hai lần đã tốn ~1.060
+  // token — 10% phần dành cho tài liệu — trên một tệp slide thật.
+  it("danh sách trang được viết gọn thành khoảng", async () => {
+    const pdf = await pdfMixed(
+      Array.from({ length: 10 }, (_, i) => ({ text: `Phần ${i + 1} của báo cáo`, figure: i < 5 }))
+    );
+    const doc = await preparePdfForLocalModel(pdf, "bc.pdf", "tóm tắt");
+    expect(doc?.text).toContain("Trang có hình: 1–5.");
+    expect(doc?.text).toContain("Ảnh chụp trang 1–4 được gửi kèm.");
+  });
+
+  // Slide có ảnh nền: trang NÀO cũng "có hình". Chụp bốn trang đầu (bìa, mục
+  // lục) chẳng được gì, mà lại đẩy cả lượt sang model nhìn ảnh nhỏ hơn và chậm
+  // hơn — một chương 138 trang đã được tóm tắt bởi qwen3-vl:8b thay vì qwen3:14b.
+  it("trang nào cũng có hình (slide ảnh nền): không chụp trang nào", async () => {
+    const pdf = await pdfMixed(Array.from({ length: 6 }, (_, i) => ({ text: `Slide số ${i + 1}`, figure: true })));
+    const doc = await preparePdfForLocalModel(pdf, "slide.pdf", "tóm tắt chương này");
+    expect(doc?.images).toEqual([]);
+    expect(doc?.text).toContain("ảnh nền");
+    expect(doc?.text).not.toContain("Trang có hình");
+  });
+
+  it("slide ảnh nền: hỏi đích danh về hình ở một trang thì vẫn chụp trang đó", async () => {
+    const pdf = await pdfMixed(Array.from({ length: 6 }, (_, i) => ({ text: `Slide số ${i + 1}`, figure: true })));
+    const doc = await preparePdfForLocalModel(pdf, "slide.pdf", "sơ đồ ở trang 4 là gì");
+    expect(doc?.images.map((image) => image.label)).toEqual(['Ảnh chụp trang 4 của tệp "slide.pdf":']);
   });
 
   it("bản scan: không có chữ, chụp trang đầu và nói rõ là bản scan", async () => {

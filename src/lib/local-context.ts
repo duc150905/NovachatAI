@@ -121,6 +121,32 @@ export function remainingTokens(usedTokens: number): number {
  * Cắt chữ ở trần, trả kèm cờ đã cắt để chỗ gọi NÓI RÕ với model — im lặng cắt
  * là để model tin rằng nó đã đọc hết tài liệu.
  */
+const GENERIC_CUT_NOTE =
+  "\n\n[Tệp dài nên đã bị CẮT BỚT từ đây. Nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.]";
+
+/**
+ * Ghi chú đặt ở CUỐI phần chữ đã bị cắt, nói đọc tới trang nào nếu chữ có
+ * đánh dấu `--- Trang N ---` (PDF).
+ *
+ * Ở cuối chứ không ở đầu tệp: chữ có thể bị cắt hai lần — trần ký tự lúc bóc
+ * PDF, rồi trần token trong `fitDocuments` — và lần sau cắt luôn ghi chú của lần
+ * trước, nên số trang còn lại luôn đúng. Ghi chú ở đầu thì nói "tới trang 128"
+ * trong khi model chỉ thấy tới trang 100.
+ *
+ * Nói rõ việc tóm tắt vì đó là câu hỏi về CẢ tệp: một chương 138 trang được
+ * "tóm tắt" từ 100 trang đầu mà không một lời nào về 38 trang còn lại.
+ */
+export function cutNote(kept: string): string {
+  const last = [...kept.matchAll(/--- Trang (\d+) ---/g)].at(-1)?.[1];
+  if (!last) return GENERIC_CUT_NOTE;
+  const total = kept.match(/\((\d+) trang\)/)?.[1];
+  const upTo = `trang ${last}${total ? ` trên tổng ${total} trang` : ""}`;
+  return `\n\n[Tệp dài nên đã bị CẮT BỚT từ đây: chỉ đọc tới ${upTo}. Nếu được yêu cầu tóm tắt hay trả lời về cả tệp, PHẢI nói rõ ngay đầu câu trả lời là mới đọc tới ${upTo}. Nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.]`;
+}
+
+/** Chỗ phải chừa cho `cutNote` khi cắt theo token — tính ở trường hợp dài nhất. */
+export const CUT_NOTE_TOKENS = textTokens(cutNote("(9999 trang) --- Trang 9999 ---"));
+
 export function capLocalDocText(text: string): { text: string; truncated: boolean } {
   if (text.length <= MAX_LOCAL_DOC_CHARS) return { text, truncated: false };
   return { text: text.slice(0, MAX_LOCAL_DOC_CHARS), truncated: true };
