@@ -109,8 +109,8 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
       assistantText("a1", "trả lời 1"),
       userWithImage("u2", "ảnh mới", 600),
     ];
-    // Trần chỉ đủ cho hai ảnh gần nhất.
-    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1200 });
+    // Trần tệp cũ chỉ đủ cho MỘT ảnh cũ — ảnh vừa gửi không tính vào đó.
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 600 });
 
     expect(fileCount(windowed[4])).toBe(1); // mới nhất — giữ
     expect(fileCount(windowed[2])).toBe(1); // vừa đủ trần — giữ
@@ -128,11 +128,57 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
       assistantText("a0", "trả lời"),
       userWithImage("u1", "ảnh vừa gửi", 9000),
     ];
-    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000 });
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 9200 });
 
     expect(fileCount(windowed[2])).toBe(1);
-    // Và nó ăn hết trần, nên ảnh cũ phải đi.
+    // Tổng chỉ còn 200 byte — ảnh cũ 300 byte không vừa, phải đi.
     expect(fileCount(windowed[0])).toBe(0);
+  });
+
+  /**
+   * Trần tệp cũ là của RIÊNG tệp cũ. Trước đây tệp của tin vừa gửi tiêu vào
+   * chính trần đó, nên "gửi thêm một ảnh rồi hỏi tiếp về PDF lúc nãy" làm mất
+   * PDF lúc nãy — đúng kiểu câu hỏi hay gặp nhất khi có tệp.
+   */
+  it("tệp của tin vừa gửi không tiêu vào trần của tệp cũ", () => {
+    const messages = [
+      userWithImage("u0", "pdf lúc nãy", 900),
+      assistantText("a0", "trả lời"),
+      userWithImage("u1", "so với ảnh này", 600),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 15_000 });
+
+    expect(fileCount(windowed[2])).toBe(1);
+    expect(fileCount(windowed[0])).toBe(1);
+  });
+
+  it("tổng cũ + mới không vượt trần một lượt, kể cả khi trần tệp cũ còn chỗ", () => {
+    const messages = [
+      userWithImage("u0", "ảnh cũ nặng", 900),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "ảnh cũ nhẹ", 400),
+      assistantText("a1", "trả lời 1"),
+      userWithImage("u2", "ảnh vừa gửi", 14_000),
+    ];
+    // Còn 500 byte dưới trần tổng: ảnh 400 byte vừa, ảnh 900 byte thì không.
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 14_500 });
+
+    expect(fileCount(windowed[4])).toBe(1);
+    expect(fileCount(windowed[2])).toBe(1);
+    expect(fileCount(windowed[0])).toBe(0);
+  });
+
+  it("mặc định: tệp cũ có 4MB riêng, tổng không quá 15MB", () => {
+    const MB = 1024 * 1024;
+    const messages = [
+      userWithImage("u0", "pdf lúc nãy", 3.5 * MB),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "ảnh mới 1MB", 1 * MB),
+    ];
+    expect(fileCount(applyHistoryWindow(messages)[0])).toBe(1);
+
+    messages[2] = userWithImage("u1", "ảnh mới 12MB", 12 * MB);
+    expect(fileCount(applyHistoryWindow(messages)[0])).toBe(0);
   });
 
   /**
