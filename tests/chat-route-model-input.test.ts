@@ -180,6 +180,25 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
     expect(captured.modelMessages!.length).toBeLessThanOrEqual(30);
     expect(captured.originalMessages).toHaveLength(60);
   });
+
+  /** Ngữ cảnh của model tự host chỉ 16K token, và tràn thì mất phần đầu mà không báo. */
+  it("bậc tự host nhận lịch sử ngắn hơn Gemini, luôn còn tin mới nhất", async () => {
+    currentUserId = USER_A;
+    const messages = Array.from({ length: 21 }, (_, i) => ({
+      id: `h${i}`,
+      role: i % 2 === 0 ? "user" : "assistant",
+      parts: [{ type: "text", text: `[${i}] ${"a".repeat(4_000)}` }],
+    }));
+    const sentChars = async (tier: string) => {
+      await resetTables();
+      await postChat(await seedChat(USER_A), messages, tier);
+      const sent = JSON.stringify(captured.modelMessages);
+      expect(sent).toContain("[20]");
+      return sent.length;
+    };
+    expect(await sentChars("fast")).toBeGreaterThan(80_000);
+    expect(await sentChars("local")).toBeLessThan(21_000);
+  });
 });
 
 describe("POST /api/chat — lời dặn riêng", () => {
@@ -544,6 +563,61 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
     const serialized = JSON.stringify(captured.modelMessages);
     expect(serialized).toContain(Buffer.from("PDF-MOI").toString("base64"));
     expect(serialized).not.toContain(Buffer.from("PDF-CU").toString("base64"));
+  });
+
+  /** Gửi một tin kèm nhiều tệp; `data: null` là tệp có tên mà Storage không trả về được. */
+  async function sendFiles(
+    files: { name: string; mediaType: string; data: Buffer | null }[],
+    tier: string
+  ) {
+    const chatId = await seedChat(USER_A);
+    currentUserId = USER_A;
+    const parts = [];
+    for (const [index, file] of files.entries()) {
+      const extension = file.name.split(".").pop();
+      const path = `${USER_A}/${CHAT_UUID}/dddddddd-0000-4000-8000-00000000000${index}.${extension}`;
+      await testDb.execute(sqlRaw(path, file.data?.length ?? 10));
+      if (file.data) storageFiles.set(path, file.data);
+      parts.push({ type: "file", mediaType: file.mediaType, filename: file.name, url: `/api/attachments/${path}` });
+    }
+    const res = await postChat(
+      chatId,
+      [{ id: "u-files", role: "user", parts: [...parts, { type: "text", text: "so sánh các tệp" }] }],
+      tier
+    );
+    expect(res.status).toBe(200);
+    return captured.modelMessages!;
+  }
+
+  /**
+   * Ô chat nhận 15MB mỗi tin, nên MỌI tệp trong đó phải tới được model. Trần tải
+   * về từng là 4MB (trần của tệp CŨ): tệp thứ hai trở đi rụng trong im lặng.
+   */
+  it("nhiều tệp nặng trong một tin: tới model đủ cả", async () => {
+    const files = ["mot", "hai", "ba"].map((name) => ({
+      name: `${name}.pdf`,
+      mediaType: "application/pdf",
+      data: Buffer.alloc(4.5 * 1024 * 1024, name),
+    }));
+    expect(countFileParts(await sendFiles(files, "fast"))).toBe(3);
+  });
+
+  it.each([
+    ["tải không được", "bao-cao.pdf", "application/pdf", null],
+    [
+      "Word hỏng",
+      "bao-cao.docx",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      Buffer.from("không phải zip"),
+    ],
+  ])("%s: model được báo tên tệp thay vì không biết gì", async (_name, name, mediaType, data) => {
+    for (const tier of ["fast", "local"]) {
+      await resetTables();
+      storageFiles.clear();
+      const sent = await sendFiles([{ name, mediaType, data }], tier);
+      expect(countFileParts(sent)).toBe(0);
+      expect(textOf(sent)).toContain(`"${name}"`);
+    }
   });
 
 

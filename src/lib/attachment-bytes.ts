@@ -396,6 +396,18 @@ function documentParts(part: FilePart, doc: LocalDocument): UIMessage["parts"] {
 }
 
 /**
+ * Dòng thay cho một tệp không đọc được. Bỏ tệp trong im lặng thì model trả lời
+ * như thể người dùng chưa đính kèm gì, hoặc bịa ra nội dung.
+ */
+function unreadableFileNote(part: FilePart): UIMessage["parts"][number] {
+  const name = part.filename ? ` "${part.filename}"` : "";
+  return {
+    type: "text",
+    text: `[Người dùng có đính kèm tệp${name} nhưng hệ thống không đọc được nội dung. Hãy nói rõ điều đó, đừng đoán trong tệp có gì.]`,
+  };
+}
+
+/**
  * Một tệp, chuẩn bị riêng cho model tự host. `null` nghĩa là "không có cách
  * riêng cho tệp này", và chỗ gọi đi tiếp con đường chung.
  *
@@ -413,7 +425,8 @@ async function localPartsFor(
 ): Promise<UIMessage["parts"] | null> {
   if (raw.mediaType === DOCX_MEDIA_TYPE) {
     const doc = await prepareDocxForLocalModel(raw.data, part.filename);
-    return doc ? documentParts(part, doc) : [];
+    const parts = doc ? documentParts(part, doc) : [];
+    return parts.length > 0 ? parts : [unreadableFileNote(part)];
   }
   if (raw.mediaType === "application/pdf") {
     const doc = await preparePdfForLocalModel(raw.data, part.filename, question);
@@ -478,9 +491,11 @@ export async function inlineStoredFileParts(
       }
 
       const raw = bytes.get(path);
-      // Tải không về thì BỎ HẲN file part, không giữ lại một địa chỉ model
-      // không mở được.
-      if (!raw) continue;
+      // Tải không về thì không giữ lại một địa chỉ model không mở được.
+      if (!raw) {
+        parts.push(unreadableFileNote(part));
+        continue;
+      }
 
       if (options.forLocalModel) {
         const local = await localPartsFor(part, raw, options.forLocalModel.question);
@@ -495,7 +510,10 @@ export async function inlineStoredFileParts(
       // tài liệu Word có thể hoàn toàn không có chữ.
       if (raw.mediaType === DOCX_MEDIA_TYPE) {
         const { text, images } = await prepareDocxForModel(raw.data);
-        if (text === null) continue;
+        if (text === null) {
+          parts.push(unreadableFileNote(part));
+          continue;
+        }
 
         // Chỉ gửi phần chữ khi nó thật sự có nội dung: một chuỗi toàn dấu
         // "[ảnh]" không nói gì cả, và chính nó là thứ khiến model kết luận

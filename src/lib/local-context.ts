@@ -35,6 +35,9 @@ export const IMAGE_TOKENS = 1150;
  * Tiếng Việt tốn ~3,5 ký tự mỗi token với qwen3 (đo: 3000 ký tự → 849 token).
  * Tiếng Anh tốn ít token hơn, nên ước theo tiếng Việt là ước DƯ — đúng chiều an
  * toàn.
+ *
+ * CHỈ đúng với chữ. Số thì mỗi chữ số là một token: đo 17/12/2026, một CSV toàn
+ * số chỉ được 1,03 ký tự mỗi token — xem `textTokens`.
  */
 export const CHARS_PER_TOKEN = 3.5;
 
@@ -48,6 +51,21 @@ export const CHARS_PER_TOKEN = 3.5;
 export const MAX_LOCAL_DOC_CHARS = 24_000;
 
 /**
+ * Trần chữ của TẤT CẢ tài liệu trong một lượt, tính bằng token.
+ *
+ * `MAX_LOCAL_DOC_CHARS` là trần từng tệp, nên ba tệp dài vẫn tràn; nó cũng đếm
+ * ký tự, nên một CSV toàn số vừa trần mà vẫn tốn 24.000 token. Số này vừa đủ cho
+ * một tài liệu chữ đầy trần cộng dòng mở đầu của nó.
+ */
+export const MAX_LOCAL_DOCS_TOKENS = 7_000;
+
+/**
+ * Trần chữ trò chuyện (~5.700 token), thay cho 120.000 ký tự của Gemini. Bằng
+ * đúng trần một tin nhắn, nên tin vừa gửi luôn vừa.
+ */
+export const MAX_LOCAL_HISTORY_CHARS = 20_000;
+
+/**
  * Cạnh dài nhất của ảnh gửi cho model tự host.
  *
  * KHÔNG để tiết kiệm token (xem IMAGE_TOKENS) mà để tiết kiệm THỜI GIAN: đo
@@ -56,8 +74,34 @@ export const MAX_LOCAL_DOC_CHARS = 24_000;
  */
 export const MAX_LOCAL_IMAGE_SIDE = 1280;
 
-export function estimateTokens(chars: number): number {
-  return Math.ceil(chars / CHARS_PER_TOKEN);
+/**
+ * Lấy phần đầu của `text` vừa trong `maxTokens`, kèm số token ước tính.
+ *
+ * Chữ số, và dấu đứng ngay sau chữ số, tính trọn một token; còn lại theo
+ * `CHARS_PER_TOKEN`. Đo với cả hai model tự host: ước tính này không thấp hơn
+ * thực tế ở văn bản tiếng Việt, code và CSV.
+ */
+export function takeTokens(text: string, maxTokens: number): { text: string; tokens: number } {
+  let tokens = 0;
+  let afterDigit = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    const isDigit = code >= 48 && code <= 57;
+    const cost = isDigit || (afterDigit && !/\p{L}/u.test(text[i])) ? 1 : 1 / CHARS_PER_TOKEN;
+    if (tokens + cost > maxTokens) return { text: text.slice(0, i), tokens };
+    tokens += cost;
+    afterDigit = isDigit;
+  }
+  return { text, tokens };
+}
+
+export function textTokens(text: string): number {
+  return Math.ceil(takeTokens(text, Infinity).tokens);
+}
+
+/** Số token còn lại cho phần đầu vào, khi đã dùng `usedTokens`. */
+export function remainingTokens(usedTokens: number): number {
+  return Math.max(0, LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS - usedTokens);
 }
 
 /**
@@ -70,13 +114,12 @@ export function capLocalDocText(text: string): { text: string; truncated: boolea
 }
 
 /**
- * Còn chỗ cho bao nhiêu ảnh, khi phần CHỮ của lượt này đã tốn `textChars` ký tự.
+ * Còn chỗ cho bao nhiêu ảnh, khi phần CHỮ của lượt này đã tốn `usedTokens` token.
  *
  * Luôn ít nhất 1: lượt này chỉ tới được model nhìn ảnh vì có ảnh, và gửi không
  * tấm nào thì chuyển model là vô nghĩa. Nếu chữ đã quá nhiều thì tấm ảnh duy
  * nhất đó có thể đẩy tràn — chấp nhận, vì bỏ ảnh đi là trả lời sai chắc chắn.
  */
-export function imageSlots(textChars: number): number {
-  const free = LOCAL_CONTEXT_TOKENS - ANSWER_RESERVE_TOKENS - estimateTokens(textChars);
-  return Math.max(1, Math.floor(free / IMAGE_TOKENS));
+export function imageSlots(usedTokens: number): number {
+  return Math.max(1, Math.floor(remainingTokens(usedTokens) / IMAGE_TOKENS));
 }
