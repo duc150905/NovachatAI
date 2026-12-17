@@ -1,5 +1,5 @@
 import { isFileUIPart, type UIMessage } from "ai";
-import { attachmentUrlBytes } from "./attachments";
+import { attachmentUrlBytes, MAX_TOTAL_BYTES } from "./attachments";
 import { pathFromAttachmentHref } from "./attachment-source";
 
 /**
@@ -35,11 +35,12 @@ import { pathFromAttachmentHref } from "./attachment-source";
 export const MAX_HISTORY_MESSAGES = 30;
 
 /**
- * Trần tổng dung lượng tệp đính kèm CŨ được gửi lại.
+ * Trần tổng dung lượng tệp đính kèm CŨ được gửi lại — của RIÊNG tệp cũ.
  *
- * Không liên quan tới `MAX_TOTAL_BYTES` (15MB) trong `attachments.ts`: cái đó
- * chặn MỘT tin nhắn lúc nhận, cái này chặn phần lịch sử lúc gửi đi. Đặt thấp
- * hơn hẳn vì đây là thứ bị trả giá lặp lại ở mỗi lượt.
+ * Tệp của tin vừa gửi KHÔNG tiêu vào trần này: nó có trần riêng là
+ * `MAX_TOTAL_BYTES` (15MB) ở route. Đặt thấp hơn hẳn vì tệp cũ bị gửi lại ở mỗi
+ * lượt. Cả hai cộng lại vẫn không vượt `MAX_TOTAL_BYTES` — xem
+ * `windowAttachments`.
  */
 export const MAX_HISTORY_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
@@ -54,6 +55,8 @@ export type HistoryWindowOptions = {
   maxTextChars?: number;
   maxMessages?: number;
   maxAttachmentBytes?: number;
+  /** Trần tệp cũ + tệp mới của một lượt. Mặc định `MAX_TOTAL_BYTES`. */
+  maxTotalBytes?: number;
   /**
    * Dung lượng THẬT của các object trên Storage, theo đường dẫn.
    *
@@ -145,27 +148,35 @@ function partBytes(url: string, sizes: Map<string, number>): number {
 function windowAttachments(
   messages: UIMessage[],
   maxAttachmentBytes: number,
+  maxTotalBytes: number,
   sizes: Map<string, number>
 ): UIMessage[] {
-  let remaining = maxAttachmentBytes;
-  let exhausted = false;
   const out = [...messages];
+  const last = messages.length - 1;
+  if (last < 0) return out;
 
-  for (let i = messages.length - 1; i >= 0; i--) {
+  // Tin nhắn mới nhất được miễn trừ: nó là lượt người dùng VỪA gửi, đã qua trần
+  // 15MB ở route, và bỏ tệp của nó là phá đúng việc họ vừa yêu cầu.
+  //
+  // Nó KHÔNG tiêu vào trần tệp cũ. Trước đây có, và "gửi thêm một ảnh 1MB rồi
+  // hỏi tiếp về PDF 3,5MB lúc nãy" làm mất PDF lúc nãy. Nó chỉ bớt đi phần còn
+  // lại dưới trần tổng, để cũ + mới không bao giờ vượt `maxTotalBytes` — mức
+  // mà `inlineStoredFileParts` tải về, và đã đo là cả bốn model Gemini nhận.
+  const newestBytes = messages[last].parts
+    .filter(isFileUIPart)
+    .reduce((sum, part) => sum + partBytes(part.url, sizes), 0);
+  let remaining = Math.max(0, Math.min(maxAttachmentBytes, maxTotalBytes - newestBytes));
+  let exhausted = false;
+
+  for (let i = last - 1; i >= 0; i--) {
     const message = messages[i];
     const fileParts = message.parts.filter(isFileUIPart);
     if (fileParts.length === 0) continue;
 
     const bytes = fileParts.reduce((sum, part) => sum + partBytes(part.url, sizes), 0);
 
-    // Tin nhắn mới nhất được miễn trừ: nó là lượt người dùng VỪA gửi, đã qua
-    // trần 15MB ở route, và bỏ tệp của nó là phá đúng việc họ vừa yêu cầu. Nó
-    // vẫn tiêu vào trần, nên một ảnh lớn vừa gửi sẽ đẩy hết ảnh cũ ra ngoài —
-    // đúng thứ tự ưu tiên mong muốn.
-    const isNewest = i === messages.length - 1;
-
-    if (!exhausted && (isNewest || bytes <= remaining)) {
-      remaining = Math.max(0, remaining - bytes);
+    if (!exhausted && bytes <= remaining) {
+      remaining -= bytes;
       continue;
     }
 
@@ -194,6 +205,7 @@ export function applyHistoryWindow(
       options.maxTextChars ?? MAX_HISTORY_TEXT_CHARS
     ),
     options.maxAttachmentBytes ?? MAX_HISTORY_ATTACHMENT_BYTES,
+    options.maxTotalBytes ?? MAX_TOTAL_BYTES,
     options.attachmentSizes ?? new Map()
   );
 }
