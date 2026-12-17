@@ -94,7 +94,7 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 - Xem danh sách tệp của từng đoạn chat.
 - Trình duyệt tải tệp thẳng lên Supabase, không đi qua server của app.
 - Word được server bóc chữ và ảnh ra trước khi gửi cho AI.
-- Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình.
+- Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình. 🆕 Slide có ảnh nền ở mọi trang thì không chụp trang nào, trừ khi hỏi về hình ở một trang cụ thể. PDF dài bị cắt thì Nova được báo đã đọc tới trang mấy.
 
 Code: [attachments.ts](../src/lib/attachments.ts),
 [upload-attachment.ts](../src/lib/upload-attachment.ts),
