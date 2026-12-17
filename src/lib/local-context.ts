@@ -42,22 +42,35 @@ export const IMAGE_TOKENS = 1150;
 export const CHARS_PER_TOKEN = 3.5;
 
 /**
- * Trần chữ của MỘT tài liệu (PDF hoặc Word) gửi cho model tự host.
+ * Trần chữ của MỘT tài liệu (PDF hoặc Word) lúc bóc chữ, cho model tự host.
  *
- * 24000 ký tự ≈ 6900 token, khoảng 10 trang A4. Cộng system prompt (~270 token
- * đo được) và phần chừa cho câu trả lời, vẫn còn chỗ cho 4 trang PDF chụp lại
- * (`MAX_PDF_RENDER_PAGES`) cùng phần trò chuyện.
+ * Chỉ là trần thô để khỏi xử lý những chuỗi khổng lồ: 36.000 ký tự ≈ 10.300
+ * token chữ thường, vừa hơn `MAX_LOCAL_DOCS_TOKENS` một chút. Trần thật, tính
+ * bằng token và chia giữa các tệp, nằm ở `fitDocuments`. Đặt thấp hơn trần
+ * token thì một tệp Word dài không bao giờ dùng được hết phần của nó.
  */
-export const MAX_LOCAL_DOC_CHARS = 24_000;
+export const MAX_LOCAL_DOC_CHARS = 36_000;
 
 /**
  * Trần chữ của TẤT CẢ tài liệu trong một lượt, tính bằng token.
  *
  * `MAX_LOCAL_DOC_CHARS` là trần từng tệp, nên ba tệp dài vẫn tràn; nó cũng đếm
- * ký tự, nên một CSV toàn số vừa trần mà vẫn tốn 24.000 token. Số này vừa đủ cho
- * một tài liệu chữ đầy trần cộng dòng mở đầu của nó.
+ * ký tự, nên một CSV toàn số vừa trần mà vẫn tốn 36.000 token.
+ *
+ * Đo trên GPU 2026-12-17 (qwen3:14b, ba mã giấu ở đầu/giữa/cuối tài liệu):
+ * prompt 8.600 token → chữ đầu tiên sau ~15s, 12.000 → ~23s, 14.300 → ~29s; cả
+ * ba độ dài đều tìm đủ 3/3 mã. 10.000 cộng lịch sử giữ lại là prompt ~12–13k,
+ * tức ~25s chờ — đổi lấy ~3 trang đọc thêm so với 7.000 trước đây. Một câu hỏi
+ * ngắn của người khác chạy cùng lúc: 1,2s → 11,5s. Muốn tăng nữa thì đo lại.
  */
-export const MAX_LOCAL_DOCS_TOKENS = 7_000;
+export const MAX_LOCAL_DOCS_TOKENS = 10_000;
+
+/**
+ * Số lượt hỏi (tính cả lượt đang hỏi) luôn được giữ khi lịch sử cũ phải nhường
+ * chỗ cho tài liệu mới — xem `yieldHistoryToDocuments`. Hai: lượt đang hỏi và
+ * lượt ngay trước, vì "so tệp này với cái lúc nãy" rất hay gặp.
+ */
+export const LOCAL_KEEP_TURNS = 2;
 
 /**
  * Trần chữ trò chuyện (~5.700 token), thay cho 120.000 ký tự của Gemini. Bằng
