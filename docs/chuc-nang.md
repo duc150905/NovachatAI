@@ -7,6 +7,8 @@ Dấu 🆕 là phần mới thêm ngày 16/12/2026, trong
 [PR #81](https://github.com/duc150905/NovachatAI/pull/81). Cả hai đã merge vào `main`, và mức tệp
 50 MB đã chạy trên Supabase.
 
+Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duong-di.md](duong-di.md).
+
 ## Mục lục
 
 1. [Nên đọc code theo thứ tự nào](#1-nên-đọc-code-theo-thứ-tự-nào)
