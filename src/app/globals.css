@@ -184,13 +184,16 @@ body {
 /* ═══════════════════════════════════════
    UTILITY CLASSES (theme-aware)
 ═══════════════════════════════════════ */
+/* Lớp nào cần dùng kèm `hover:` thì khai bằng @utility. Tailwind 4 không sinh
+   `hover:` cho lớp trong @layer utilities, và không báo gì khi thiếu. */
+@utility bg-nc-sidebar-hover { background-color: var(--nc-sidebar-hover); }
+@utility text-nc-sidebar     { color: var(--nc-sidebar-text); }
+
 @layer utilities {
   /* Sidebar */
   .bg-nc-sidebar        { background-color: var(--nc-sidebar-bg); }
-  .bg-nc-sidebar-hover  { background-color: var(--nc-sidebar-hover); }
   .bg-nc-sidebar-active { background-color: var(--nc-sidebar-active); }
   .border-nc-sidebar    { border-color: var(--nc-sidebar-border); }
-  .text-nc-sidebar      { color: var(--nc-sidebar-text); }
   .text-nc-muted        { color: var(--nc-sidebar-muted); }
   .hover\:bg-nc-hover:hover { background-color: var(--nc-sidebar-hover); }
 
