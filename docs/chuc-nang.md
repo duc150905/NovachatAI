@@ -250,11 +250,14 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - Docker + Nginx cho web, Modal cho GPU.
 - Bản cho máy chủ có HTTPS: Nginx tự xin chứng chỉ Let's Encrypt và tự gia hạn, vào bằng http thì
   chuyển sang https, gọi bằng IP hay tên miền lạ thì bị cắt. Chưa chạy trên máy chủ thật.
+- Script cài máy chủ mới, chạy một lệnh trên Ubuntu trống: cài Docker, tự vá lỗi bảo mật, thêm swap
+  cho máy ít RAM, tạo người dùng `deploy`, SSH chỉ nhận khoá, tường lửa chỉ mở cổng 22, 80, 443.
 
 Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/image.yml),
 [smoke-test.sh](../deploy/smoke-test.sh), [Dockerfile](../Dockerfile),
 [compose.yml](../deploy/compose.yml), [compose.prod.yml](../deploy/compose.prod.yml),
-[https.conf](../deploy/nginx/https.conf), [acme.conf](../deploy/nginx/acme.conf), [ollama_app.py](../deploy/modal/ollama_app.py),
+[https.conf](../deploy/nginx/https.conf), [acme.conf](../deploy/nginx/acme.conf),
+[setup-server.sh](../deploy/setup-server.sh), [ollama_app.py](../deploy/modal/ollama_app.py),
 [error-log.ts](../src/lib/error-log.ts)
 
 ## 11. Cơ sở dữ liệu
