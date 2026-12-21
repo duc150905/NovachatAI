@@ -100,11 +100,11 @@
   --nc-sidebar-muted:  #8f8f8f;
 
   /* Sidebar — tông ấm (xem ghi chú ở khối :root) */
-  --nc-sb-bg:     #0f0f0f;
-  --nc-sb-hover:  #1f1f1f;
+  --nc-sb-bg:     #171717;
+  --nc-sb-hover:  #262626;
   --nc-sb-text:   #ffffff;
-  --nc-sb-muted:  #8a8a8a;
-  --nc-sb-border: #262626;
+  --nc-sb-muted:  #949494;
+  --nc-sb-border: #2e2e2e;
 
   /* Nền tối mới thật sự "sáng" được, nên để đậm hơn hẳn chế độ sáng. */
   --nc-glow: rgba(255, 255, 255, 0.07);
