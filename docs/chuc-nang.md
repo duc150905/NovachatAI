@@ -160,13 +160,21 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 |---|---|
 | 🆕 Mỗi tin nhắn | 20.000 ký tự |
 | 🆕 Tổng chữ lịch sử gửi cho AI | 120.000 ký tự, với Nova là 20.000 |
+| 🆕 Ngữ cảnh của Nova | 16.384 token cho cả lượt, chừa 2.000 cho câu trả lời. Tràn thì mất phần đầu prompt mà không báo lỗi |
 | 🆕 Chữ trong tệp gửi cho Nova | Khoảng 35.000 ký tự (10.000 token) cho tất cả tệp, bảng số thì ít hơn. Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay trước |
+| 🆕 Ảnh gửi cho Nova | Khoảng 1.150 token mỗi ảnh, gần như không phụ thuộc kích thước. Chỉ ảnh trong 2 lượt gần nhất, số ảnh tuỳ phần token còn lại sau chữ, luôn ít nhất 1. Ảnh lớn hơn 1.280 px được thu nhỏ để trả lời nhanh hơn, không bớt token |
+| 🆕 Trang PDF chụp thành ảnh cho Nova | Tối đa 4 trang, tính như ảnh |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
 | 🆕 Tệp cũ gửi lại cho AI | 4 MB riêng, không tính tệp của tin vừa gửi. Cũ + mới tối đa 15 MB |
 | Tệp mỗi tin nhắn | 10 tệp, 5 MB/tệp, tổng 15 MB |
 | 🆕 Tệp mỗi người | 50 MB trong 24 giờ gần nhất |
 
 Mức 50 MB tính cuốn chiếu. Tệp cũ hơn 24 giờ không tính nữa nhưng vẫn được giữ nguyên.
+
+Các mức **MB** giới hạn dung lượng tải lên và tải về, áp dụng cho mọi model. Gemini nhận tệp gốc
+nên chỉ cần qua lớp này. Các mức **token** chỉ dành cho Nova và tính chung cho cả lượt, không tính
+riêng từng tệp: chữ trong tệp dùng ngân sách 10.000 token, ảnh dùng phần token còn lại. Mã:
+[local-context.ts](../src/lib/local-context.ts).
 
 ### Hạ tầng
 
@@ -259,6 +267,14 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 ## 12. Những chỗ còn thiếu
 
 - **HTTPS cho Nginx**: bắt buộc trước khi lên VPS.
+- 🆕 **Chống dò mật khẩu chưa được kiểm tra**: Nginx cho trang đăng nhập 20 request/giây, quá lỏng
+  để chặn ai. Chỗ chặn thật phải là giới hạn của Supabase Auth, nhưng chưa ai xem nó đặt bao
+  nhiêu. Đăng nhập, đăng ký và quên mật khẩu chạy qua server action
+  ([(auth)/actions.ts](<../src/app/(auth)/actions.ts>)), nên Supabase thấy IP của server chứ
+  không thấy IP người dùng. Nếu Supabase tính giới hạn theo IP thì mọi người dùng chia chung một
+  giới hạn, và một người dò mật khẩu có thể khoá đăng nhập của tất cả. Trước khi lên VPS: xem
+  mục Rate Limits trong dashboard Supabase, tìm hiểu Supabase tính theo IP nào khi bị gọi từ
+  server, rồi quyết định có cần thêm một `limit_req` riêng trong Nginx cho trang đăng nhập không.
 - **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được
   giới hạn mỗi người.
 - **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.

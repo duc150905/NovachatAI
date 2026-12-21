@@ -8,11 +8,11 @@ import { SITE_URL } from "@/lib/site";
  * vào đó chỉ tốn request cho một chuỗi chuyển hướng, không thêm được gì vào
  * kết quả tìm kiếm.
  *
- * `/share` bị chặn vì đó là nội dung riêng của người dùng. Trang đó đã tự khai
- * `noindex` bằng thẻ meta, nhưng thẻ meta chỉ có tác dụng SAU khi bot tải trang
- * — nghĩa là link đã bị đọc rồi mới bị bỏ. Chặn ở đây là chặn từ trước. Hai lớp
- * này bổ sung cho nhau, đừng bỏ lớp nào: robots.txt là tệp công khai, ai cũng
- * đọc được, nên nó KHÔNG phải cơ chế bảo mật — bí mật thật sự nằm ở id ngẫu
+ * `/share` KHÔNG nằm trong danh sách chặn, và đó là cố ý. Trang đó khai `noindex`
+ * bằng thẻ meta, mà bot phải TẢI được trang thì mới đọc được thẻ. Chặn ở đây là
+ * che mất thẻ đó: link chia sẻ bị đăng ở nơi công khai vẫn có thể hiện địa chỉ
+ * trên kết quả tìm kiếm. Bản trước chặn cả hai nơi vì tưởng hai lớp bổ sung
+ * cho nhau. Cả hai đều không phải cơ chế bảo mật: bí mật thật sự nằm ở id ngẫu
  * nhiên 122 bit của link.
  *
  * `/api`, `/auth` và `/reset-password` không phải trang để đọc: hai cái đầu
@@ -24,7 +24,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/chat", "/share", "/api", "/auth", "/reset-password"],
+      disallow: ["/chat", "/api", "/auth", "/reset-password"],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   };
