@@ -31,7 +31,8 @@ Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duo
 2. [rate-limit.ts](../src/lib/rate-limit.ts): cách đếm lượt và lý do tách riêng từng bậc.
 3. [schema.ts](../src/db/schema.ts) và
    [0006_rls_policies.sql](../supabase/migrations/0006_rls_policies.sql): dữ liệu nằm đâu, ai được đọc.
-4. [default.conf](../deploy/nginx/default.conf): lớp đứng trước app, cần hiểu trước khi lên VPS.
+4. [app.conf](../deploy/nginx/shared/app.conf) và [https.conf](../deploy/nginx/https.conf): lớp đứng
+   trước app, cần hiểu trước khi lên VPS.
 
 Mỗi tính năng đều có test trong thư mục [tests](../tests). Đọc tên các bài test là cách nhanh nhất
 để biết một phần code phải làm đúng những gì.
@@ -207,7 +208,8 @@ Số lượt và số lần tìm web đổi bằng biến môi trường, không
 [supabase-storage-setup.sql](supabase-storage-setup.sql), sửa xong phải chạy lại trên Supabase.
 
 Code: [rate-limit.ts](../src/lib/rate-limit.ts), [model-cooldown.ts](../src/lib/model-cooldown.ts),
-[history-window.ts](../src/lib/history-window.ts), [default.conf](../deploy/nginx/default.conf)
+[history-window.ts](../src/lib/history-window.ts), [http.conf](../deploy/nginx/shared/http.conf),
+[app.conf](../deploy/nginx/shared/app.conf)
 
 ## 9. Chống tấn công
 
@@ -246,10 +248,13 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
   chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.
 - Docker + Nginx cho web, Modal cho GPU.
+- Bản cho máy chủ có HTTPS: Nginx tự xin chứng chỉ Let's Encrypt và tự gia hạn, vào bằng http thì
+  chuyển sang https, gọi bằng IP hay tên miền lạ thì bị cắt. Chưa chạy trên máy chủ thật.
 
 Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/image.yml),
 [smoke-test.sh](../deploy/smoke-test.sh), [Dockerfile](../Dockerfile),
-[compose.yml](../deploy/compose.yml), [ollama_app.py](../deploy/modal/ollama_app.py),
+[compose.yml](../deploy/compose.yml), [compose.prod.yml](../deploy/compose.prod.yml),
+[https.conf](../deploy/nginx/https.conf), [acme.conf](../deploy/nginx/acme.conf), [ollama_app.py](../deploy/modal/ollama_app.py),
 [error-log.ts](../src/lib/error-log.ts)
 
 ## 11. Cơ sở dữ liệu
@@ -271,7 +276,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 
 ## 12. Những chỗ còn thiếu
 
-- **HTTPS cho Nginx**: bắt buộc trước khi lên VPS.
+- **Máy chủ thật**: cấu hình HTTPS đã viết và diễn tập, chưa có VPS để chạy.
 - **Giới hạn đăng nhập**: rà lại trước khi lên VPS.
 - **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được
   giới hạn mỗi người.
