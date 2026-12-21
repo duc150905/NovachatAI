@@ -54,7 +54,7 @@ export default function ModelPicker({ value, onChange, disabled }: ModelPickerPr
             className="absolute bottom-full left-0 z-50 mb-2 w-72 overflow-hidden rounded-xl border shadow-lg"
             style={{
               background: "var(--nc-sidebar-bg)",
-              borderColor: "var(--nc-border)",
+              borderColor: "var(--nc-popup-border)",
             }}
           >
             {(Object.keys(MODEL_TIERS) as ModelTier[]).map((tier) => {

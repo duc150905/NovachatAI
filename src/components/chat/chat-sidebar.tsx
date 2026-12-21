@@ -22,7 +22,7 @@ import SidebarSettingsMenu from "./sidebar-settings-menu";
 import { reportError } from "@/lib/report-error";
 import ConfirmDialog from "./confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { AVATAR_STYLE } from "@/lib/brand";
+import { ACCENT_SOFT, AVATAR_STYLE } from "@/lib/brand";
 import { applyTheme, DEFAULT_THEME, readStoredTheme, type Theme } from "@/lib/theme";
 import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
 import KeyHint from "@/components/ui/key-hint";
@@ -634,7 +634,7 @@ export default function ChatSidebar({
                   className="block rounded-lg px-2 py-2 transition-colors"
                   style={{
                     backgroundColor:
-                      activeChatId === result.chatId ? "var(--nc-sb-active)" : "transparent",
+                      activeChatId === result.chatId ? ACCENT_SOFT : "transparent",
                   }}
                   onMouseEnter={(e) => {
                     if (activeChatId !== result.chatId)
