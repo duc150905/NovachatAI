@@ -1,0 +1,117 @@
+# Đóng gói NovaChat thành Docker image, thử chạy nó, rồi cất lên GHCR (kho image
+# của GitHub). Máy chủ chỉ việc TẢI image về chạy, không phải tự build: `next
+# build` ngốn nhiều RAM, một VPS 2 GB dễ chết giữa chừng.
+#
+# Có hai cửa vào:
+#   - ci.yml gọi sang sau khi lint/test xanh trên main → build, thử, ĐẨY lên GHCR.
+#   - pull request đụng tới thứ có thể làm hỏng image → chỉ build và thử, KHÔNG đẩy.
+#
+# Ra hai loại nhãn:
+#   ghcr.io/duc150905/novachatai:<mã commit>  không bao giờ đổi, dùng để deploy
+#                                             và để quay lại bản cũ
+#   ghcr.io/duc150905/novachatai:latest       bản mới nhất trên main
+name: Docker image
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - next.config.ts
+      - package-lock.json
+      - .github/workflows/image.yml
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Tên image bắt buộc viết thường, nên không dùng thẳng github.repository.
+  IMAGE: ghcr.io/duc150905/novachatai
+
+jobs:
+  build:
+    # Mỗi loại chip build trên đúng máy có chip đó. Giả lập ARM trên máy x64 thì
+    # chỉ cần một job, nhưng `next build` chạy giả lập chậm hơn nhiều lần.
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.sha }}-${{ matrix.arch }}
+      # Ba giá trị này được Next dán vào mã chạy trên trình duyệt, nên vốn công
+      # khai và phải có ngay lúc build. Khoá bí mật KHÔNG đi qua đây: chúng chỉ
+      # nằm trong tệp env trên máy chủ.
+      SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SITE_URL: https://novachat-ai.tech
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Thiếu biến thì build VẪN xanh, nhưng ra một image không đăng nhập được.
+      - name: Kiểm tra biến Supabase
+        if: github.event_name == 'push'
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Thiếu NEXT_PUBLIC_SUPABASE_URL hoặc NEXT_PUBLIC_SUPABASE_ANON_KEY trong Settings → Secrets and variables → Actions → Variables"
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          docker build \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="${SUPABASE_URL:-http://localhost:54321}" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-ci-placeholder-anon-key}" \
+            --build-arg NEXT_PUBLIC_SITE_URL="$SITE_URL" \
+            --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            -t "$IMAGE:$TAG" .
+
+      # Build xong chưa chắc chạy được: gói standalone có thể thiếu tệp, và
+      # sharp / @napi-rs/canvas mang tệp nhị phân riêng cho từng loại chip.
+      - name: Chạy thử image
+        run: bash deploy/smoke-test.sh "$IMAGE:$TAG"
+
+      - name: Đẩy lên GHCR
+        if: github.event_name == 'push'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+
+  # Gộp hai bản thành một nhãn. Máy nào tải về cũng tự nhận đúng bản cho chip của
+  # nó. Chỉ chạy khi CẢ HAI bản đều xanh, nên `latest` không bao giờ trỏ vào một
+  # bản dở dang.
+  publish:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Gộp thành một image cho cả hai loại chip
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create \
+            -t "$IMAGE:$GITHUB_SHA" \
+            -t "$IMAGE:latest" \
+            "$IMAGE:$GITHUB_SHA-amd64" \
+            "$IMAGE:$GITHUB_SHA-arm64"
+          docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA"

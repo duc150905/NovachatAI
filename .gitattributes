@@ -1,0 +1,2 @@
+# Script chạy trên Linux: để Git trên Windows đổi sang CRLF là bash báo lỗi ngay dòng đầu.
+*.sh text eol=lf
