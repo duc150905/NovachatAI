@@ -74,3 +74,13 @@ jobs:
           DATABASE_URL: postgresql://novachat:novachat@localhost:5433/novachat_test
           GOOGLE_GENERATIVE_AI_API_KEY: ci-placeholder
           NEXT_TELEMETRY_DISABLED: "1"
+
+  # Chỉ sau khi merge vào main VÀ mọi bước trên đều xanh: đóng gói Docker image
+  # rồi đẩy lên GHCR. Việc build nằm ở image.yml để pull request dùng lại được.
+  image:
+    needs: check
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml

@@ -243,9 +243,12 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - Trang chủ giới thiệu, sitemap, robots, ảnh xem trước khi dán link.
 - Chủ app có trang Phản hồi và trang Lỗi. Lỗi giống nhau được gom lại, giữ 30 ngày.
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
+- Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
+  chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.
 - Docker + Nginx cho web, Modal cho GPU.
 
-Code: [ci.yml](../.github/workflows/ci.yml), [Dockerfile](../Dockerfile),
+Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/image.yml),
+[smoke-test.sh](../deploy/smoke-test.sh), [Dockerfile](../Dockerfile),
 [compose.yml](../deploy/compose.yml), [ollama_app.py](../deploy/modal/ollama_app.py),
 [error-log.ts](../src/lib/error-log.ts)
 
@@ -269,14 +272,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 ## 12. Những chỗ còn thiếu
 
 - **HTTPS cho Nginx**: bắt buộc trước khi lên VPS.
-- 🆕 **Chống dò mật khẩu chưa được kiểm tra**: Nginx cho trang đăng nhập 20 request/giây, quá lỏng
-  để chặn ai. Chỗ chặn thật phải là giới hạn của Supabase Auth, nhưng chưa ai xem nó đặt bao
-  nhiêu. Đăng nhập, đăng ký và quên mật khẩu chạy qua server action
-  ([(auth)/actions.ts](<../src/app/(auth)/actions.ts>)), nên Supabase thấy IP của server chứ
-  không thấy IP người dùng. Nếu Supabase tính giới hạn theo IP thì mọi người dùng chia chung một
-  giới hạn, và một người dò mật khẩu có thể khoá đăng nhập của tất cả. Trước khi lên VPS: xem
-  mục Rate Limits trong dashboard Supabase, tìm hiểu Supabase tính theo IP nào khi bị gọi từ
-  server, rồi quyết định có cần thêm một `limit_req` riêng trong Nginx cho trang đăng nhập không.
+- **Giới hạn đăng nhập**: rà lại trước khi lên VPS.
 - **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được
   giới hạn mỗi người.
 - **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.
