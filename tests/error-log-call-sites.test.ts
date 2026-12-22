@@ -15,13 +15,17 @@ import { NotSignedInError } from "@/lib/action-errors";
  */
 
 let currentUserId = "";
+let authBroken = false;
 
 // Ranh giới duy nhất bị giả lập, y hệt chat-route.test.ts: database thật, route
 // thật, chỉ danh tính người gọi là dựng lên.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
-      getUser: async () => ({ data: { user: { id: currentUserId } }, error: null }),
+      getUser: async () => {
+        if (authBroken) throw new Error("Supabase không trả lời");
+        return { data: { user: { id: currentUserId } }, error: null };
+      },
     },
   }),
 }));
@@ -60,6 +64,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetTables();
   currentUserId = USER_A;
+  authBroken = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -84,14 +89,17 @@ async function logged() {
 }
 
 describe("route /api/chat", () => {
-  it("ghi lại lỗi khi thân request không đọc được, và vẫn trả 500", async () => {
+  // Thân request hỏng KHÔNG còn là cách kích lỗi ở đây: đó là lỗi của bên gửi,
+  // route trả 400 và không ghi gì (chat-route-bad-body.test.ts).
+  it("ghi lại lỗi khi Supabase hỏng giữa chừng, và vẫn trả 500", async () => {
+    authBroken = true;
     const { POST } = await import("@/app/api/chat/route");
 
     const res = await POST(
       new Request("http://localhost/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: "{ đây không phải JSON",
+        body: JSON.stringify({ chatId: "c1", messages: [{ id: "u", role: "user", parts: [] }] }),
       })
     );
 
