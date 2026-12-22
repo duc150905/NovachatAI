@@ -20,6 +20,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+// Đổi mật khẩu đọc IP để đếm lượt thử, xem `@/lib/auth-attempt-gate`.
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 beforeAll(async () => {
   await ensureTestSchema();

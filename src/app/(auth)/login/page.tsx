@@ -103,8 +103,13 @@ export default function LoginPage() {
   const handleForgotPassword = () => {
     setError(null);
     startTransition(async () => {
-      await requestPasswordReset(email, window.location.origin);
-      // Luôn coi như thành công — xem ghi chú chống dò email trong actions.ts.
+      const res = await requestPasswordReset(email, window.location.origin);
+      // Lỗi duy nhất server trả về là "thử quá nhiều lần". Còn lại luôn coi như
+      // thành công — xem ghi chú chống dò email trong actions.ts.
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setSentResetTo(email);
     });
   };

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { allowAnonymousReport } from "@/lib/anon-report-gate";
+import { clientIp } from "@/lib/client-ip";
 import { logError } from "@/lib/error-log";
 
 /**
@@ -79,11 +80,7 @@ export async function reportClientError({
     // KHÔNG cần thêm phép kiểm cùng-origin: Next đã so `Origin` với `Host` cho
     // mọi server action và huỷ request nếu lệch.
     if (!user) {
-      // `x-forwarded-for` có thể là một chuỗi nhiều IP (client, rồi từng proxy).
-      // Phần tử ĐẦU là client; lấy phần tử cuối là đo chính hạ tầng của mình.
-      const forwarded = (await headers()).get("x-forwarded-for");
-      const ip = forwarded?.split(",")[0]?.trim() || null;
-      if (!(await allowAnonymousReport(ip))) return;
+      if (!(await allowAnonymousReport(clientIp(await headers())))) return;
     }
 
     const label = (context ?? "")

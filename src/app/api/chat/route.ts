@@ -178,21 +178,26 @@ export async function POST(req: Request) {
 
   try {
     // Kiểm tra Dữ liệu & Xác thực Người dùng (Auth Check)
+    //
+    // Thân hỏng là lỗi của bên gửi, nên trả 400 ngay tại đây. Để `req.json()`
+    // ném thì nó rơi xuống khối catch cuối hàm: thành 500 và một hàng trong
+    // bảng lỗi cho mỗi lần bot gửi rác.
+    const body: unknown = await req.json().catch(() => null);
     const {
       messages,
       chatId,
       truncateAfterMessageId,
       truncateFromMessageId,
       tier,
-    }: {
+    } = (body ?? {}) as {
       messages?: UIMessage[];
       chatId?: string;
       truncateAfterMessageId?: string;
       truncateFromMessageId?: string;
       tier?: unknown;
-    } = await req.json();
+    };
 
-    if (!messages?.length || !chatId) {
+    if (!Array.isArray(messages) || !messages.length || typeof chatId !== "string" || !chatId) {
       return new Response("Missing messages or chatId", { status: 400 });
     }
 

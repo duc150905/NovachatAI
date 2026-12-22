@@ -41,19 +41,20 @@ Mỗi tính năng đều có test trong thư mục [tests](../tests). Đọc tê
 
 Các bước chạy lần lượt trong [api/chat/route.ts](../src/app/api/chat/route.ts):
 
-1. Kiểm tra đã đăng nhập chưa. Chưa thì trả lỗi 401.
-2. 🆕 Kiểm tra độ dài tin nhắn. Quá 20.000 ký tự thì trả 413.
-3. Kiểm tra đoạn chat có phải của người này không. Không phải thì trả 404.
-4. Kiểm tra và trừ lượt. Hết lượt thì trả 429.
-5. Chọn model còn dùng được trong bậc, bỏ qua model đang tạm nghỉ.
-6. Loại tệp có địa chỉ lạ, kiểm tra tổng dung lượng.
-7. Nếu là sửa tin hoặc tạo lại câu trả lời thì xoá các tin phía sau.
-8. Lưu tin nhắn của người dùng. Từ đây đóng tab cũng không mất câu hỏi.
-9. Nếu câu hỏi cần thông tin mới thì tìm web, 🆕 miễn là còn lượt tìm.
-10. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì chuyển sang bậc Nhanh.
-11. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được.
-12. Gọi AI, gửi chữ về trình duyệt từng đoạn.
-13. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên.
+1. 🆕 Kiểm tra dữ liệu gửi lên. Thiếu hoặc hỏng thì trả 400, không ghi vào bảng lỗi.
+2. Kiểm tra đã đăng nhập chưa. Chưa thì trả lỗi 401.
+3. 🆕 Kiểm tra độ dài tin nhắn. Quá 20.000 ký tự thì trả 413.
+4. Kiểm tra đoạn chat có phải của người này không. Không phải thì trả 404.
+5. Kiểm tra và trừ lượt. Hết lượt thì trả 429.
+6. Chọn model còn dùng được trong bậc, bỏ qua model đang tạm nghỉ.
+7. Loại tệp có địa chỉ lạ, kiểm tra tổng dung lượng.
+8. Nếu là sửa tin hoặc tạo lại câu trả lời thì xoá các tin phía sau.
+9. Lưu tin nhắn của người dùng. Từ đây đóng tab cũng không mất câu hỏi.
+10. Nếu câu hỏi cần thông tin mới thì tìm web, 🆕 miễn là còn lượt tìm.
+11. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì chuyển sang bậc Nhanh.
+12. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được.
+13. Gọi AI, gửi chữ về trình duyệt từng đoạn.
+14. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên.
 
 ## 3. Tài khoản
 
@@ -224,6 +225,7 @@ Code: [rate-limit.ts](../src/lib/rate-limit.ts), [model-cooldown.ts](../src/lib/
 | Bắt server tải địa chỉ nội bộ (SSRF) | Không nhận địa chỉ tệp lạ từ trình duyệt |
 | Lệnh độc cài trong trang web | Đánh dấu là không đáng tin, AI không có công cụ để bị lợi dụng |
 | Dò email qua quên mật khẩu | Luôn trả cùng một câu |
+| 🆕 Dò mật khẩu | Mỗi IP 20 lần, mỗi email 10 lần trong 15 phút |
 | Gửi dữ liệu nhỏ giọt để giữ kết nối | Nginx ngắt sau 15 giây không nhận thêm dữ liệu |
 | Lộ khoá trong log | Tự che khoá, token, mật khẩu |
 | Dò trang quản trị | Người lạ chỉ thấy 404 |
@@ -236,6 +238,7 @@ Cách chặn lệnh độc trong trang web chỉ giảm rủi ro, không loại 
 
 Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 [request-origin.ts](../src/lib/request-origin.ts), [storage-paths.ts](../src/lib/storage-paths.ts),
+[auth-attempt-gate.ts](../src/lib/auth-attempt-gate.ts),
 [supabase-storage-setup.sql](supabase-storage-setup.sql)
 
 ## 10. Giao diện và vận hành
@@ -280,7 +283,6 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 ## 12. Những chỗ còn thiếu
 
 - **Máy chủ thật**: cấu hình HTTPS đã viết và diễn tập, chưa có VPS để chạy.
-- **Giới hạn đăng nhập**: rà lại trước khi lên VPS.
 - **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được
   giới hạn mỗi người.
 - **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.

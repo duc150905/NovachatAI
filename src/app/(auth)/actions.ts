@@ -7,6 +7,19 @@ import { headers } from "next/headers";
 import { authErrorMessage } from "@/lib/auth-errors";
 import { logError } from "@/lib/error-log";
 import { loggedAction } from "@/lib/logged-action";
+import { authAttemptBlockedMessage, consumeAuthAttempt } from "@/lib/auth-attempt-gate";
+import { clientIp } from "@/lib/client-ip";
+
+/**
+ * Ghi một lượt thử trước khi gọi Supabase; hết lượt thì trả câu báo lỗi.
+ *
+ * Phải đứng TRƯỚC lời gọi Supabase: lượt nào đã tới Supabase là đã ăn vào rổ
+ * chung của cả app bên đó. Xem `@/lib/auth-attempt-gate`.
+ */
+async function attemptBlocked(email: string | null): Promise<string | null> {
+  const decision = await consumeAuthAttempt({ ip: clientIp(await headers()), email });
+  return decision.allowed ? null : authAttemptBlockedMessage(decision.retryAfterMinutes);
+}
 
 // Đăng nhập bằng Email/Password.
 // KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
@@ -20,6 +33,9 @@ export async function login(formData: FormData) {
   if (!email || !password) {
     return { error: "Vui lòng nhập đầy đủ email và mật khẩu." };
   }
+
+  const blocked = await attemptBlocked(email);
+  if (blocked) return { error: blocked };
 
   const { error } = await supabase.auth.signInWithPassword({
     email,
@@ -57,6 +73,9 @@ export async function signup(formData: FormData) {
   if (password.length < 6) {
     return { error: "Mật khẩu phải có ít nhất 6 ký tự." };
   }
+
+  const blocked = await attemptBlocked(email);
+  if (blocked) return { error: blocked };
 
   const origin = (await headers()).get("origin") || "http://localhost:3000";
 
@@ -127,6 +146,11 @@ export async function signInWithOAuthAction(provider: "google", origin: string) 
 
 // Gửi email đặt lại mật khẩu
 export async function requestPasswordReset(email: string, origin: string) {
+  // Báo bị chặn KHÔNG làm lộ email có tồn tại hay không: rổ đếm theo IP và theo
+  // chuỗi email người gửi gõ vào, có tài khoản hay không đều như nhau.
+  const blocked = await attemptBlocked(email);
+  if (blocked) return { error: blocked };
+
   const supabase = await createClient();
 
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
@@ -174,6 +198,10 @@ export async function changePassword(currentPassword: string, newPassword: strin
     if (!user?.email) {
       return { error: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." };
     }
+
+    // Kẻ ngồi vào một máy đã đăng nhập sẵn không được đoán mật khẩu hiện tại mãi.
+    const blocked = await attemptBlocked(user.email);
+    if (blocked) return { error: blocked };
 
     const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
       email: user.email,
