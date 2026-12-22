@@ -11,9 +11,12 @@ on:
 
 # Đẩy commit mới lên cùng một PR thì huỷ lượt chạy cũ — chỉ kết quả mới nhất
 # có ý nghĩa, chạy tiếp lượt cũ chỉ tốn phút miễn phí.
+#
+# Trên main thì KHÔNG huỷ mà xếp hàng: lượt chạy ở đó có bước deploy, huỷ giữa
+# chừng là để máy chủ dở dang. Mỗi commit của main cũng nên có image riêng.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -84,3 +87,30 @@ jobs:
       contents: read
       packages: write
     uses: ./.github/workflows/image.yml
+
+  # Sau khi image đã lên GHCR: báo máy chủ chạy bản này.
+  #
+  # Chưa có máy chủ (biến DEPLOY_HOST trống) thì bỏ qua, CI vẫn xanh. Khoá SSH nằm
+  # trong environment "production": chỉ lượt chạy trên main dùng được, PR từ fork
+  # thì không. Khoá đó trên máy chủ chỉ chạy được deploy.sh, xem
+  # docs/deploy-lan-dau.md.
+  deploy:
+    needs: image
+    if: github.event_name == 'push' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Deploy lên máy chủ
+        env:
+          HOST: ${{ vars.DEPLOY_HOST }}
+          KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          # Vân tay máy chủ ghi sẵn: SSH từ chối nếu ai đó giả làm máy chủ.
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "deploy@$HOST" "$GITHUB_SHA"
