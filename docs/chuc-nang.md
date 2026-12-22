@@ -252,12 +252,16 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
   chuyển sang https, gọi bằng IP hay tên miền lạ thì bị cắt. Chưa chạy trên máy chủ thật.
 - Script cài máy chủ mới, chạy một lệnh trên Ubuntu trống: cài Docker, tự vá lỗi bảo mật, thêm swap
   cho máy ít RAM, tạo người dùng `deploy`, SSH chỉ nhận khoá, tường lửa chỉ mở cổng 22, 80, 443.
+- 🆕 Tự deploy: merge vào `main` thì sau khi có image, GitHub báo máy chủ chạy bản mới. Bản mới hỏng
+  (Nginx không trả lời đúng) thì tự quay về bản trước. Khoá GitHub dùng chỉ chạy được đúng script
+  deploy, không mở được shell. Chưa có máy chủ thì bước này tự bỏ qua. Các bước cài lần đầu:
+  [deploy-lan-dau.md](deploy-lan-dau.md).
 
 Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/image.yml),
 [smoke-test.sh](../deploy/smoke-test.sh), [Dockerfile](../Dockerfile),
 [compose.yml](../deploy/compose.yml), [compose.prod.yml](../deploy/compose.prod.yml),
 [https.conf](../deploy/nginx/https.conf), [acme.conf](../deploy/nginx/acme.conf),
-[setup-server.sh](../deploy/setup-server.sh), [ollama_app.py](../deploy/modal/ollama_app.py),
+[setup-server.sh](../deploy/setup-server.sh), [deploy.sh](../deploy/deploy.sh), [ollama_app.py](../deploy/modal/ollama_app.py),
 [error-log.ts](../src/lib/error-log.ts)
 
 ## 11. Cơ sở dữ liệu

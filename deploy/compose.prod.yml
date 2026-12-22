@@ -2,9 +2,10 @@
 # image tải từ GHCR chứ không build tại chỗ, có HTTPS, và log có giới hạn.
 #
 # Trên máy chủ cần: tệp này, thư mục nginx/, và tệp .env.production (khoá thật,
-# không bao giờ nằm trong git). IMAGE_TAG là mã commit muốn chạy:
+# không bao giờ nằm trong git). Đừng chạy tay `up`: deploy.sh tải image và cấu
+# hình của đúng một commit, ghi mã commit đó vào .env (IMAGE_TAG) rồi mới chạy:
 #
-#   IMAGE_TAG=<mã commit> docker compose -f compose.prod.yml up -d
+#   /opt/novachat/deploy.sh <mã commit>
 #
 # Quay lại bản cũ: chạy lại đúng lệnh đó với mã commit cũ.
 
