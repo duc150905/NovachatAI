@@ -62,6 +62,8 @@ export async function ensureTestSchema() {
     -- Bản tối giản của auth.users: chỉ cần cột id để migration 0016 gắn được
     -- khoá ngoại. Postgres thuần không có schema auth như Supabase.
     CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);
+    -- Trang Token đọc email. Thêm bằng ALTER vì container test cũ đã có bảng.
+    ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email text;
 
     -- Bản TỐI GIẢN của storage.objects: chỉ đủ cho phép tra dung lượng trong
     -- storedObjectSizes. Nó KHÔNG chứng minh bất cứ điều gì về Storage thật —
@@ -122,7 +124,7 @@ async function seedTestUsers() {
  */
 export async function resetTables() {
   await testDb.execute(
-    sql`TRUNCATE TABLE storage.objects, "error_log", "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
+    sql`TRUNCATE TABLE storage.objects, "token_usage", "error_log", "user_settings", "usage_counters", "model_cooldowns", "shared_chats", "messages", "chats" RESTART IDENTITY CASCADE`
   );
 }
 

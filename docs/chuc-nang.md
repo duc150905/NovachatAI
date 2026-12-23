@@ -1,6 +1,6 @@
 # NovaChat: toàn bộ chức năng
 
-Cập nhật ngày 16/12/2026, viết từ code.
+Cập nhật ngày 23/12/2026, viết từ code.
 
 Dấu 🆕 là phần mới thêm ngày 16/12/2026, trong
 [PR #80](https://github.com/duc150905/NovachatAI/pull/80) và
@@ -53,8 +53,8 @@ Các bước chạy lần lượt trong [api/chat/route.ts](../src/app/api/chat/
 10. Nếu câu hỏi cần thông tin mới thì tìm web, 🆕 miễn là còn lượt tìm.
 11. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì chuyển sang bậc Nhanh.
 12. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được.
-13. Gọi AI, gửi chữ về trình duyệt từng đoạn.
-14. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên.
+13. Gọi AI, gửi chữ về trình duyệt từng đoạn. 🆕 Bấm Dừng hoặc đóng tab thì AI dừng thật.
+14. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên. 🆕 Ghi số token đã tốn của từng lần gọi AI.
 
 ## 3. Tài khoản
 
@@ -76,7 +76,9 @@ Code: [(auth)/actions.ts](<../src/app/(auth)/actions.ts>),
 | Nova | Qwen3 14B (GPU thuê) | Bậc Nhanh |
 | Nova Code | Qwen2.5 Coder 14B (GPU thuê) | Bậc Nhanh |
 
-- Chữ hiện dần, dừng được giữa chừng, có tên model dưới câu trả lời.
+- Chữ hiện dần, có tên model dưới câu trả lời.
+- 🆕 Dừng giữa chừng thì model dừng thật, GPU rảnh ngay cho người khác. Trước đây chữ chỉ ngừng hiện
+  trên màn hình, còn model vẫn viết tiếp tới hết.
 - Sửa tin đã gửi, tạo lại câu trả lời, sao chép.
 - Thích hoặc không thích, kèm lý do.
 - AI tự đặt tiêu đề đoạn chat.
@@ -247,6 +249,9 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - Phím tắt: Ctrl+K để tìm, Ctrl+Shift+O để tạo chat mới.
 - Trang chủ giới thiệu, sitemap, robots, ảnh xem trước khi dán link.
 - Chủ app có trang Phản hồi và trang Lỗi. Lỗi giống nhau được gom lại, giữ 30 ngày.
+- 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
+  Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
+  chưa giới hạn hay tính tiền theo token.
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
 - Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
   chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.
@@ -265,7 +270,8 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 [compose.yml](../deploy/compose.yml), [compose.prod.yml](../deploy/compose.prod.yml),
 [https.conf](../deploy/nginx/https.conf), [acme.conf](../deploy/nginx/acme.conf),
 [setup-server.sh](../deploy/setup-server.sh), [deploy.sh](../deploy/deploy.sh), [ollama_app.py](../deploy/modal/ollama_app.py),
-[error-log.ts](../src/lib/error-log.ts)
+[error-log.ts](../src/lib/error-log.ts), [token-count.ts](../src/lib/token-count.ts),
+[token-usage.ts](../src/lib/token-usage.ts)
 
 ## 11. Cơ sở dữ liệu
 
@@ -278,8 +284,9 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 | `usage_counters` | Bộ đếm lượt của mọi giới hạn |
 | `model_cooldowns` | Model nào đang tạm nghỉ, tới khi nào |
 | `error_log` | Lỗi của app |
+| 🆕 `token_usage` | Token đã tốn, mỗi lần gọi AI một hàng |
 
-Ba bảng cuối là bảng hệ thống: người dùng không đọc hay ghi trực tiếp được. Tệp đính kèm nằm trong
+Bốn bảng cuối là bảng hệ thống: người dùng không đọc hay ghi trực tiếp được. Tệp đính kèm nằm trong
 Supabase Storage, bảng `messages` chỉ giữ đường dẫn.
 
 Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
