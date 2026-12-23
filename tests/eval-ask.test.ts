@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildPrompt, promptText } from "../eval/ask";
 import { readDocument } from "../eval/documents";
 import type { Question } from "../eval/grade";
 import { pagesInPrompt } from "../eval/grade";
+import { prepareDatabase } from "../eval/search";
+import { closeTestDb } from "./helpers/db";
+
+// Không có GPU ở đây: phần tìm đoạn tự lùi về chỉ dùng từ khoá.
+vi.mock("@/lib/rag/embed", () => ({
+  novaEmbedder: {
+    model: "bge-m3",
+    embed: async () => {
+      throw new Error("không có GPU");
+    },
+  },
+}));
+
+beforeAll(prepareDatabase);
+afterAll(closeTestDb);
 
 const question = (doc: string): Question => ({
   id: "x",
@@ -48,5 +63,20 @@ describe("buildPrompt", () => {
     const { messages } = await buildPrompt("nova", question("noi-quy-ngan.txt"));
     expect(promptText(messages)).toContain("cô Hạnh (buổi sáng)");
     expect(promptText(messages)).not.toContain("CẮT BỚT");
+  });
+
+  it("nova-rag nhận các đoạn trích, có trang nằm sau chỗ bị cắt", async () => {
+    const { messages } = await buildPrompt("nova-rag", {
+      ...question("bo-luat-lao-dong-2019.pdf"),
+      question: "Lao động là người giúp việc gia đình đơn phương chấm dứt hợp đồng phải báo trước mấy ngày?",
+    });
+    expect(promptText(messages)).toContain("KHÔNG phải cả tệp");
+    expect(pagesInPrompt(promptText(messages))).toContain(65);
+  });
+
+  it("từ chối database không nằm trên máy này", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://a:b@db.example.com/x");
+    await expect(prepareDatabase()).rejects.toThrow("Docker");
+    vi.unstubAllEnvs();
   });
 });

@@ -98,6 +98,8 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 - Nhận JPG, PNG, WebP, PDF, Word (.docx), TXT, MD, CSV.
 - Chọn tệp, kéo thả hoặc dán ảnh. Xem ảnh phóng to tới 5 lần.
 - Xem danh sách tệp của từng đoạn chat.
+- 🆕 Hỏi được mọi trang của tệp dài với Nova và Nova Code (RAG): app tìm 8 đoạn hợp với câu hỏi nhất
+  rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu. Gemini đọc cả tệp nên không cần.
 - Trình duyệt tải tệp thẳng lên Supabase, không đi qua server của app.
 - Word được server bóc chữ và ảnh ra trước khi gửi cho AI.
 - Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình. 🆕 Slide có ảnh nền ở mọi trang thì không chụp trang nào, trừ khi hỏi về hình ở một trang cụ thể. PDF dài bị cắt thì Nova được báo đã đọc tới trang mấy.
@@ -167,7 +169,7 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 | 🆕 Mỗi tin nhắn | 20.000 ký tự |
 | 🆕 Tổng chữ lịch sử gửi cho AI | 120.000 ký tự, với Nova là 20.000 |
 | 🆕 Ngữ cảnh của Nova | 16.384 token cho cả lượt, chừa 2.000 cho câu trả lời. Tràn thì mất phần đầu prompt mà không báo lỗi |
-| 🆕 Chữ trong tệp gửi cho Nova | Khoảng 35.000 ký tự (10.000 token) cho tất cả tệp, bảng số thì ít hơn. Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay trước |
+| 🆕 Chữ trong tệp gửi cho Nova | Khoảng 35.000 ký tự (10.000 token) cho tất cả tệp, bảng số thì ít hơn. Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay trước. Tệp dài hơn thì chỉ gửi các đoạn liên quan |
 | 🆕 Ảnh gửi cho Nova | Khoảng 1.150 token mỗi ảnh, gần như không phụ thuộc kích thước. Chỉ ảnh trong 2 lượt gần nhất, số ảnh tuỳ phần token còn lại sau chữ, luôn ít nhất 1. Ảnh lớn hơn 1.280 px được thu nhỏ để trả lời nhanh hơn, không bớt token |
 | 🆕 Trang PDF chụp thành ảnh cho Nova | Tối đa 4 trang, tính như ảnh |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
@@ -254,9 +256,9 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
   Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
   chưa giới hạn hay tính tiền theo token.
-- 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Điểm trước khi có
-  RAG: Nova 22/40 vì chỉ đọc được phần đầu tệp, Gemini 40/40 vì đọc cả tệp. Chi tiết:
-  [eval/README.md](../eval/README.md).
+- 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Nova
+  được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini 40/40 vì đọc cả tệp. Chi tiết:
+  [danh-gia-rag.md](danh-gia-rag.md).
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
 - Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
   chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.
