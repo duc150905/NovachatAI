@@ -173,6 +173,19 @@ function getMessageAttachments(
   return out.length === 0 ? null : out;
 }
 
+/**
+ * SDK gọi `onError` HAI lần cho một lỗi: lần đầu với lỗi thật, lần sau với chính
+ * câu thông báo mà lần đầu trả về. Không bỏ lần sau thì bảng lỗi có thêm một
+ * dòng rác, kể cả khi model chỉ hết lượt — việc vốn không đáng ghi.
+ */
+function ignoreEcho(handle: (error: unknown) => string) {
+  let sent: string | null = null;
+  return (error: unknown) => {
+    if (error instanceof Error && error.message === sent) return sent;
+    return (sent = handle(error));
+  };
+}
+
 export async function POST(req: Request) {
   // Ngoài try một cách CỐ Ý: khối catch cuối hàm cần biết ai gặp lỗi, mà nó
   // cũng bắt cả những lỗi xảy ra trước lúc xác thực xong.
@@ -577,7 +590,7 @@ export async function POST(req: Request) {
         // và qua truy vấn quyền sở hữu — thừa thời gian cho một lệnh upsert đã
         // khởi động từ trước. Và nếu có thua đi nữa thì client còn một lần thử
         // nữa (xem chat-client.tsx).
-        onError: (error) => {
+        onError: ignoreEcho((error) => {
           // Model tự host hỏng GIỮA CHỪNG (GPU đã dậy, xem wakeSelfHosted ở trên)
           // — KHÔNG ghi cooldown. Bảng cooldown sinh ra cho hạn mức
           // Google: một lỗi 404 "model not found" ở đây sẽ bị đọc thành "model
@@ -605,7 +618,7 @@ export async function POST(req: Request) {
             void logError("api/chat/cooldown", cause, { userId: user.id });
           });
           return "MODEL_EXHAUSTED";
-        },
+        }),
         // Đây là "onFinish" của toUIMessageStream (khác với onFinish của streamText
         // đã xoá ở trên) — chạy cho cả lượt kết thúc bình thường lẫn lượt bị huỷ, và
         // đưa sẵn responseMessage kèm id để ghi thẳng xuống DB, không cần dựng lại

@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { asc, sql } from "drizzle-orm";
 import type { LanguageModelV3CallOptions, LanguageModelV3StreamPart } from "@ai-sdk/provider";
+import { APICallError } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, errorLog, messages, tokenUsage } from "@/db/schema";
+import { chats, errorLog, messages, modelCooldowns, tokenUsage } from "@/db/schema";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { TITLE_MODEL } from "@/lib/models";
 import type { WakeResult } from "@/lib/model-wakeup";
@@ -26,7 +27,7 @@ vi.mock("@/lib/supabase/server", () => ({
 const state = vi.hoisted(() => ({
   wake: { state: "ready" } as WakeResult,
   /** Cách model giả kết thúc câu trả lời. */
-  ending: "finish" as "finish" | "hang" | "die",
+  ending: "finish" as "finish" | "hang" | "die" | "quota",
   aborted: false,
   forgotAwake: 0,
 }));
@@ -48,32 +49,43 @@ function fakeModel() {
       usage: usage(40, 5),
       warnings: [],
     }),
-    doStream: async ({ abortSignal }: LanguageModelV3CallOptions) => ({
-      stream: new ReadableStream<LanguageModelV3StreamPart>({
-        start(controller) {
-          controller.enqueue({ type: "stream-start", warnings: [] });
-          controller.enqueue({ type: "text-start", id: "0" });
-          controller.enqueue({ type: "text-delta", id: "0", delta: "Xin chào bạn" });
-          if (state.ending === "finish") {
-            controller.enqueue({ type: "text-end", id: "0" });
-            controller.enqueue({
-              type: "finish",
-              finishReason: { unified: "stop", raw: undefined },
-              usage: usage(300, 20),
-            });
-            controller.close();
-          } else if (state.ending === "die") {
-            setTimeout(() => controller.error(new Error("GPU chết")), 20);
-          } else {
-            // Giống `fetch` thật: treo tới khi có người ngắt.
-            abortSignal?.addEventListener("abort", () => {
-              state.aborted = true;
-              controller.error(new DOMException("aborted", "AbortError"));
-            });
-          }
-        },
-      }),
-    }),
+    doStream: async ({ abortSignal }: LanguageModelV3CallOptions) => {
+      if (state.ending === "quota") {
+        throw new APICallError({
+          message: "You exceeded your current quota",
+          url: "https://example.test",
+          requestBodyValues: {},
+          statusCode: 429,
+          isRetryable: false,
+        });
+      }
+      return {
+        stream: new ReadableStream<LanguageModelV3StreamPart>({
+          start(controller) {
+            controller.enqueue({ type: "stream-start", warnings: [] });
+            controller.enqueue({ type: "text-start", id: "0" });
+            controller.enqueue({ type: "text-delta", id: "0", delta: "Xin chào bạn" });
+            if (state.ending === "finish") {
+              controller.enqueue({ type: "text-end", id: "0" });
+              controller.enqueue({
+                type: "finish",
+                finishReason: { unified: "stop", raw: undefined },
+                usage: usage(300, 20),
+              });
+              controller.close();
+            } else if (state.ending === "die") {
+              setTimeout(() => controller.error(new Error("GPU chết")), 20);
+            } else {
+              // Giống `fetch` thật: treo tới khi có người ngắt.
+              abortSignal?.addEventListener("abort", () => {
+                state.aborted = true;
+                controller.error(new DOMException("aborted", "AbortError"));
+              });
+            }
+          },
+        }),
+      };
+    },
   });
 }
 vi.mock("@ai-sdk/google", () => ({ google: () => fakeModel() }));
@@ -195,13 +207,41 @@ describe("POST /api/chat — đếm token", () => {
     }
   );
 
-  it("GPU chết giữa câu: phần đã viết vẫn được đếm, ghi là ước tính", async () => {
-    state.ending = "die";
-    // Luồng đứt thì phía đọc cũng nhận lỗi, như trình duyệt sẽ thấy.
-    await (await postChat(await seedChat(), "local")).text().catch(() => "");
-    await vi.waitFor(async () => {
-      expect(await rows()).toMatchObject([{ model: "qwen3:14b", estimated: true }]);
-    });
+  // Kết nối đứt sau khi đã có chữ: SDK chỉ làm vỡ luồng chứ không gọi `onError`,
+  // nên trước đây bảng lỗi trống trơn và app vẫn tin GPU còn thức.
+  it.each([
+    ["local", "api/chat/local-model", 1],
+    ["fast", "api/chat/stream", 0],
+  ])(
+    "bậc %s: đứt kết nối giữa câu thì giữ chữ, đếm token, ghi lỗi và báo người dùng",
+    async (tier, context, forgotAwake) => {
+      state.ending = "die";
+      const body = await (await postChat(await seedChat(), tier)).text();
+
+      expect(body).toContain("Xin chào bạn");
+      expect(body).toContain('"type":"error"');
+      expect(await rows()).toMatchObject([{ estimated: true }]);
+      const saved = (await testDb.select().from(messages)).find((m) => m.role === "assistant");
+      expect(saved?.content).toBe("Xin chào bạn");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await testDb.select().from(errorLog)).map((e) => e.context)).toEqual([context]);
+      // GPU: lượt sau phải hỏi lại xem nó còn sống không.
+      expect(state.forgotAwake).toBe(forgotAwake);
+      // Đứt mạng không phải là model hỏng: không được cấm model.
+      expect(await testDb.select().from(modelCooldowns)).toHaveLength(0);
+    }
+  );
+
+  // SDK gọi `onError` lần hai với chính câu thông báo vừa gửi cho người dùng.
+  it("Gemini hết lượt: nghỉ model, không để lại dòng nào trong bảng lỗi, không đếm token", async () => {
+    state.ending = "quota";
+    const body = await (await postChat(await seedChat(), "fast")).text();
+    expect(body).toContain("MODEL_EXHAUSTED");
+    expect(await testDb.select().from(modelCooldowns)).toHaveLength(1);
+    expect(await rows()).toHaveLength(0);
+    // `logError` của lần gọi thứ hai không được chờ ở đâu cả.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(await testDb.select().from(errorLog)).toHaveLength(0);
   });
 
   it("ghi token hỏng thì câu trả lời vẫn nguyên vẹn, và lỗi có trong bảng lỗi", async () => {
