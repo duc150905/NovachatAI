@@ -254,6 +254,9 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
   Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
   chưa giới hạn hay tính tiền theo token.
+- 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Điểm trước khi có
+  RAG: Nova 22/40 vì chỉ đọc được phần đầu tệp, Gemini 40/40 vì đọc cả tệp. Chi tiết:
+  [eval/README.md](../eval/README.md).
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
 - Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
   chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.

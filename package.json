@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "eval": "tsx --env-file=.env.local eval/run.ts",
+    "eval:report": "tsx --env-file=.env.local eval/report.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^3.0.79",
@@ -52,6 +54,7 @@
     "eslint-config-next": "16.2.6",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^4.1.11"
   }

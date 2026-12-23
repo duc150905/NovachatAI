@@ -18,7 +18,7 @@ import type { MessageAttachment, TokenUsageKind } from "@/db/schema";
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, sql } from "drizzle-orm";
 import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models";
-import { hasRecentImage, languageModelFor, localModelMessages, wakeSelfHosted } from "@/lib/model-provider";
+import { languageModelFor, localModelMessages, pickActiveModel, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { checkAndConsume, consumeLocalTurn, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
@@ -470,21 +470,18 @@ export async function POST(req: Request) {
       webResults,
       now
     );
-    // Model THẬT SỰ trả lời lượt này. Ở bậc tự host, lượt có ảnh gần đây được
-    // chuyển sang model nhìn ảnh của bậc, lượt có kết quả tìm web chuyển sang
-    // `webModel` nếu bậc có khai; mọi lượt khác giữ mắt xích đã chọn.
-    // Quyết SAU khi đã đổi định dạng: ảnh bóc ra từ một tệp Word cũng chỉ xuất
-    // hiện ở đây, không có trong tin nhắn gốc.
+    // Model THẬT SỰ trả lời lượt này. Quyết SAU khi đã đổi định dạng: ảnh bóc ra
+    // từ một tệp Word chỉ xuất hiện ở đây, không có trong tin nhắn gốc.
     //
     // Từ đây trở xuống mọi chỗ dùng `activeModel`, không dùng `selectedModel`:
     // nhãn dưới câu trả lời, cột `model` trong DB và lượt đặt tiêu đề phải nói
     // đúng model đã viết ra câu trả lời.
-    const { visionModel, webModel } = MODEL_TIERS[modelTier];
-    let activeModel = selectedModel;
-    if (selectedModel.provider === "ollama") {
-      if (visionModel && hasRecentImage(convertedMessages)) activeModel = visionModel;
-      else if (webModel && webResults.length > 0) activeModel = webModel;
-    }
+    const activeModel = pickActiveModel(
+      modelTier,
+      selectedModel,
+      convertedMessages,
+      webResults.length > 0
+    );
 
     // Dựng TRƯỚC khi lọc tin nhắn: với model tự host, độ dài của nó ăn vào cùng
     // ngân sách ngữ cảnh mà ảnh cần.
