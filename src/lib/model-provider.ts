@@ -1,7 +1,7 @@
 import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { ModelMessage, wrapLanguageModel } from "ai";
-import type { ModelChainLink } from "./models";
+import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "./models";
 import {
   CHARS_PER_TOKEN,
   CUT_NOTE_TOKENS,
@@ -116,6 +116,24 @@ export function hasRecentImage(messages: ModelMessage[]): boolean {
       typeof message.content !== "string" &&
       message.content.some(isImagePart)
   );
+}
+
+/**
+ * Model trả lời lượt này. Ở bậc tự host, lượt có ảnh gần đây được chuyển sang
+ * model nhìn ảnh của bậc, lượt có kết quả tìm web chuyển sang `webModel` nếu
+ * bậc có khai. `selected` là Gemini (kể cả khi GPU chết nên phải đổi) thì giữ.
+ */
+export function pickActiveModel(
+  tier: ModelTier,
+  selected: ModelChainLink,
+  messages: ModelMessage[],
+  hasWebResults: boolean
+): ModelChainLink {
+  if (selected.provider !== "ollama") return selected;
+  const { visionModel, webModel } = MODEL_TIERS[tier];
+  if (visionModel && hasRecentImage(messages)) return visionModel;
+  if (webModel && hasWebResults) return webModel;
+  return selected;
 }
 
 type FilePart = Extract<UserPart, { type: "file" }>;

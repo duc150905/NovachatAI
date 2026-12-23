@@ -156,6 +156,16 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - `/chat/errors` is owner-only via `isOwner` + `notFound()` — never 403, which would confirm the page exists. It prunes rows older than 30 days on load (there is no cron), groups in SQL (`DISTINCT ON` + window functions), and marks rows seen **after** reading them.
 - `countUnseenErrors` returns 0 instead of throwing for non-owners, and `chat/layout.tsx` wraps it in try/catch: it runs on every chat page, so a failure there would break the whole app over a badge.
 
+# Scoring models on long documents (`eval/`)
+
+- `npm run eval -- --config nova|gemini|nova-khong-tep`, then `npm run eval:report`. It calls the REAL models (GPU money, 40 calls of the app's daily Gemini quota), writes nothing to the database and is not in CI. How it works and the baseline: `eval/README.md`.
+- It builds prompts with the app's own functions: `filePartsForModel` (`attachment-bytes.ts`) and `pickActiveModel` (`model-provider.ts`) were split out of the route for exactly this. Never re-implement a step of the route inside `eval/`, or the score describes something the app does not do. `tests/eval-ask.test.ts` guards it.
+- Baseline 2026-12-23, before RAG: Nova 22/40, Gemini 40/40, Nova without the document 6/40. Nova sees 16 of 94 pages of the labour code; of the 18 questions whose answer lies past the cut it got 4, all from memory, and admitted not having read that far only 3 times.
+- Grading is string matching, and it errs BOTH ways: it once accepted "maternity leave is 30 months" because another sentence contained "6 tháng". After every run read every answer and correct the score in `eval/reviews.json`.
+- Tune only on the 10 `tune` questions. Never rebuild `eval/docs/` once scores exist: `so-tay-novachat.docx` is generated from `docs/*.md`, so a rebuild changes the test.
+- Ollama remembers several documents at once: the first question about a long file waits ~20s, later ones 1–2s. Any change that varies the prompt per question (RAG) loses that, so measure the second question too.
+- `@source not "../../eval"` in `globals.css` keeps Tailwind from turning model answers into CSS.
+
 # Testing the UI layer
 
 - Vitest runs in the `node` environment by default and that has not changed. Component tests opt in **per file** with a `// @vitest-environment jsdom` docblock on line 1 (`tests/chat-input.test.tsx` is the first). jsdom builds a whole fake DOM per test file, and the ~50 pure test files have no reason to pay for that.

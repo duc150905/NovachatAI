@@ -53,3 +53,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Tài liệu riêng dùng để thử model tại máy, không bao giờ lên repo.
+/eval/private/

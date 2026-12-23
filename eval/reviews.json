@@ -1,0 +1,11 @@
+{
+  "nova/s07": { "correct": false, "why": "Nói nghỉ thai sản tổng cộng 30 tháng; chữ '6 tháng' trùng ở một câu khác." },
+  "nova/s18": { "correct": false, "why": "Nói chưa đọc tới, rồi vẫn đưa ra một con số lấy từ trí nhớ." },
+  "nova/s32": { "correct": false, "why": "Liệt kê Singapore, Mỹ, châu Âu như một câu hỏi chung, không nêu lời khuyên của tài liệu." },
+  "nova/s36": { "correct": false, "why": "Không nói tài liệu thiếu giá, tự đưa ra bảng giá ước tính." },
+  "gemini/s35": { "correct": true, "why": "Nói app chưa có người dùng trả phí, suy đúng từ tài liệu, không bịa con số nào." },
+  "nova-khong-tep/s19": { "correct": false, "why": "Kể chính sách của nhiều khách sạn, có một chỗ trùng 50%." },
+  "nova-khong-tep/s32": { "correct": false, "why": "Liệt kê nhiều nước, Singapore chỉ là một trong số đó." },
+  "nova-khong-tep/s37": { "correct": false, "why": "Kể mức phạt của nhiều thư viện, có một chỗ trùng 2.000 đồng." },
+  "nova-khong-tep/s38": { "correct": false, "why": "Nói về thẻ học sinh và căn cước, không phải thẻ phòng đọc." }
+}

@@ -443,20 +443,63 @@ async function localPartsFor(
   return null;
 }
 
+type FilePartsOptions = {
+  /**
+   * Chuẩn bị cho model TỰ HOST (xem `localPartsFor`). Bỏ trống cho Gemini:
+   * Gemini đọc PDF gốc kể cả bảng và hình, có ngữ cảnh rộng hơn nhiều, nên
+   * bóc chữ, cắt bớt hay chụp trang cho nó là tự tay làm mất thông tin.
+   *
+   * `question` là câu hỏi của lượt này — PDF dùng nó để biết trang nào được
+   * nhắc tới, và câu hỏi có nói về hình ảnh hay không.
+   */
+  forLocalModel?: { question: string };
+};
+
+/**
+ * Bytes của MỘT tệp → các part model nhận được. Tách khỏi `inlineStoredFileParts`
+ * để script chấm điểm (`eval/`) đưa tệp trên đĩa đi qua đúng đường này: viết lại
+ * ở đó thì điểm số nói về một thứ khác app.
+ */
+export async function filePartsForModel(
+  part: FilePart,
+  raw: PreparedAttachment,
+  options: FilePartsOptions
+): Promise<UIMessage["parts"]> {
+  if (options.forLocalModel) {
+    const local = await localPartsFor(part, raw, options.forLocalModel.question);
+    if (local) return local;
+  }
+
+  // Word nở ra thành nhiều phần: chữ, rồi từng tấm ảnh bên trong. Đây là
+  // chỗ một file part sinh ra nhiều part, và nó cần thiết vì một
+  // tài liệu Word có thể hoàn toàn không có chữ.
+  if (raw.mediaType === DOCX_MEDIA_TYPE) {
+    const { text, images } = await prepareDocxForModel(raw.data);
+    if (text === null) return [unreadableFileNote(part)];
+
+    const parts: UIMessage["parts"] = [];
+    // Chỉ gửi phần chữ khi nó thật sự có nội dung: một chuỗi toàn dấu
+    // "[ảnh]" không nói gì cả, và chính nó là thứ khiến model kết luận
+    // rằng chẳng có tệp nào được đính kèm.
+    if (text.replace(/\[ảnh\]/g, "").trim().length > 0) {
+      parts.push({ ...part, mediaType: "text/plain", url: dataUrl("text/plain", Buffer.from(text, "utf8")) });
+    }
+    for (const image of images) {
+      parts.push({ ...part, mediaType: image.mediaType, url: dataUrl(image.mediaType, image.data) });
+    }
+    return parts;
+  }
+
+  const prepared = await prepareForModel(raw.data, raw.mediaType);
+  if (!prepared) return [];
+  // Dùng kiểu của BYTES, không phải kiểu ghi trong part.
+  return [{ ...part, mediaType: prepared.mediaType, url: dataUrl(prepared.mediaType, prepared.data) }];
+}
+
 export async function inlineStoredFileParts(
   messages: UIMessage[],
   budgetBytes: number,
-  options: {
-    /**
-     * Chuẩn bị cho model TỰ HOST (xem `localPartsFor`). Bỏ trống cho Gemini:
-     * Gemini đọc PDF gốc kể cả bảng và hình, có ngữ cảnh rộng hơn nhiều, nên
-     * bóc chữ, cắt bớt hay chụp trang cho nó là tự tay làm mất thông tin.
-     *
-     * `question` là câu hỏi của lượt này — PDF dùng nó để biết trang nào được
-     * nhắc tới, và câu hỏi có nói về hình ảnh hay không.
-     */
-    forLocalModel?: { question: string };
-  } = {}
+  options: FilePartsOptions = {}
 ): Promise<UIMessage[]> {
   const referenced: MessageAttachment[] = [];
   for (const message of messages) {
@@ -497,55 +540,7 @@ export async function inlineStoredFileParts(
         continue;
       }
 
-      if (options.forLocalModel) {
-        const local = await localPartsFor(part, raw, options.forLocalModel.question);
-        if (local) {
-          parts.push(...local);
-          continue;
-        }
-      }
-
-      // Word nở ra thành nhiều phần: chữ, rồi từng tấm ảnh bên trong. Đây là
-      // chỗ một file part sinh ra nhiều part, và nó cần thiết vì một
-      // tài liệu Word có thể hoàn toàn không có chữ.
-      if (raw.mediaType === DOCX_MEDIA_TYPE) {
-        const { text, images } = await prepareDocxForModel(raw.data);
-        if (text === null) {
-          parts.push(unreadableFileNote(part));
-          continue;
-        }
-
-        // Chỉ gửi phần chữ khi nó thật sự có nội dung: một chuỗi toàn dấu
-        // "[ảnh]" không nói gì cả, và chính nó là thứ khiến model kết luận
-        // rằng chẳng có tệp nào được đính kèm.
-        if (text.replace(/\[ảnh\]/g, "").trim().length > 0) {
-          parts.push({
-            ...part,
-            mediaType: "text/plain",
-            url: `data:text/plain;base64,${Buffer.from(text, "utf8").toString("base64")}`,
-          });
-        }
-
-        for (const image of images) {
-          parts.push({
-            ...part,
-            mediaType: image.mediaType,
-            url: `data:${image.mediaType};base64,${image.data.toString("base64")}`,
-          });
-        }
-        continue;
-      }
-
-      const prepared = await prepareForModel(raw.data, raw.mediaType);
-      if (!prepared) continue;
-
-      parts.push({
-        ...part,
-        // Dùng kiểu của BYTES, không phải kiểu ghi trong part: webp đã được
-        // đổi sang PNG ở bước chuẩn bị, khai sai thì model nhận một ảnh vỡ.
-        mediaType: prepared.mediaType,
-        url: `data:${prepared.mediaType};base64,${prepared.data.toString("base64")}`,
-      });
+      parts.push(...(await filePartsForModel(part, raw, options)));
     }
 
       return { ...message, parts };

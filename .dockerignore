@@ -23,6 +23,7 @@ coverage
 tests
 docs
 scripts
+eval
 deploy
 Dockerfile
 docker-compose.yml
