@@ -30,6 +30,7 @@ import { buildSystemPrompt } from "@/lib/system-prompt";
 import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
+import { novaEmbedder } from "@/lib/rag/embed";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
 import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
@@ -448,6 +449,9 @@ export async function POST(req: Request) {
     // /api/attachments mà nó không mở được — tức là người dùng đính ảnh vào để
     // hỏi và nhận về một câu trả lời bịa.
     const webResults = await searchPromise;
+    const previousQuestion = sanitizedMessages.findLast(
+      (message) => message.role === "user" && message !== incoming && getMessageText(message).trim() !== ""
+    );
     const convertedMessages = attachWebResults(
       await convertToModelMessages(
         await inlineStoredFileParts(
@@ -461,9 +465,19 @@ export async function POST(req: Request) {
           // applyHistoryWindow cắt ở trên, nên ở đây chỉ còn thứ phải tới model.
           MAX_TOTAL_BYTES,
           // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
-          // đánh số, trang PDF có hình được chụp lại). Gemini nhận tệp gốc.
+          // đánh số, trang PDF có hình được chụp lại), và tệp quá dài thì chỉ gửi
+          // các đoạn liên quan tới câu hỏi. Gemini nhận tệp gốc.
           selectedModel.provider === "ollama"
-            ? { forLocalModel: { question: lastUserMessageText } }
+            ? {
+                forLocalModel: { question: lastUserMessageText },
+                search: {
+                  question: lastUserMessageText,
+                  previousQuestion: getMessageText(previousQuestion),
+                  scope: { userId: user.id, chatId },
+                  embedder: novaEmbedder,
+                  signal: req.signal,
+                },
+              }
             : {}
         )
       ),
@@ -701,6 +715,8 @@ export async function POST(req: Request) {
       },
     });
   } catch (error) {
+    // Bấm Dừng lúc đang nạp tài liệu: không phải lỗi, và không còn ai chờ trả lời.
+    if (req.signal.aborted) return new Response(null, { status: 499 });
     // `userId` lấy từ biến ngoài try: lỗi có thể xảy ra TRƯỚC lúc xác thực
     // (thân request không phải JSON chẳng hạn), lúc đó `user` chưa tồn tại.
     await logError("api/chat", error, { userId });

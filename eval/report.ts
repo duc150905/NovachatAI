@@ -13,8 +13,8 @@ const isCorrect = (q: Question, row: Row) =>
   reviews[`${row.config}/${row.id}`]?.correct ?? gradeAnswer(q, row.answer).correct;
 
 const lines = [
-  `| Cách trả lời | ${KINDS.join(" | ")} | Tổng | Nêu đúng trang | Chờ chữ đầu (giữa) | Token vào (giữa) |`,
-  `|---|${"---|".repeat(KINDS.length + 4)}`,
+  `| Cách trả lời | ${KINDS.join(" | ")} | Tổng | Gửi đúng trang | Nêu đúng trang | Chờ chữ đầu (giữa) | Token vào (giữa) |`,
+  `|---|${"---|".repeat(KINDS.length + 5)}`,
 ];
 for (const config of CONFIGS) {
   const graded = readRows(config).flatMap((row) => {
@@ -24,6 +24,10 @@ for (const config of CONFIGS) {
   if (graded.length === 0) continue;
   const score = (items: typeof graded) => `${items.filter((item) => item.correct).length}/${items.length}`;
 
+  // Chỉ biết được khi model nhận chữ có đánh dấu trang; Gemini nhận nguyên tệp thì không.
+  const paged = graded.filter(({ q }) => q.pages.length > 0);
+  const sent = paged.filter(({ q, row }) => q.pages.every((page) => row.pagesSent.includes(page)));
+  const seesPages = graded.some(({ row }) => row.pagesSent.length > 0);
   // Trích trang chỉ đáng đếm ở câu trả lời đúng: trang của một câu bịa không nói lên gì.
   const cited = graded
     .filter((item) => item.correct)
@@ -33,8 +37,8 @@ for (const config of CONFIGS) {
   const fresh = graded.filter(({ q, row }) => q.kind !== "short" && row.cachedTokens < row.inputTokens / 2);
   lines.push(
     `| ${config} (${graded[0].row.model}) | ${KINDS.map((kind) => score(graded.filter(({ q }) => q.kind === kind))).join(" | ")} | ` +
-      `**${score(graded)}** | ${cited.filter(Boolean).length}/${cited.length} | ` +
-      `${fresh.length > 0 ? `${(median(fresh.map(({ row }) => row.firstTextMs)) / 1000).toFixed(1)}s (${fresh.length} câu)` : "–"} | ` +
+      `**${score(graded)}** | ${seesPages ? `${sent.length}/${paged.length}` : "–"} | ${cited.filter(Boolean).length}/${cited.length} | ` +
+      `${fresh.length > 0 ? `${(median(fresh.map(({ row }) => (row.prepareMs ?? 0) + row.firstTextMs)) / 1000).toFixed(1)}s (${fresh.length} câu)` : "–"} | ` +
       `${median(graded.map(({ row }) => row.inputTokens))} |`
   );
 

@@ -1,12 +1,13 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { EMBED_BATCH, novaEmbedder } from "@/lib/rag/embed";
+import { createNovaEmbedder, EMBED_BATCH, novaEmbedder } from "@/lib/rag/embed";
 
 type Body = { model: string; input: string[] };
 let server: Server;
 let calls: { url: string; auth?: string; body: Body }[] = [];
 let answer: (body: Body) => { status?: number; json: unknown } | "hang";
+let delayMs = 0;
 
 /** Vector mang theo số nằm trong chữ, để thấy được thứ tự có bị xáo không. */
 const vector = (text: string, size = 1024) => [Number(text.match(/\d+/)?.[0] ?? 0), ...Array(size - 1).fill(0.5)];
@@ -24,6 +25,7 @@ beforeAll(async () => {
     const body = JSON.parse(raw) as Body;
     calls.push({ url: req.url!, auth: req.headers.authorization, body });
     const reply = answer(body);
+    if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     if (reply === "hang") return;
     res.writeHead(reply.status ?? 200, { "content-type": "application/json" });
     res.end(JSON.stringify(reply.json));
@@ -39,6 +41,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   calls = [];
+  delayMs = 0;
   answer = normal;
 });
 
@@ -69,6 +72,24 @@ describe("novaEmbedder", () => {
   it("server báo lỗi thì ném lỗi", async () => {
     answer = () => ({ status: 404, json: { error: { message: "model not found" } } });
     await expect(novaEmbedder.embed(["a"])).rejects.toThrow();
+  });
+
+  // Bộ luật 94 trang mất 19 giây: tính giờ cho cả tệp thì tệp dài hơn không bao giờ
+  // nạp xong, và câu hỏi nào sau đó cũng chờ lại từ đầu.
+  it("giới hạn giờ tính theo từng lô, không phải cả tệp", async () => {
+    delayMs = 120;
+    const texts = Array.from({ length: EMBED_BATCH * 3 }, (_, i) => `đoạn ${i}`);
+    const { vectors } = await createNovaEmbedder({ batchMs: 300, totalMs: 5_000 }).embed(texts);
+    expect(vectors).toHaveLength(texts.length);
+  });
+
+  it("một lô treo thì bỏ, và cả tệp cũng có trần", async () => {
+    answer = () => "hang";
+    await expect(createNovaEmbedder({ batchMs: 50, totalMs: 5_000 }).embed(["a"])).rejects.toThrow();
+    answer = normal;
+    delayMs = 60;
+    const texts = Array.from({ length: EMBED_BATCH * 6 }, (_, i) => `đoạn ${i}`);
+    await expect(createNovaEmbedder({ batchMs: 1_000, totalMs: 150 }).embed(texts)).rejects.toThrow();
   });
 
   it("bấm Dừng thì dừng ngay, không gọi lô kế tiếp", async () => {

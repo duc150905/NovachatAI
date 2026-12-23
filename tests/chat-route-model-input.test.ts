@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, messages as dbMessages, userSettings } from "@/db/schema";
+import { chats, documents, errorLog, messages as dbMessages, userSettings } from "@/db/schema";
 import { eq, sql as drizzleSql } from "drizzle-orm";
 import { BASE_SYSTEM_PROMPT } from "@/lib/system-prompt";
 import type { ModelMessage, UIMessage } from "ai";
@@ -28,6 +28,12 @@ const storageFiles = new Map<string, Buffer>();
 vi.mock("@/lib/model-wakeup", () => ({
   wakeModelServer: async () => ({ state: "ready" }),
   forgetAwake: () => {},
+}));
+
+/** GPU giả cho phần tìm đoạn: mọi vector như nhau, thứ hạng do từ khoá quyết. */
+const embed = vi.fn(async (texts: string[]) => ({ vectors: texts.map(() => Array(1024).fill(0.5)), tokens: 1 }));
+vi.mock("@/lib/rag/embed", () => ({
+  novaEmbedder: { model: "bge-m3", embed: (texts: string[]) => embed(texts) },
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -101,13 +107,14 @@ async function seedChat(userId: string) {
   return chat.id;
 }
 
-async function postChat(chatId: string, messages: unknown[], tier?: string) {
+async function postChat(chatId: string, messages: unknown[], tier?: string, signal?: AbortSignal) {
   const { POST } = await import("@/app/api/chat/route");
   return POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ messages, chatId, ...(tier ? { tier } : {}) }),
+      signal,
     })
   );
 }
@@ -454,6 +461,71 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
       const { pdf, sent } = await sendRealPdf("fast");
       expect(JSON.stringify(sent)).toContain(pdf.toString("base64"));
       expect(textOf(sent)).not.toContain("Nội dung trích từ tệp");
+    });
+  });
+
+  describe("PDF dài hơn phần model tự host đọc được", () => {
+    const longPath = `${USER_A}/${CHAT_UUID}/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.pdf`;
+    const SECRET = "Thú cưng phải đeo vòng cổ màu cam.";
+    let longPdf: Buffer;
+
+    beforeAll(async () => {
+      const filler = "Chỗ này viết cho dài thêm một chút nữa thôi. ".repeat(30);
+      longPdf = await pdfWithPages(Array.from({ length: 60 }, (_, i) => `${i === 54 ? SECRET : ""} ${filler}`));
+    }, 60_000);
+
+    async function askAbout(question: string, tier: string, before: unknown[] = [], signal?: AbortSignal) {
+      const chatId = await seedChat(USER_A);
+      currentUserId = USER_A;
+      embed.mockClear();
+      await testDb.execute(
+        drizzleSql`insert into storage.objects (bucket_id, name, metadata)
+          values ('attachments', ${longPath}, ${JSON.stringify({ size: longPdf.length })}::jsonb)`
+      );
+      storageFiles.set(longPath, longPdf);
+      const file = { type: "file", mediaType: "application/pdf", filename: "noi-quy.pdf", url: `/api/attachments/${longPath}` };
+      const parts = before.length === 0 ? [{ type: "text", text: question }, file] : [{ type: "text", text: question }];
+      const { status } = await postChat(chatId, [...before, { id: "u-long", role: "user", parts }], tier, signal);
+      return { chatId, status, sent: textOf(captured.modelMessages ?? []) };
+    }
+
+    it("câu trả lời ở trang 55 vẫn tới được model, dưới dạng đoạn trích", async () => {
+      const { chatId, sent } = await askAbout("Thú cưng đeo vòng cổ màu gì?", "local");
+      expect(sent).toContain(SECRET);
+      expect(sent).toContain("KHÔNG phải cả tệp");
+      const rows = await testDb.select().from(documents);
+      expect(rows).toMatchObject([{ userId: USER_A, chatId, path: longPath }]);
+    });
+
+    it("câu hỏi tiếp không kèm tệp vẫn tìm trong tệp cũ, kèm câu hỏi trước", async () => {
+      const before = [
+        { id: "u-0", role: "user", parts: [
+          { type: "text", text: "Thú cưng đeo vòng cổ màu gì?" },
+          { type: "file", mediaType: "application/pdf", filename: "noi-quy.pdf", url: `/api/attachments/${longPath}` },
+        ] },
+        { id: "a-0", role: "assistant", parts: [{ type: "text", text: "Màu cam." }] },
+      ];
+      const { sent } = await askAbout("Vì sao vậy?", "local", before);
+      expect(embed.mock.lastCall![0]).toEqual(["Thú cưng đeo vòng cổ màu gì?\nVì sao vậy?"]);
+      expect(sent).toContain(SECRET);
+    });
+
+    it("bấm Dừng lúc đang nạp thì dừng hẳn, không gọi model và không ghi lỗi", async () => {
+      const stop = new AbortController();
+      embed.mockImplementationOnce(async () => {
+        stop.abort();
+        throw new Error("aborted");
+      });
+      const response = await askAbout("Thú cưng đeo vòng cổ màu gì?", "local", [], stop.signal);
+      expect(response.status).toBe(499);
+      expect(captured.modelMessages).toBeNull();
+      expect(await testDb.select().from(errorLog)).toEqual([]);
+    });
+
+    it("bậc Gemini không đi qua phần tìm đoạn", async () => {
+      await askAbout("Thú cưng đeo vòng cổ màu gì?", "fast");
+      expect(embed).not.toHaveBeenCalled();
+      expect(await testDb.select().from(documents)).toEqual([]);
     });
   });
 

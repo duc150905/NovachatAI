@@ -58,20 +58,20 @@ export function fuseRanks(rankings: number[][]): number[] {
 }
 
 /**
- * Chọn đoạn gửi cho model, trả về theo thứ tự trong tài liệu. Mỗi tệp có phần tối
- * thiểu, để câu "so sánh hai tệp" không mất hẳn một bên. Phần tối thiểu được giữ
- * kể cả khi tổng của nó vượt `limit`.
+ * Chọn đoạn gửi cho model, trả về theo thứ tự trong tài liệu. `minimum` là số đoạn
+ * tối thiểu của từng tệp, để câu "so sánh hai tệp" không mất hẳn một bên. Phần này
+ * được giữ kể cả khi tổng của nó vượt `limit`.
  */
 export function pickPassages(
   ranking: number[],
   documentOf: number[],
-  options: { limit: number; perDocument: number }
+  options: { limit: number; minimum: number[] }
 ): number[] {
   const picked = new Set<number>();
   const taken = new Map<number, number>();
   for (const index of ranking) {
     const count = taken.get(documentOf[index]) ?? 0;
-    if (count >= options.perDocument) continue;
+    if (count >= options.minimum[documentOf[index]]) continue;
     taken.set(documentOf[index], count + 1);
     picked.add(index);
   }

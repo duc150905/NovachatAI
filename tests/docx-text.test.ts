@@ -12,7 +12,8 @@ import {
   TextRun,
 } from "docx";
 import { extractDocxImages, extractDocxText } from "@/lib/docx-text";
-import { DOCX_MEDIA_TYPE, prepareForModel } from "@/lib/attachment-bytes";
+import { prepareForModel } from "@/lib/attachment-bytes";
+import { DOCX_MEDIA_TYPE } from "@/lib/docx-text";
 
 /**
  * Bóc chữ khỏi tệp .docx do người dùng nạp lên.

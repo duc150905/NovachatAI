@@ -1,6 +1,10 @@
 import JSZip from "jszip";
 import { logError } from "./error-log";
 
+/** Kiểu MIME của tệp Word — dài và không đáng gõ lại ở bốn chỗ. */
+export const DOCX_MEDIA_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
 /**
  * Bóc chữ khỏi một tệp `.docx` do người dùng nạp lên.
  *

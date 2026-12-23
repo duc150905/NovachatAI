@@ -42,6 +42,9 @@ MODELS = [
     "qwen3:14b",
     "qwen3-vl:8b-instruct",
     "qwen2.5-coder:14b",
+    # Đổi chữ thành vector để tìm đoạn trong tài liệu dài (src/lib/rag/). Chiếm
+    # 0,7 GB VRAM, nằm chung được với từng model ở trên (đo 23/12/2026).
+    "bge-m3",
 ]
 
 # Model nạp sẵn vào VRAM khi container bật — model trả lời câu hỏi chữ.

@@ -9,6 +9,8 @@ Trả lời một câu hỏi: khi người dùng đính một tệp dài và h�
 | `docs/` | 4 tài liệu mẫu, 3 tệp dài hơn phần Nova đọc được và 1 tệp ngắn |
 | `questions.json` | 50 câu hỏi kèm đáp án và số trang |
 | `ask.ts` | Dựng đúng thứ app gửi cho model, bằng chính các hàm của app |
+| `search.ts` | Phần riêng của hai cấu hình có RAG: database Docker, embedding của Gemini |
+| `docker-db.env` | Địa chỉ database Docker, đè lên `DATABASE_URL` của `.env.local` |
 | `run.ts` | Hỏi model thật từng câu, ghi vào `results/` |
 | `grade.ts` | So câu trả lời với đáp án |
 | `reviews.json` | Những câu máy chấm sai, người đọc lại và sửa điểm, có lý do |
@@ -26,16 +28,18 @@ Trả lời một câu hỏi: khi người dùng đính một tệp dài và h�
 ## Chạy
 
 ```
-npm run eval -- --config nova
+docker compose up -d --wait
+npm run eval -- --config nova-rag
 npm run eval -- --config gemini
-npm run eval -- --config nova-khong-tep
 npm run eval:report
 npm run eval:report -- --wrong
 ```
 
+- Năm cấu hình: `nova` (tệp dài bị cắt từ đầu, như trước khi có RAG), `nova-rag` (như app hiện tại), `gemini` (đọc cả tệp, như app hiện tại), `gemini-rag` (chỉ có trong script này), `nova-khong-tep` (không đưa tài liệu).
+- Hai cấu hình có RAG lưu vector vào database Docker, nên cần lệnh đầu tiên. Đừng chạy `npm test` cùng lúc: test xoá sạch các bảng đó.
 - Mỗi lần chạy đủ 40 câu mất 15–20 phút và gọi model thật: Nova tốn tiền thuê GPU, Gemini tốn 40 lượt trong hạn mức ngày của app.
 - Bị ngắt giữa chừng thì chạy lại đúng lệnh đó, câu đã có được bỏ qua. Muốn hỏi lại từ đầu thì xoá tệp trong `results/`.
-- Script không ghi gì vào database và không nằm trong CI.
+- Script không bao giờ ghi vào database thật và không nằm trong CI.
 - Đừng dựng lại tài liệu mẫu sau khi đã có điểm: tài liệu khác thì điểm cũ và mới không so được.
 
 ## Cách chấm
@@ -56,4 +60,5 @@ Máy so chữ, không nhờ AI chấm. "06 tháng", "**6** tháng" và "sáu th�
 - **Token:** Gemini đọc khoảng 50.000 token mỗi câu, Nova khoảng 10.600.
 - Tệp Word chỉ dài hơn mức cắt một chút, mọi đáp án của nó đều nằm trong phần Nova đọc được. RAG giúp được bao nhiêu là nhìn ở bộ luật và sổ tay khách sạn.
 - Gemini đã 40/40 nên bộ đề này chỉ đo được RAG làm Gemini kém đi hay không, không đo được nó tốt lên.
+- Kết quả sau khi có RAG: [`docs/danh-gia-rag.md`](../docs/danh-gia-rag.md).
 - Mỗi cấu hình mới chạy một lần. Chênh nhau một hai câu có thể chỉ là may rủi.

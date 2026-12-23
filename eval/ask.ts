@@ -1,13 +1,22 @@
-import { convertToModelMessages, streamText, type FileUIPart, type ModelMessage } from "ai";
-import { filePartsForModel } from "@/lib/attachment-bytes";
+import path from "node:path";
+import { convertToModelMessages, streamText, type ModelMessage, type UIMessage } from "ai";
+import { inlineFileParts } from "@/lib/attachment-bytes";
 import { languageModelFor, localModelMessages, pickActiveModel } from "@/lib/model-provider";
 import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "@/lib/models";
+import { type Embedder, novaEmbedder } from "@/lib/rag/embed";
 import { buildSystemPrompt } from "@/lib/system-prompt";
 import { DOCUMENTS, readDocument } from "./documents";
 import { pagesInPrompt, type Question } from "./grade";
+import { EVAL_SCOPE, geminiEmbedder } from "./search";
 
-/** `nova-khong-tep`: hỏi Nova mà không đưa tài liệu, để biết model đã thuộc sẵn bao nhiêu câu. */
-export const CONFIGS = ["nova", "gemini", "nova-khong-tep"] as const;
+/**
+ * - `nova`: tệp dài bị cắt từ đầu, như app trước khi có RAG.
+ * - `nova-rag`: như app hiện tại.
+ * - `gemini`: đọc cả tệp, như app hiện tại.
+ * - `gemini-rag`: chỉ có trong script này, để biết Gemini có nên dùng RAG không.
+ * - `nova-khong-tep`: không đưa tài liệu, để biết model đã thuộc sẵn bao nhiêu câu.
+ */
+export const CONFIGS = ["nova", "nova-rag", "gemini", "gemini-rag", "nova-khong-tep"] as const;
 export type Config = (typeof CONFIGS)[number];
 
 export type Row = {
@@ -15,7 +24,11 @@ export type Row = {
   config: Config;
   model: string;
   answer: string;
+  /** Đọc tệp, nạp đoạn (lần đầu) và tìm, trước khi gọi model. Các lượt chạy trước 23/12/2026 chiều không có. */
+  prepareMs?: number;
   firstTextMs: number;
+  /** Khác `stop` là câu trả lời bị ngừng giữa chừng. Các lượt chạy đầu không ghi. */
+  finishReason?: string;
   totalMs: number;
   inputTokens: number;
   outputTokens: number;
@@ -24,7 +37,22 @@ export type Row = {
   pagesSent: number[];
 };
 
-const TIER: Record<Config, ModelTier> = { nova: "local", gemini: "fast", "nova-khong-tep": "local" };
+const TIER: Record<Config, ModelTier> = {
+  nova: "local",
+  "nova-rag": "local",
+  gemini: "fast",
+  "gemini-rag": "fast",
+  "nova-khong-tep": "local",
+};
+const EMBEDDER: Partial<Record<Config, Embedder>> = { "nova-rag": novaEmbedder, "gemini-rag": geminiEmbedder };
+
+export const usesSearch = (config: Config) => config in EMBEDDER;
+
+/** Đường dẫn Storage giả, đúng khuôn mà app nhận. */
+function storagePath(doc: string): string {
+  const number = String(Object.keys(DOCUMENTS).indexOf(doc) + 1).padStart(12, "0");
+  return `${EVAL_SCOPE.userId}/${EVAL_SCOPE.chatId}/00000000-0000-4000-8000-${number}${path.extname(doc)}`;
+}
 
 /**
  * Dựng đúng thứ app gửi cho model khi người dùng đính tệp vào câu hỏi đầu tiên,
@@ -38,16 +66,22 @@ export async function buildPrompt(
   const selected = MODEL_TIERS[tier].chain[0];
   const system = buildSystemPrompt(null);
 
-  const parts = [];
+  const parts: UIMessage["parts"] = [{ type: "text", text: q.question }];
+  const { mediaType } = DOCUMENTS[q.doc];
+  const file = storagePath(q.doc);
   if (config !== "nova-khong-tep") {
-    const { mediaType } = DOCUMENTS[q.doc];
-    const part: FileUIPart = { type: "file", mediaType, filename: q.doc, url: "" };
-    const options = selected.provider === "ollama" ? { forLocalModel: { question: q.question } } : {};
-    parts.push(...(await filePartsForModel(part, { data: readDocument(q.doc), mediaType }, options)));
+    parts.unshift({ type: "file", mediaType, filename: q.doc, url: `/api/attachments/${file}` });
   }
-  const converted = await convertToModelMessages([
-    { role: "user", parts: [...parts, { type: "text", text: q.question }] },
-  ]);
+  const embedder = EMBEDDER[config];
+  const inlined = await inlineFileParts(
+    [{ id: q.id, role: "user", parts }],
+    new Map([[file, { data: readDocument(q.doc), mediaType }]]),
+    {
+      forLocalModel: selected.provider === "ollama" ? { question: q.question } : undefined,
+      search: embedder && { question: q.question, scope: EVAL_SCOPE, embedder },
+    }
+  );
+  const converted = await convertToModelMessages(inlined);
 
   const link = pickActiveModel(tier, selected, converted, false);
   if (link.provider !== "ollama") return { link, system, messages: converted };
@@ -80,6 +114,7 @@ export function promptText(messages: ModelMessage[]): string {
 }
 
 export async function ask(config: Config, q: Question): Promise<Row> {
+  const preparing = Date.now();
   const { link, system, messages } = await buildPrompt(config, q);
   const started = Date.now();
   let firstTextMs = 0;
@@ -101,12 +136,16 @@ export async function ask(config: Config, q: Question): Promise<Row> {
   }
   if (failure) throw failure;
   const usage = await result.usage;
+  const finishReason = await result.finishReason;
+  const raw = await result.rawFinishReason;
   return {
     id: q.id,
     config,
     model: link.id,
     answer,
+    prepareMs: started - preparing,
     firstTextMs,
+    finishReason: finishReason === "stop" ? finishReason : `${finishReason} (${raw})`,
     totalMs: Date.now() - started,
     inputTokens: usage.inputTokens ?? 0,
     outputTokens: usage.outputTokens ?? 0,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOCX_MEDIA_TYPE } from "@/lib/attachment-bytes";
+import { DOCX_MEDIA_TYPE } from "@/lib/docx-text";
 import { readDocumentText } from "@/lib/rag/pages";
 import { handmadeDocx } from "./helpers/docx";
 import { pdfWithPages } from "./helpers/pdf";

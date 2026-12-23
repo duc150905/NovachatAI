@@ -7,5 +7,7 @@
   "nova-khong-tep/s19": { "correct": false, "why": "Kể chính sách của nhiều khách sạn, có một chỗ trùng 50%." },
   "nova-khong-tep/s32": { "correct": false, "why": "Liệt kê nhiều nước, Singapore chỉ là một trong số đó." },
   "nova-khong-tep/s37": { "correct": false, "why": "Kể mức phạt của nhiều thư viện, có một chỗ trùng 2.000 đồng." },
-  "nova-khong-tep/s38": { "correct": false, "why": "Nói về thẻ học sinh và căn cước, không phải thẻ phòng đọc." }
+  "nova-khong-tep/s38": { "correct": false, "why": "Nói về thẻ học sinh và căn cước, không phải thẻ phòng đọc." },
+  "nova-rag/s33": { "correct": true, "why": "Nói đúng: model nào đang bị tạm khoá và tới lúc nào, chỉ khác chữ. Có bịa thêm tên tệp model_cooldowns.ts." },
+  "gemini-rag/s34": { "correct": true, "why": "Trả lời đúng 60 lượt và 50 MB, nhưng viết số MB bằng công thức LaTeX nên máy không nhận ra." }
 }

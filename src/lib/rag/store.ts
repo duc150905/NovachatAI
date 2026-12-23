@@ -195,13 +195,15 @@ async function semanticRank(
  *
  * Tìm hai cách rồi gộp: theo nghĩa (vector) và theo từ khoá (BM25). GPU hỏng thì
  * còn cách thứ hai. Trả mảng rỗng khi không cách nào ra gì.
+ *
+ * `ensured`: đường dẫn những tệp chắc chắn phải có mặt (mặc định là mọi tệp).
  */
 export async function searchDocuments(
   scope: Scope,
   searched: SearchableDocument[],
   query: string,
   embedder: Embedder,
-  options: { limit?: number; signal?: AbortSignal } = {}
+  options: { limit?: number; ensured?: string[]; signal?: AbortSignal } = {}
 ): Promise<Passage[]> {
   // Mọi đoạn của mọi tệp nối thành một danh sách, để xếp hạng chỉ bằng chỉ số.
   const passages: Passage[] = [];
@@ -221,6 +223,8 @@ export async function searchDocuments(
   ]);
   return pickPassages(ranking, documentOf, {
     limit: options.limit ?? SEARCH_LIMIT,
-    perDocument: searched.length > 1 ? MIN_PER_DOCUMENT : 0,
+    minimum: searched.map(({ path }) =>
+      searched.length > 1 && (!options.ensured || options.ensured.includes(path)) ? MIN_PER_DOCUMENT : 0
+    ),
   }).map((index) => passages[index]);
 }

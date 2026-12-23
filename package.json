@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "eval": "tsx --env-file=.env.local eval/run.ts",
+    "eval": "tsx --env-file=.env.local --env-file=eval/docker-db.env eval/run.ts",
     "eval:report": "tsx --env-file=.env.local eval/report.ts"
   },
   "dependencies": {

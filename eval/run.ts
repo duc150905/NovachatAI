@@ -2,16 +2,19 @@
  * `npm run eval -- --config nova --set score [--limit 2]`
  *
  * Hỏi model THẬT từng câu, ghi kết quả sau mỗi câu; chạy lại thì bỏ qua câu đã
- * có. Muốn hỏi lại từ đầu thì xoá tệp trong `eval/results/`. Không đụng database.
+ * có. Muốn hỏi lại từ đầu thì xoá tệp trong `eval/results/`. Không đụng database
+ * thật: cấu hình có RAG lưu vector vào database Docker ở máy.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { APICallError } from "ai";
 import { wakeSelfHosted } from "@/lib/model-provider";
-import { ask, buildPrompt, CONFIGS, type Config } from "./ask";
+import { MODEL_TIERS } from "@/lib/models";
+import { ask, CONFIGS, type Config, usesSearch } from "./ask";
 import { readQuestions } from "./documents";
 import { gradeAnswer, type Question } from "./grade";
 import { readRows, writeRows } from "./results";
+import { prepareDatabase } from "./search";
 
 const GEMINI_GAP_MS = 8000;
 const QUOTA_WAIT_MS = 60_000;
@@ -47,8 +50,11 @@ async function main() {
     .slice(0, values.limit ? Number(values.limit) : undefined);
   if (todo.length === 0) return console.log("Không còn câu nào để hỏi.");
 
-  const { link } = await buildPrompt(config, todo[0]);
-  if (link.provider === "ollama") {
+  if (usesSearch(config)) await prepareDatabase();
+  // Đánh thức GPU TRƯỚC khi dựng prompt: với RAG, dựng prompt đã cần tới GPU.
+  const isLocal = !config.startsWith("gemini");
+  if (isLocal) {
+    const link = MODEL_TIERS.local.chain[0];
     const wake = await wakeSelfHosted(link);
     if (wake.state !== "ready") throw new Error(`GPU không dậy: ${JSON.stringify(wake)}`);
   }
@@ -57,10 +63,15 @@ async function main() {
     for (let attempt = 1; ; attempt++) {
       try {
         const row = await ask(config, q);
+        if (row.finishReason !== "stop" && attempt < MAX_TRIES) {
+          console.log(`${q.id} ngừng giữa chừng: ${row.finishReason}, ${row.outputTokens} token. Hỏi lại.`);
+          await sleep(GEMINI_GAP_MS);
+          continue;
+        }
         rows.push(row);
         writeRows(config, rows);
         const mark = gradeAnswer(q, row.answer).correct ? "đúng" : "SAI ";
-        console.log(`${index + 1}/${todo.length} ${q.id} ${mark} ${(row.firstTextMs / 1000).toFixed(1)}s ${row.inputTokens} token`);
+        console.log(`${index + 1}/${todo.length} ${q.id} ${mark} ${((row.prepareMs ?? 0) / 1000).toFixed(1)}+${(row.firstTextMs / 1000).toFixed(1)}s ${row.inputTokens} token, trang ${q.pages.every((page) => row.pagesSent.includes(page)) ? "có" : "KHÔNG"}`);
         break;
       } catch (error) {
         const status = APICallError.isInstance(error) ? error.statusCode : undefined;
@@ -70,7 +81,7 @@ async function main() {
         await sleep(status === 429 ? QUOTA_WAIT_MS : 5000);
       }
     }
-    if (link.provider === "google") await sleep(GEMINI_GAP_MS);
+    if (!isLocal) await sleep(GEMINI_GAP_MS);
   }
 }
 

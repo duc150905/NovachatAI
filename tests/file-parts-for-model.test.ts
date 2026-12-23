@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DOCX_MEDIA_TYPE, filePartsForModel } from "@/lib/attachment-bytes";
+import { filePartsForModel } from "@/lib/attachment-bytes";
+import { DOCX_MEDIA_TYPE } from "@/lib/docx-text";
 
 const file = (mediaType: string, filename: string) => ({
   type: "file" as const,

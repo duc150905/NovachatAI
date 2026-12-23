@@ -38,14 +38,19 @@ describe("pickPassages", () => {
   const documentOf = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1];
 
   it("lấy những đoạn đứng đầu, trả theo thứ tự trong tài liệu", () => {
-    expect(pickPassages([3, 0, 7, 1], documentOf, { limit: 2, perDocument: 0 })).toEqual([0, 3]);
+    expect(pickPassages([3, 0, 7, 1], documentOf, { limit: 2, minimum: [0, 0] })).toEqual([0, 3]);
   });
 
   it("tệp bị lép vế vẫn có phần tối thiểu", () => {
-    expect(pickPassages([0, 1, 2, 3, 4, 9, 5, 6], documentOf, { limit: 4, perDocument: 2 })).toEqual([0, 1, 5, 9]);
+    expect(pickPassages([0, 1, 2, 3, 4, 9, 5, 6], documentOf, { limit: 4, minimum: [2, 2] })).toEqual([0, 1, 5, 9]);
   });
 
   it("nhiều tệp tới mức phần tối thiểu vượt trần thì ưu tiên phần tối thiểu", () => {
-    expect(pickPassages([0, 1, 2, 5, 6], documentOf, { limit: 3, perDocument: 2 })).toEqual([0, 1, 5, 6]);
+    expect(pickPassages([0, 1, 2, 5, 6], documentOf, { limit: 3, minimum: [2, 2] })).toEqual([0, 1, 5, 6]);
+  });
+
+  it("chỉ giữ phần tối thiểu cho tệp được chỉ định", () => {
+    expect(pickPassages([0, 1, 2, 9], documentOf, { limit: 2, minimum: [0, 0] })).toEqual([0, 1]);
+    expect(pickPassages([0, 1, 2, 9], documentOf, { limit: 2, minimum: [0, 1] })).toEqual([0, 9]);
   });
 });
