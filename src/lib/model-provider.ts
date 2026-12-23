@@ -1,6 +1,6 @@
 import { google } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type { ModelMessage, wrapLanguageModel } from "ai";
+import type { EmbeddingModel, ModelMessage, wrapLanguageModel } from "ai";
 import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "./models";
 import {
   CHARS_PER_TOKEN,
@@ -74,6 +74,16 @@ export function languageModelFor(link: ModelChainLink): ChatModel {
     case "ollama":
       return ollama(link)(link.id);
   }
+}
+
+/** Model đổi chữ thành vector cho RAG, chạy chung GPU với các model Nova. */
+export const LOCAL_EMBEDDING_MODEL: ModelChainLink = { id: "bge-m3", provider: "ollama", name: "BGE-M3" };
+
+export function embeddingModelFor(link: ModelChainLink): EmbeddingModel {
+  // Chỉ có model tự host: gói miễn phí của Gemini cho 100 đoạn mỗi phút cho cả
+  // app, hai tệp dài là nghẽn.
+  if (link.provider !== "ollama") throw new Error(`Chưa hỗ trợ embedding của ${link.provider}`);
+  return ollama(link).embeddingModel(link.id);
 }
 
 /**

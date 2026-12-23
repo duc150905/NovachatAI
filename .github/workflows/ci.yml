@@ -32,7 +32,7 @@ jobs:
     # chặn để test không bao giờ TRUNCATE nhầm database thật).
     services:
       test-db:
-        image: postgres:17-alpine
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: novachat
           POSTGRES_PASSWORD: novachat

@@ -89,6 +89,21 @@ function listPages(pages: number[]): string {
   return ranges.join(", ");
 }
 
+type PdfDocument = Awaited<ReturnType<typeof getDocumentProxy>>;
+
+async function pageTextsOf(pdf: PdfDocument): Promise<string[]> {
+  return (await extractText(pdf, { mergePages: false })).text.map(tidy);
+}
+
+/** Chữ của từng trang, cả tệp, không cắt. `null` khi tệp hỏng hoặc có mật khẩu. */
+export async function readPdfPages(data: Buffer): Promise<string[] | null> {
+  try {
+    return await pageTextsOf(await getDocumentProxy(new Uint8Array(data)));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Trả `null` khi tệp hỏng hoặc có mật khẩu — chỗ gọi giữ nguyên part PDF, và
  * `localModelMessages` đổi nó thành dòng ghi chú "không đọc được".
@@ -105,7 +120,7 @@ export async function preparePdfForLocalModel(
     // Copy ra mảng riêng: pdf.js có thể chuyển (transfer) buffer đi.
     pdf = await getDocumentProxy(new Uint8Array(data));
     inspections = (await inspectPages(pdf)).pages;
-    pageTexts = (await extractText(pdf, { mergePages: false })).text.map(tidy);
+    pageTexts = await pageTextsOf(pdf);
   } catch {
     return null;
   }

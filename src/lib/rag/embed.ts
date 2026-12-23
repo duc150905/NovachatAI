@@ -1,0 +1,45 @@
+import { embedMany } from "ai";
+import { EMBEDDING_DIMENSIONS } from "@/db/schema";
+import { embeddingModelFor, LOCAL_EMBEDDING_MODEL } from "@/lib/model-provider";
+
+/** Đổi chữ thành vector. Tách ra kiểu riêng để thay được model khác, và để test không cần GPU. */
+export type Embedder = {
+  /** Ghi kèm mỗi tài liệu: vector của hai model không so được với nhau. */
+  model: string;
+  /** `tokens` là `null` khi server không báo. Ném lỗi khi hỏng, quá giờ hoặc `signal` bị ngắt. */
+  embed(texts: string[], signal?: AbortSignal): Promise<{ vectors: number[][]; tokens: number | null }>;
+};
+
+/** Số đoạn mỗi lần gọi. Chia lô để bấm Dừng giữa một tệp dài thì phần còn lại không chạy nữa. */
+export const EMBED_BATCH = 64;
+/** Quá chừng này thì bỏ, chỗ gọi chuyển sang tìm theo từ khoá. */
+export const EMBED_TIMEOUT_MS = 20_000;
+
+export const novaEmbedder: Embedder = {
+  model: LOCAL_EMBEDDING_MODEL.id,
+  async embed(texts, signal) {
+    const timeout = AbortSignal.timeout(EMBED_TIMEOUT_MS);
+    const abortSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const vectors: number[][] = [];
+    let tokens: number | null = 0;
+
+    for (let start = 0; start < texts.length; start += EMBED_BATCH) {
+      const { embeddings, usage } = await embedMany({
+        model: embeddingModelFor(LOCAL_EMBEDDING_MODEL),
+        values: texts.slice(start, start + EMBED_BATCH),
+        maxRetries: 1,
+        abortSignal,
+      });
+      vectors.push(...embeddings);
+      tokens = tokens === null || !Number.isFinite(usage.tokens) ? null : tokens + usage.tokens;
+    }
+
+    const wrong = vectors.find((vector) => vector.length !== EMBEDDING_DIMENSIONS);
+    if (wrong || vectors.length !== texts.length) {
+      throw new Error(
+        `Embedding trả về ${vectors.length}/${texts.length} vector, số chiều ${wrong?.length ?? EMBEDDING_DIMENSIONS}, cần ${EMBEDDING_DIMENSIONS}`
+      );
+    }
+    return { vectors, tokens };
+  },
+};
