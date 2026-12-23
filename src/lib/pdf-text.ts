@@ -50,7 +50,12 @@ const MIN_MEANINGFUL_CHARS = 20;
 
 /** Câu hỏi nhắc tới hình ảnh: khi đó trang được nhắc tên sẽ được chụp, kể cả
  * khi không có ảnh nào — biểu đồ vẽ bằng đường kẻ không được tính là ảnh. */
-const VISUAL_WORDS = /hình|ảnh|biểu đồ|sơ đồ|đồ thị|bảng|chart|figure|diagram|graph|table/i;
+const VISUAL_WORDS =
+  /(?<!(?:tình|điển|loại|mô) )hình(?! (?:thức|thành|phạt|sự|dung))|ảnh(?! hưởng)|biểu đồ|sơ đồ|đồ thị|bảng|chart|figure|diagram|graph|table/i;
+
+export function mentionsVisual(question: string): boolean {
+  return VISUAL_WORDS.test(question.normalize("NFC"));
+}
 
 /** "trang 3", "page 3", "tr. 3", "trang 3, 5 và 7" → [3, 5, 7], trong phạm vi tài liệu. */
 export function pagesMentioned(question: string, totalPages: number): number[] {
@@ -95,6 +100,57 @@ async function pageTextsOf(pdf: PdfDocument): Promise<string[]> {
   return (await extractText(pdf, { mergePages: false })).text.map(tidy);
 }
 
+/**
+ * Trang có hình riêng của nó. Bộ slide thì không trang nào được tính: hình ở đó là
+ * ảnh nền của template, xem `BACKGROUND_SHARE`.
+ */
+async function findFigurePages(pdf: PdfDocument): Promise<{ figurePages: number[]; hasBackground: boolean }> {
+  const { pages } = await inspectPages(pdf);
+  const covered = pages.flatMap((page, index) => (page.imageCoverage >= FIGURE_COVERAGE ? [index + 1] : []));
+  const hasBackground =
+    pages.length >= MIN_PAGES_FOR_BACKGROUND && covered.length >= pages.length * BACKGROUND_SHARE;
+  return { figurePages: hasBackground ? [] : covered, hasBackground };
+}
+
+/** Chụp từng trang. Trang vẽ hỏng (hoặc máy chủ thiếu thư viện canvas) thì vắng mặt trong kết quả. */
+async function renderPages(pdf: PdfDocument, pages: number[], name: string) {
+  const rendered: { page: number; image: LocalDocument["images"][number] }[] = [];
+  for (const page of pages) {
+    try {
+      const png = await renderPageAsImage(pdf, page, {
+        canvasImport: () => import("@napi-rs/canvas"),
+        scale: RENDER_SCALE,
+      });
+      rendered.push({
+        page,
+        image: { label: `Ảnh chụp trang ${page} của tệp ${name}:`, data: Buffer.from(png), mediaType: "image/png" },
+      });
+    } catch {
+      // Vẫn còn chữ của trang đó.
+    }
+  }
+  return rendered;
+}
+
+/**
+ * Ảnh chụp cho một câu hỏi về hình, khi chỉ vài đoạn của tệp được gửi (RAG): trang
+ * được nhắc tên thì luôn chụp, trang tìm được thì chỉ chụp khi nó có hình.
+ */
+export async function renderVisualPages(
+  data: Buffer,
+  name: string,
+  pages: { mentioned: number[]; found: number[] }
+): Promise<LocalDocument["images"]> {
+  try {
+    const pdf = await getDocumentProxy(new Uint8Array(data));
+    const { figurePages } = await findFigurePages(pdf);
+    const wanted = new Set([...pages.mentioned, ...pages.found.filter((page) => figurePages.includes(page))]);
+    return (await renderPages(pdf, [...wanted].slice(0, MAX_PDF_RENDER_PAGES), name)).map((entry) => entry.image);
+  } catch {
+    return [];
+  }
+}
+
 /** Chữ của từng trang, cả tệp, không cắt. `null` khi tệp hỏng hoặc có mật khẩu. */
 export async function readPdfPages(data: Buffer): Promise<string[] | null> {
   try {
@@ -113,13 +169,13 @@ export async function preparePdfForLocalModel(
   filename: string | undefined,
   question: string
 ): Promise<LocalDocument | null> {
-  let pdf;
-  let inspections;
+  let pdf: PdfDocument;
+  let figures: Awaited<ReturnType<typeof findFigurePages>>;
   let pageTexts: string[];
   try {
     // Copy ra mảng riêng: pdf.js có thể chuyển (transfer) buffer đi.
     pdf = await getDocumentProxy(new Uint8Array(data));
-    inspections = (await inspectPages(pdf)).pages;
+    figures = await findFigurePages(pdf);
     pageTexts = await pageTextsOf(pdf);
   } catch {
     return null;
@@ -130,18 +186,13 @@ export async function preparePdfForLocalModel(
   const mentioned = pagesMentioned(question, totalPages);
   const meaningful = pageTexts.reduce((sum, text) => sum + text.replace(/\s/g, "").length, 0);
   const isScan = meaningful < MIN_MEANINGFUL_CHARS;
-  const coveredPages = inspections
-    .map((page, index) => ({ page: index + 1, coverage: page.imageCoverage }))
-    .filter((entry) => entry.coverage >= FIGURE_COVERAGE)
-    .map((entry) => entry.page);
-  const hasBackground =
-    !isScan && totalPages >= MIN_PAGES_FOR_BACKGROUND && coveredPages.length >= totalPages * BACKGROUND_SHARE;
-  const figurePages = hasBackground ? [] : coveredPages;
+  // Bản scan có nhánh riêng ở mọi chỗ dưới đây, không dùng tới hai giá trị này.
+  const { figurePages, hasBackground } = figures;
 
   // Chọn trang để chụp, theo thứ tự ưu tiên. Trang được nhắc tên đứng đầu —
   // nhưng chỉ khi chụp nó có ích: nó có hình, câu hỏi nói về hình, hoặc cả tệp
   // là bản scan. Trang chỉ có chữ thì chữ đã bóc ra là đủ.
-  const wantsVisual = VISUAL_WORDS.test(question);
+  const wantsVisual = mentionsVisual(question);
   const candidates = isScan
     ? [...mentioned, ...pageTexts.map((_, index) => index + 1)]
     : [
@@ -150,25 +201,10 @@ export async function preparePdfForLocalModel(
       ];
   const toRender = [...new Set(candidates)].slice(0, MAX_PDF_RENDER_PAGES);
 
-  const images: LocalDocument["images"] = [];
-  const rendered: number[] = [];
-  for (const page of toRender) {
-    try {
-      const png = await renderPageAsImage(pdf, page, {
-        canvasImport: () => import("@napi-rs/canvas"),
-        scale: RENDER_SCALE,
-      });
-      images.push({
-        label: `Ảnh chụp trang ${page} của tệp ${name}:`,
-        data: Buffer.from(png),
-        mediaType: "image/png",
-      });
-      rendered.push(page);
-    } catch {
-      // Không vẽ được (thiếu thư viện canvas trên máy chủ, trang hỏng): vẫn
-      // còn chữ, và dòng ghi chú bên dưới sẽ nói trang đó không được chụp.
-    }
-  }
+  // Trang không vẽ được thì dòng ghi chú bên dưới sẽ nói là không được chụp.
+  const renderedPages = await renderPages(pdf, toRender, name);
+  const images = renderedPages.map((entry) => entry.image);
+  const rendered = renderedPages.map((entry) => entry.page);
 
   // Chữ: trang được nhắc tên lên TRƯỚC, rồi mới tới phần còn lại theo thứ tự.
   // Không làm vậy thì hỏi về trang cuối của một tệp dài là hỏi vào khoảng trống

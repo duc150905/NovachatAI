@@ -48,6 +48,21 @@ export async function shrinkForLocalModel(
 }
 
 /**
+ * Chữ của tệp Word với dấu `[ảnh]` đánh số theo `extractDocxBodyImages`: dấu của
+ * phần THÂN đứng trước mọi dấu của đầu/chân trang (xem extractDocxText), nên N dấu
+ * đầu tiên khớp với danh sách ảnh.
+ */
+export function numberImageMarkers(text: string, imageCount: number): string {
+  let seen = 0;
+  return text.replace(/\[ảnh\]/g, (marker) => (seen < imageCount ? `[ảnh ${++seen}]` : marker));
+}
+
+/** Nhãn đứng trước một ảnh của tệp Word; số khớp với dấu `[ảnh N]` trong chữ. */
+export function docxImageLabel(number: number, name: string): string {
+  return `Ảnh ${number} trong tệp ${name}:`;
+}
+
+/**
  * Word cho model tự host.
  *
  * - Ảnh trong thân tài liệu được ĐÁNH SỐ: dấu `[ảnh]` thứ N trong chữ thành
@@ -70,12 +85,7 @@ export async function prepareDocxForLocalModel(
   const bodyImages = await extractDocxBodyImages(data);
   const name = filename ? `"${filename}"` : "Word";
 
-  // Dấu `[ảnh]` của phần THÂN đứng trước mọi dấu của đầu/chân trang (xem
-  // extractDocxText), nên đánh số N dấu đầu tiên là khớp với danh sách ảnh.
-  let seen = 0;
-  const numbered = raw.replace(/\[ảnh\]/g, (marker) =>
-    seen < bodyImages.length ? `[ảnh ${++seen}]` : marker
-  );
+  const numbered = numberImageMarkers(raw, bodyImages.length);
 
   const images: LocalDocument["images"] = [];
   const unreadable: string[] = [];
@@ -91,7 +101,7 @@ export async function prepareDocxForLocalModel(
       unreadable.push(`ảnh ${number}`);
       continue;
     }
-    images.push({ label: `Ảnh ${number} trong tệp ${name}:`, ...shrunk });
+    images.push({ label: docxImageLabel(number, name), ...shrunk });
   }
 
   const hasWords = numbered.replace(/\[ảnh(?: \d+)?\]/g, "").trim().length > 0;

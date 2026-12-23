@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { extractText, getDocumentProxy } from "unpdf";
-import { DOCX_MEDIA_TYPE } from "@/lib/attachment-bytes";
-import { extractDocxText } from "@/lib/docx-text";
+import { DOCX_MEDIA_TYPE, extractDocxText } from "@/lib/docx-text";
 import type { Question } from "./grade";
 
 export const DOCUMENTS: Record<string, { mediaType: string; printedOffset: number }> = {

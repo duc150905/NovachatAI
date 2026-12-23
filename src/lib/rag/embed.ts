@@ -12,34 +12,43 @@ export type Embedder = {
 
 /** Số đoạn mỗi lần gọi. Chia lô để bấm Dừng giữa một tệp dài thì phần còn lại không chạy nữa. */
 export const EMBED_BATCH = 64;
-/** Quá chừng này thì bỏ, chỗ gọi chuyển sang tìm theo từ khoá. */
-export const EMBED_TIMEOUT_MS = 20_000;
 
-export const novaEmbedder: Embedder = {
-  model: LOCAL_EMBEDDING_MODEL.id,
-  async embed(texts, signal) {
-    const timeout = AbortSignal.timeout(EMBED_TIMEOUT_MS);
-    const abortSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const vectors: number[][] = [];
-    let tokens: number | null = 0;
-
-    for (let start = 0; start < texts.length; start += EMBED_BATCH) {
-      const { embeddings, usage } = await embedMany({
-        model: embeddingModelFor(LOCAL_EMBEDDING_MODEL),
-        values: texts.slice(start, start + EMBED_BATCH),
-        maxRetries: 1,
-        abortSignal,
-      });
-      vectors.push(...embeddings);
-      tokens = tokens === null || !Number.isFinite(usage.tokens) ? null : tokens + usage.tokens;
-    }
-
-    const wrong = vectors.find((vector) => vector.length !== EMBEDDING_DIMENSIONS);
-    if (wrong || vectors.length !== texts.length) {
-      throw new Error(
-        `Embedding trả về ${vectors.length}/${texts.length} vector, số chiều ${wrong?.length ?? EMBEDDING_DIMENSIONS}, cần ${EMBEDDING_DIMENSIONS}`
-      );
-    }
-    return { vectors, tokens };
-  },
+type Limits = {
+  /** Một lô lâu hơn chừng này nghĩa là GPU đang hỏng, không phải đang chậm. */
+  batchMs: number;
+  /** Cả tệp. Người dùng đang ngồi chờ câu trả lời trong lúc này. */
+  totalMs: number;
 };
+
+/** Quá giờ thì ném lỗi, và chỗ gọi chuyển sang tìm theo từ khoá. */
+export function createNovaEmbedder(limits: Limits = { batchMs: 20_000, totalMs: 60_000 }): Embedder {
+  return {
+    model: LOCAL_EMBEDDING_MODEL.id,
+    async embed(texts, signal) {
+      const total = AbortSignal.timeout(limits.totalMs);
+      const vectors: number[][] = [];
+      let tokens: number | null = 0;
+
+      for (let start = 0; start < texts.length; start += EMBED_BATCH) {
+        const { embeddings, usage } = await embedMany({
+          model: embeddingModelFor(LOCAL_EMBEDDING_MODEL),
+          values: texts.slice(start, start + EMBED_BATCH),
+          maxRetries: 1,
+          abortSignal: AbortSignal.any([total, AbortSignal.timeout(limits.batchMs), ...(signal ? [signal] : [])]),
+        });
+        vectors.push(...embeddings);
+        tokens = tokens === null || !Number.isFinite(usage.tokens) ? null : tokens + usage.tokens;
+      }
+
+      const wrong = vectors.find((vector) => vector.length !== EMBEDDING_DIMENSIONS);
+      if (wrong || vectors.length !== texts.length) {
+        throw new Error(
+          `Embedding trả về ${vectors.length}/${texts.length} vector, số chiều ${wrong?.length ?? EMBEDDING_DIMENSIONS}, cần ${EMBEDDING_DIMENSIONS}`
+        );
+      }
+      return { vectors, tokens };
+    },
+  };
+}
+
+export const novaEmbedder = createNovaEmbedder();

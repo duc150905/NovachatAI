@@ -87,3 +87,34 @@ export function chunkDocument(doc: DocumentText): Chunk[] {
   }
   return chunks;
 }
+
+/** Độ dài phần cuối của `before` lặp lại ở đầu `after`. */
+function overlapLength(before: string, after: string): number {
+  // Dư một chút: `nextStart` có thể nhích phần chồng đi vài ký tự.
+  for (let length = Math.min(OVERLAP_CHARS + 10, before.length, after.length); length > 0; length--) {
+    if (after.startsWith(before.slice(-length))) return length;
+  }
+  return 0;
+}
+
+/**
+ * Ghép những đoạn liền nhau thành một, bỏ phần chữ lặp ở chỗ chồng. `chunks` phải
+ * theo thứ tự trong tài liệu. Gửi nguyên từng đoạn thì model đọc hai lần cùng một
+ * câu, và một điều luật bị cắt đôi trông như hai điều.
+ */
+export function joinChunks(chunks: Chunk[]): Chunk[] {
+  const out: Chunk[] = [];
+  let lastPosition = NaN;
+  for (const chunk of chunks) {
+    const previous = out.at(-1);
+    if (previous && chunk.position === lastPosition + 1) {
+      const overlap = overlapLength(previous.content, chunk.content);
+      previous.content += (overlap === 0 ? "\n" : "") + chunk.content.slice(overlap);
+      previous.pageTo = chunk.pageTo;
+    } else {
+      out.push({ ...chunk });
+    }
+    lastPosition = chunk.position;
+  }
+  return out;
+}

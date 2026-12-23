@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHUNK_CHARS, chunkDocument, MAX_CHUNKS, OVERLAP_CHARS } from "@/lib/rag/chunk";
+import { CHUNK_CHARS, chunkDocument, joinChunks, MAX_CHUNKS, OVERLAP_CHARS } from "@/lib/rag/chunk";
 
 const paged = (...pages: string[]) => chunkDocument({ pages, paged: true });
 const plain = (text: string) => chunkDocument({ pages: [text], paged: false });
@@ -88,5 +88,24 @@ describe("chunkDocument", () => {
   it("dừng ở mức tối đa số đoạn", () => {
     const chunks = plain(sentences(1, 20_000));
     expect(chunks).toHaveLength(MAX_CHUNKS);
+  });
+});
+
+describe("joinChunks", () => {
+  it("ghép các đoạn liền nhau, chữ chồng lên chỉ còn một lần", () => {
+    const text = sentences(1, 60);
+    const chunks = plain(text);
+    expect(chunks.length).toBeGreaterThan(2);
+    const joined = joinChunks(chunks);
+    expect(joined).toHaveLength(1);
+    expect(joined[0].content).toBe(text);
+  });
+
+  it("đoạn cách nhau thì để riêng, số trang nới theo", () => {
+    const chunks = paged(sentences(1, 40), sentences(41, 80));
+    const last = chunks.length - 1;
+    const joined = joinChunks([chunks[0], chunks[last - 1], chunks[last]]);
+    expect(joined).toHaveLength(2);
+    expect(joined[1]).toMatchObject({ pageFrom: chunks[last - 1].pageFrom, pageTo: chunks[last].pageTo });
   });
 });

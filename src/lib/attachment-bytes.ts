@@ -6,13 +6,14 @@ import type { MessageAttachment } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
 import { isFileUIPart, type UIMessage } from "ai";
 import { attachmentSource, pathFromAttachmentHref } from "./attachment-source";
-import { extractDocxImages, extractDocxText } from "./docx-text";
+import { DOCX_MEDIA_TYPE, extractDocxImages, extractDocxText } from "./docx-text";
 import { preparePdfForLocalModel } from "./pdf-text";
 import {
   prepareDocxForLocalModel,
   shrinkForLocalModel,
   type LocalDocument,
 } from "./local-attachments";
+import { type DocumentSearch, excerptsForTurn, type TurnFile } from "./rag/turn";
 import { ATTACHMENTS_BUCKET } from "./storage-paths";
 
 /**
@@ -87,10 +88,6 @@ const EMBEDDABLE_DIRECTLY = ["image/png", "image/jpeg"];
  * chúng đi là tự tạo một lỗ thủng ở đúng chỗ người dùng từng đính kèm gì đó.
  */
 export const INLINABLE_TEXT_TYPES = ["text/plain", "text/markdown", "text/csv"];
-
-/** Kiểu MIME của tệp Word — dài và không đáng gõ lại ở bốn chỗ. */
-export const DOCX_MEDIA_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /**
  * Chuẩn bị bytes cho MODEL.
@@ -453,6 +450,11 @@ type FilePartsOptions = {
    * nhắc tới, và câu hỏi có nói về hình ảnh hay không.
    */
   forLocalModel?: { question: string };
+  /**
+   * Tệp dài quá phần model tự host đọc được thì chỉ gửi các đoạn liên quan tới câu
+   * hỏi (`src/lib/rag/`). Thiếu nó thì tệp dài bị cắt từ đầu.
+   */
+  search?: DocumentSearch;
 };
 
 /**
@@ -512,7 +514,37 @@ export async function inlineStoredFileParts(
 
   if (referenced.length === 0) return messages;
 
-  const bytes = await downloadStoredAttachments(referenced, budgetBytes);
+  return inlineFileParts(messages, await downloadStoredAttachments(referenced, budgetBytes), options);
+}
+
+/** Những tệp có bytes trong tay, mỗi tệp một lần, theo thứ tự trong cuộc trò chuyện. */
+function turnFiles(messages: UIMessage[], bytes: Map<string, PreparedAttachment>): TurnFile[] {
+  const files = new Map<string, TurnFile>();
+  for (const message of messages) {
+    const own: TurnFile[] = message.parts.filter(isFileUIPart).flatMap((part) => {
+      const path = pathFromAttachmentHref(part.url);
+      const raw = path ? bytes.get(path) : undefined;
+      return path && raw ? [{ ...raw, path, filename: part.filename, latest: true }] : [];
+    });
+    if (own.length === 0) continue;
+    for (const file of files.values()) file.latest = false;
+    for (const file of own) files.set(file.path, file);
+  }
+  return [...files.values()];
+}
+
+/**
+ * Nửa sau của `inlineStoredFileParts`, khi đã có bytes. Tách ra để bộ chấm điểm
+ * (`eval/`) đưa tệp trên đĩa qua đúng đường này.
+ */
+export async function inlineFileParts(
+  messages: UIMessage[],
+  bytes: Map<string, PreparedAttachment>,
+  options: FilePartsOptions
+): Promise<UIMessage[]> {
+  const excerpts = options.search
+    ? await excerptsForTurn(turnFiles(messages, bytes), options.search)
+    : new Map<string, LocalDocument>();
 
   return Promise.all(
     messages.map(async (message) => {
@@ -540,7 +572,8 @@ export async function inlineStoredFileParts(
         continue;
       }
 
-      parts.push(...(await filePartsForModel(part, raw, options)));
+      const excerpt = excerpts.get(path);
+      parts.push(...(excerpt ? documentParts(part, excerpt) : await filePartsForModel(part, raw, options)));
     }
 
       return { ...message, parts };

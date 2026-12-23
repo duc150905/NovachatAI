@@ -6,10 +6,10 @@ import { registerPdfFonts } from "@/lib/pdf/fonts";
 import { buildChatDocx } from "@/lib/docx/chat-document";
 import { bufferXml } from "./helpers/docx";
 import {
-  DOCX_MEDIA_TYPE,
   MAX_INLINED_TEXT_CHARS,
   type PreparedAttachment,
 } from "@/lib/attachment-bytes";
+import { DOCX_MEDIA_TYPE } from "@/lib/docx-text";
 import type { MessageAttachment } from "@/db/schema";
 
 /**

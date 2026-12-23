@@ -1,0 +1,224 @@
+import { DOCX_MEDIA_TYPE, extractDocxBodyImages } from "@/lib/docx-text";
+import { logError } from "@/lib/error-log";
+import { docxImageLabel, type LocalDocument, shrinkForLocalModel } from "@/lib/local-attachments";
+import { MAX_LOCAL_DOCS_TOKENS, takeTokens, textTokens } from "@/lib/local-context";
+import { mentionsVisual, pagesMentioned, renderVisualPages } from "@/lib/pdf-text";
+import { type Chunk, type DocumentText, joinChunks, MAX_CHUNKS, PAGE_BREAK } from "./chunk";
+import type { Embedder } from "./embed";
+import { readDocumentText } from "./pages";
+import { indexDocument, loadDocument, type Scope, type SearchableDocument, searchDocuments } from "./store";
+import { asksAboutWholeFile } from "./whole-file";
+
+/**
+ * Một lượt chat có tệp, với model tự host: tệp nào gửi nguyên, tệp nào chỉ gửi vài
+ * đoạn liên quan. Route và bộ chấm điểm (`eval/`) cùng đi qua đây.
+ */
+
+/** Tệp ngắn hơn chừng này luôn gửi nguyên, kể cả khi đi cạnh một tệp dài. */
+const SMALL_FILE_TOKENS = 2_000;
+/** Chỗ chừa cho các đoạn trích khi tính xem tệp ngắn có còn vừa không. */
+const EXCERPT_RESERVE_TOKENS = 4_000;
+/** Trần chữ của các trang được nhắc tên ("trang 120"), tính chung mọi tệp. */
+const NAMED_PAGES_TOKENS = 4_000;
+/** Dòng `--- Trang N ---` và dòng mở đầu mà bản gửi nguyên phải cõng thêm. */
+const PAGE_MARKER_TOKENS = 8;
+const HEADER_TOKENS = 200;
+/** Câu ngắn hơn chừng này ("còn cái thứ hai thì sao?") thì tìm kèm câu ngay trước. */
+const SHORT_QUESTION_CHARS = 60;
+const MAX_PREVIOUS_CHARS = 1_000;
+
+export type TurnFile = {
+  path: string;
+  filename?: string;
+  data: Buffer;
+  mediaType: string;
+  /** Thuộc tin nhắn có tệp gần nhất: câu hỏi gần như chắc là về nó. */
+  latest: boolean;
+};
+
+export type DocumentSearch = {
+  question: string;
+  scope: Scope;
+  embedder: Embedder;
+  /** Câu hỏi ngay trước của người dùng. */
+  previousQuestion?: string;
+  signal?: AbortSignal;
+};
+
+type ReadFile = TurnFile & { text: DocumentText; tokens: number };
+
+async function readFiles(files: TurnFile[]): Promise<ReadFile[]> {
+  const read = await Promise.all(
+    files.map(async (file) => {
+      const text = await readDocumentText(file.data, file.mediaType);
+      if (!text || !text.pages.some((page) => page.trim() !== "")) return null;
+      const markers = text.paged ? text.pages.length * PAGE_MARKER_TOKENS : 0;
+      const tokens = text.pages.reduce((sum, page) => sum + textTokens(page), HEADER_TOKENS + markers);
+      return { ...file, text, tokens };
+    })
+  );
+  return read.filter((file) => file !== null);
+}
+
+/** Tệp nào phải đi tìm. Rỗng khi mọi tệp gửi nguyên được. */
+function filesToSearch(files: ReadFile[]): ReadFile[] {
+  const total = (list: ReadFile[]) => list.reduce((sum, file) => sum + file.tokens, 0);
+  if (total(files) <= MAX_LOCAL_DOCS_TOKENS) return [];
+  const small = files.filter((file) => file.tokens < SMALL_FILE_TOKENS);
+  if (total(small) > MAX_LOCAL_DOCS_TOKENS - EXCERPT_RESERVE_TOKENS) return files;
+  return files.filter((file) => !small.includes(file));
+}
+
+/** Hỏng một lần là thôi trong cả lượt: mỗi lần chờ GPU chết mất tới 20 giây. */
+function giveUpAfterFailure(embedder: Embedder): Embedder {
+  let failure: unknown;
+  return {
+    model: embedder.model,
+    async embed(texts, signal) {
+      if (failure) throw failure;
+      try {
+        return await embedder.embed(texts, signal);
+      } catch (error) {
+        failure = error;
+        throw error;
+      }
+    },
+  };
+}
+
+function searchQuery(question: string, previous: string | undefined): string {
+  if (question.length >= SHORT_QUESTION_CHARS || !previous || asksAboutWholeFile(previous)) return question;
+  return `${previous.slice(-MAX_PREVIOUS_CHARS)}\n${question}`;
+}
+
+const pageMarker = (page: number) => `--- Trang ${page} ---`;
+
+/** Chữ của một đoạn, mỗi trang một dấu mốc. Bỏ những trang trong `sent`: chúng đã được gửi trọn. */
+function chunkText(chunk: Chunk, sent: Set<number>): string {
+  if (chunk.pageFrom === null) return chunk.content;
+  return chunk.content
+    .split(PAGE_BREAK)
+    .map((text, i) => ({ text: text.trim(), page: chunk.pageFrom! + i }))
+    .filter(({ text, page }) => text !== "" && !sent.has(page))
+    .map(({ text, page }) => `${pageMarker(page)}\n${text}`)
+    .join("\n\n");
+}
+
+/** Chữ của các trang được nhắc tên, tới khi hết `budget`. */
+function namedPagesText(file: ReadFile, mentioned: number[], budget: number) {
+  const blocks: string[] = [];
+  const included = new Set<number>();
+  let left = budget;
+  for (const page of mentioned) {
+    const text = file.text.pages[page - 1];
+    const { text: kept, tokens } = takeTokens(text, left);
+    if (kept.trim() === "") continue;
+    left -= tokens;
+    const isWhole = kept.length === text.length;
+    if (isWhole) included.add(page);
+    blocks.push(`${pageMarker(page)}\n${kept}${isWhole ? "" : "\n[Trang này dài nên bị cắt bớt từ đây.]"}`);
+  }
+  return { blocks, included, left };
+}
+
+async function excerptImages(file: ReadFile, name: string, chunks: Chunk[], mentioned: number[]) {
+  if (file.mediaType === "application/pdf") {
+    const found = chunks.flatMap(({ pageFrom, pageTo }) =>
+      Array.from({ length: pageTo! - pageFrom! + 1 }, (_, i) => pageFrom! + i)
+    );
+    return renderVisualPages(file.data, name, { mentioned, found });
+  }
+  if (file.mediaType !== DOCX_MEDIA_TYPE) return [];
+
+  const numbers = new Set(
+    chunks.flatMap(({ content }) => [...content.matchAll(/\[ảnh (\d+)\]/g)].map((match) => Number(match[1])))
+  );
+  if (numbers.size === 0) return [];
+  const all = await extractDocxBodyImages(file.data);
+  const images: LocalDocument["images"] = [];
+  for (const number of numbers) {
+    const entry = all[number - 1];
+    if (entry?.kind !== "image") continue;
+    const shrunk = await shrinkForLocalModel(entry.data, entry.mediaType);
+    if (shrunk) images.push({ label: docxImageLabel(number, name), ...shrunk });
+  }
+  return images;
+}
+
+function excerptHeader(name: string, file: ReadFile, document: SearchableDocument, isEmpty: boolean): string {
+  const size = document.totalPages ? ` (${document.totalPages} trang)` : "";
+  const notes = isEmpty
+    ? ["Không có đoạn nào của tệp này liên quan tới câu hỏi, nên nội dung không được gửi kèm."]
+    : [
+        "Đây là các ĐOẠN TRÍCH được chọn theo câu hỏi, KHÔNG phải cả tệp.",
+        ...(file.text.paged ? ["Khi trả lời hãy nêu số trang của thông tin."] : []),
+        "Nếu các đoạn này không có câu trả lời thì nói rõ là không thấy trong phần trích, đừng đoán.",
+      ];
+  if (document.chunks.length === MAX_CHUNKS) {
+    const last = document.chunks.at(-1)!.pageTo;
+    notes.push(`Tệp quá dài nên chỉ ${last ? `trang 1–${last}` : "phần đầu"} được tìm.`);
+  }
+  return `[Tệp ${name}${size}. ${notes.join(" ")}]`;
+}
+
+/**
+ * Phần trích của những tệp không gửi nguyên được, khoá là đường dẫn tệp. Tệp không
+ * có mặt trong kết quả thì chỗ gọi chuẩn bị theo cách cũ.
+ *
+ * Hỏng ở đâu cũng lùi về cách cũ. Chỉ ném lỗi khi người dùng bấm Dừng.
+ */
+export async function excerptsForTurn(
+  files: TurnFile[],
+  search: DocumentSearch
+): Promise<Map<string, LocalDocument>> {
+  const { question, scope, signal } = search;
+  const out = new Map<string, LocalDocument>();
+  if (asksAboutWholeFile(question)) return out;
+
+  try {
+    const searched = filesToSearch(await readFiles(files));
+    if (searched.length === 0) return out;
+
+    const embedder = giveUpAfterFailure(search.embedder);
+    const indexed: SearchableDocument[] = [];
+    // Lần lượt chứ không cùng lúc: GPU trả lời hai việc một lúc, và một trong hai
+    // chỗ đó có thể là câu trả lời của người khác.
+    for (const file of searched) {
+      signal?.throwIfAborted();
+      indexed.push(
+        (await loadDocument(scope, file.path, embedder)) ??
+          (await indexDocument(scope, file.path, file.text, embedder, signal))
+      );
+    }
+
+    const passages = await searchDocuments(scope, indexed, searchQuery(question, search.previousQuestion), embedder, {
+      ensured: searched.filter((file) => file.latest).map((file) => file.path),
+      signal,
+    });
+    const mentionedIn = searched.map((file) =>
+      file.text.paged ? pagesMentioned(question, file.text.pages.length) : []
+    );
+    if (passages.length === 0 && mentionedIn.every((pages) => pages.length === 0)) return out;
+
+    const wantsVisual = mentionsVisual(question);
+    let namedBudget = NAMED_PAGES_TOKENS;
+    for (const [i, file] of searched.entries()) {
+      const name = file.filename ? `"${file.filename}"` : "đính kèm";
+      const named = namedPagesText(file, mentionedIn[i], namedBudget);
+      namedBudget = named.left;
+      const chunks = passages.filter((passage) => passage.path === file.path).map((passage) => passage.chunk);
+      const found = joinChunks(chunks).map((chunk) => chunkText(chunk, named.included));
+      const blocks = [...named.blocks, ...found.filter((text) => text !== "")];
+      const header = excerptHeader(name, file, indexed[i], blocks.length === 0);
+      out.set(file.path, {
+        text: [header, blocks.join("\n\n[…]\n\n")].filter(Boolean).join("\n\n"),
+        images: wantsVisual ? await excerptImages(file, name, chunks, mentionedIn[i]) : [],
+      });
+    }
+    return out;
+  } catch (error) {
+    signal?.throwIfAborted();
+    await logError("rag/turn", error, { userId: scope.userId });
+    return new Map();
+  }
+}

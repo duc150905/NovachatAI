@@ -192,6 +192,14 @@ describe("searchDocuments", () => {
     expect(found.at(-1)!.chunk.pageFrom).toBeNull();
   });
 
+  // Hỏi về tệp vừa gửi thì tệp cũ trong đoạn chat không được chen vào cho đủ chỗ.
+  it("tệp không nằm trong `ensured` thì không có phần tối thiểu", async () => {
+    const a = await indexDocument(scope, "u/a.pdf", { pages: Array(10).fill(PAGES[0]), paged: true }, embedder);
+    const old = await indexDocument(scope, "u/cu.docx", { pages: [PAGES[2]], paged: false }, embedder);
+    const found = await searchDocuments(scope, [a, old], "lương", embedder, { limit: 4, ensured: ["u/a.pdf"] });
+    expect(new Set(found.map((f) => f.path))).toEqual(new Set(["u/a.pdf"]));
+  });
+
   // `documents` nhận từ chỗ gọi: id lạ lọt vào thì vẫn không lộ đoạn của người khác.
   it("id tài liệu của người khác lọt vào cũng không tìm ra gì", async () => {
     const document = await indexDocument(scope, "u/a.pdf", text, embedder);
