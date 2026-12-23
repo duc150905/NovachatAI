@@ -69,7 +69,7 @@ export async function proxy(request: NextRequest) {
     //
     // Điều này CHỈ an toàn vì chốt chặn thật không nằm ở đây: layout của
     // /chat tự chuyển hướng khi không có người dùng, /chat/account tự chuyển
-    // hướng, /chat/errors và /chat/feedback tự trả 404 cho người không phải
+    // hướng, /chat/errors, /chat/tokens và /chat/feedback tự trả 404 cho người không phải
     // chủ app. Đã rà từng trang trước khi đổi. Thêm một trang mới dưới /chat
     // mà không có chốt riêng thì layout vẫn phủ — đừng bỏ chốt ở layout đi.
     return NextResponse.next({ request });

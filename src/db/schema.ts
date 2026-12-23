@@ -328,3 +328,40 @@ export const errorLog = pgTable(
     index("error_log_seen_idx").on(table.seen),
   ]
 );
+
+/** Model được gọi để làm gì: trả lời người dùng, hay đặt tên đoạn chat. */
+export type TokenUsageKind = "answer" | "title";
+
+/**
+ * Số token đã tốn, MỖI LẦN GỌI MODEL MỘT HÀNG.
+ *
+ * Không nằm trong `messages` vì hai lý do: sửa hay tạo lại sẽ xoá tin nhắn cũ mà
+ * token thì đã tốn rồi, và lượt đặt tên đoạn chat không có tin nhắn nào để gắn vào.
+ *
+ * Chỉ để ĐẾM: chưa có trần hay giới hạn nào đọc bảng này.
+ *
+ * `user_id` có khoá ngoại tới `auth.users` với ON DELETE SET NULL (thêm bằng tay
+ * ở migration 0024): xoá tài khoản thì mất dấu người, còn tổng token — thứ khớp
+ * với tiền thuê GPU — vẫn đúng.
+ *
+ * Bảng của hệ thống, RLS bật và không policy nào.
+ */
+export const tokenUsage = pgTable(
+  "token_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    userId: uuid("user_id"),
+    kind: text("kind").$type<TokenUsageKind>().notNull(),
+    /** Model THẬT SỰ chạy, không phải bậc người dùng chọn. */
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    /**
+     * `true` khi nhà cung cấp không kịp báo số: họ chỉ báo ở CUỐI luồng, nên bấm
+     * Dừng hoặc đứt giữa chừng là phải tự ước tính từ số chữ.
+     */
+    estimated: boolean("estimated").notNull().default(false),
+  },
+  (table) => [index("token_usage_created_at_idx").on(table.createdAt)]
+);

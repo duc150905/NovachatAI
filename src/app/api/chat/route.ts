@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { MAX_MESSAGE_CHARS } from "@/lib/message-limits";
 import { db } from "@/db";
 import { chats, messages as dbMessages, userSettings } from "@/db/schema";
-import type { MessageAttachment } from "@/db/schema";
+import type { MessageAttachment, TokenUsageKind } from "@/db/schema";
 // Danh sách kiểu tệp và giới hạn dung lượng dùng chung với client (src/lib/attachments.ts),
 // để hai bên không bao giờ lệch nhau.
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
@@ -34,6 +34,8 @@ import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
 import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
 import { logError } from "@/lib/error-log";
+import { withTokenCount, type TokenCount } from "@/lib/token-count";
+import { recordTokenUsage } from "@/lib/token-usage";
 
 export const runtime = "nodejs";
 
@@ -488,6 +490,18 @@ export async function POST(req: Request) {
             systemChars: systemPrompt.length,
           })
         : convertedMessages;
+    // Ghi token đã tốn của từng lần gọi model. Giữ các Promise lại để onFinish
+    // chờ, cùng lý do với `cooldownWrite`.
+    const tokenWrites: Promise<void>[] = [];
+    const countAs = (kind: TokenUsageKind, model: string) => (count: TokenCount) =>
+      void tokenWrites.push(recordTokenUsage({ userId: user.id, kind, model, ...count }));
+
+    // Bọc bộ đếm SÁT model nhất, để nó thấy đúng những gì model gửi ra.
+    const answerModel = withTokenCount(
+      languageModelFor(activeModel),
+      countAs("answer", activeModel.id)
+    );
+
     // Gọi AI Stream (streamText) & Cấu hình
 
     const result = streamText({
@@ -496,8 +510,12 @@ export async function POST(req: Request) {
       // dùng, và `recordCooldown` đọc 429 đó thành "model này hỏng".
       model:
         webResults.length > 0
-          ? withWebSources(languageModelFor(activeModel), webResults)
-          : languageModelFor(activeModel),
+          ? withWebSources(answerModel, webResults)
+          : answerModel,
+      // Bấm Dừng (hay đóng tab) là model dừng THẬT. Thiếu dòng này thì chữ chỉ
+      // ngừng hiện trên màn hình: đo 23/12/2026, dừng sau 150 ký tự mà GPU vẫn
+      // viết tiếp 36 giây, giữ một trong hai chỗ trả lời và tốn tiền thuê.
+      abortSignal: req.signal,
       // Giữ mặc định của SDK (2 lần thử lại = 3 lần gọi). Tăng cao hơn giúp
       // vượt qua lúc Gemini quá tải, nhưng backoff luỹ thừa khiến người dùng
       // phải chờ hàng chục giây mới thấy lỗi — thà báo lỗi sớm kèm nút "Thử lại".
@@ -512,18 +530,13 @@ export async function POST(req: Request) {
       system: systemPrompt,
     });
 
-    // Bảo đảm luồng vẫn được tiêu thụ ở phía server khi client ngắt kết nối giữa
-    // chừng (đóng tab, mất mạng), để callback onFinish bên dưới vẫn chạy và phần
-    // đã sinh ra kịp được lưu lại. KHÔNG await — chỉ cần khởi động việc tiêu thụ
-    // trước khi trả Response, không chặn việc trả về.
+    // Luôn có người đọc luồng ở phía server, kể cả khi client đã ngắt kết nối:
+    // nhờ vậy bộ đếm token thấy được luồng kết thúc ra sao. KHÔNG await — chỉ
+    // khởi động việc đọc, không chặn việc trả Response.
     //
-    // Lưu ý điều này KHÔNG lưu trọn câu trả lời khi đóng tab: việc lưu gắn vào
-    // toUIMessageStream, mà luồng đó bị huỷ cùng lúc với HTTP response, nên
-    // callback chạy với đúng phần đã kịp đi qua. Muốn đủ chữ thì phải chuyển
-    // việc lưu sang onFinish của streamText — đã cân nhắc và CỐ Ý không làm:
-    // nhìn từ server, đóng tab và bấm nút Dừng là cùng một sự kiện, nên làm vậy
-    // sẽ khiến bấm Dừng cũng lưu trọn câu trả lời, tức nút Dừng như không có tác
-    // dụng. Mất vài chữ cuối khi lỡ đóng tab là cái giá nhẹ hơn.
+    // Đóng tab giữa chừng thì chỉ lưu phần chữ đã kịp gửi đi. Nhìn từ server,
+    // đóng tab và bấm Dừng là cùng một sự kiện, nên không thể vừa dừng thật vừa
+    // viết trọn câu trả lời cho người đóng tab.
     result.consumeStream();
 
     return createUIMessageStreamResponse({
@@ -651,8 +664,8 @@ export async function POST(req: Request) {
                     // hạn mức Google, còn gọi một model Ollama khác thì GPU
                     // phải đẩy model đang trả lời ra khỏi VRAM.
                     activeModel.provider === "ollama"
-                      ? languageModelFor(activeModel)
-                      : google(TITLE_MODEL)
+                      ? withTokenCount(languageModelFor(activeModel), countAs("title", activeModel.id))
+                      : withTokenCount(google(TITLE_MODEL), countAs("title", TITLE_MODEL))
                   )
                 : truncateAtWord(lastUserMessageText);
               await db
@@ -663,6 +676,7 @@ export async function POST(req: Request) {
           } catch (dbError) {
             await logError("api/chat/save", dbError, { userId: user.id });
           }
+          await Promise.all(tokenWrites);
         },
       }),
       headers: {

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AlertTriangle, Link2, LogOut, MessageSquareHeart, Moon, Sun, User as UserIcon } from "lucide-react";
+import { AlertTriangle, ChartColumn, Link2, LogOut, MessageSquareHeart, Moon, Sun, User as UserIcon } from "lucide-react";
 import { ACCENT } from "@/lib/brand";
 import type { Theme } from "@/lib/theme";
 
@@ -126,6 +126,20 @@ export default function SidebarSettingsMenu({
                         {unseenErrors > 99 ? "99+" : unseenErrors}
                       </span>
                     )}
+                  </Link>
+                )}
+
+                {isOwner && (
+                  <Link
+                    href="/chat/tokens"
+                    onClick={() => {
+                      onClose();
+                      onCloseDrawer();
+                    }}
+                    className="w-full flex items-center gap-3 px-3 py-2.5 text-sm rounded-xl hover:bg-nc-popup-hover transition cursor-pointer text-left text-nc-popup"
+                  >
+                    <ChartColumn className="h-4 w-4 text-nc-muted" />
+                    <span>Token</span>
                   </Link>
                 )}
 
