@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DrizzleQueryError } from "drizzle-orm";
 import { db } from "@/db";
 import { errorLog } from "@/db/schema";
 import { describeError } from "./error-message";
@@ -85,7 +86,22 @@ type ErrorMeta = {
   detail?: string;
 };
 
-export async function logError(context: string, error: unknown, meta?: ErrorMeta): Promise<void> {
+/**
+ * Lỗi database, bỏ phần tham số.
+ *
+ * Drizzle chép MỌI tham số của câu lệnh vào câu lỗi, tức là một lần lưu hỏng sẽ
+ * đưa nguyên tin nhắn hoặc nội dung tệp của người dùng vào bảng này. Lý do thật
+ * nằm ở `cause`; câu lệnh thì giữ lại, vì trong đó chỉ có $1, $2…
+ */
+function withoutQueryParams(error: unknown): unknown {
+  if (!(error instanceof DrizzleQueryError)) return error;
+  const clean = new Error(`${describeError(error.cause)} — ${error.query}`);
+  clean.stack = error.stack?.replace(error.message, () => clean.message);
+  return clean;
+}
+
+export async function logError(context: string, thrown: unknown, meta?: ErrorMeta): Promise<void> {
+  const error = withoutQueryParams(thrown);
   // console.error VẪN GIỮ, và giữ nguyên object lỗi gốc. Lúc phát triển thì đây
   // là thứ đọc được ngay trong terminal; lúc chạy thật thì đây là bản sao duy
   // nhất còn lại nếu việc ghi xuống database bên dưới thất bại.

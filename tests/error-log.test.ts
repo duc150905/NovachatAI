@@ -184,6 +184,24 @@ describe("logError không bao giờ ghi bí mật", () => {
   });
 });
 
+describe("logError không ghi dữ liệu của câu lệnh hỏng", () => {
+  // Drizzle chép mọi tham số vào câu lỗi, mà tham số là tin nhắn hoặc nội dung tệp.
+  it("lỗi database chỉ còn lý do và câu lệnh, không còn tham số", async () => {
+    const failed = await testDb
+      .execute(sql`select ${"NOI DUNG RIENG TU"}::text, 1 / 0`)
+      .then(() => null, (error: unknown) => error);
+    expect(String(failed)).toContain("NOI DUNG RIENG TU");
+
+    await logError("api/chat", failed);
+
+    const [row] = await testDb.select().from(errorLog);
+    expect(row.message).toContain("division by zero");
+    expect(row.message).toContain("1 / 0");
+    expect(`${row.message}${row.stack}`).not.toContain("NOI DUNG RIENG TU");
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("NOI DUNG RIENG TU");
+  });
+});
+
 describe("logError không bao giờ ném", () => {
   it("nuốt lỗi khi chính bảng error_log không ghi được", async () => {
     // Đây là luật số một của file này. logError chạy trong khối catch của

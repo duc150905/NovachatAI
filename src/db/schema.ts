@@ -1,4 +1,17 @@
-import { pgTable, uuid, text, timestamp, boolean, jsonb, index, check, integer } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  halfvec,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 // Bảng lưu trữ danh sách phiên chat (Chat Sessions)
@@ -329,8 +342,8 @@ export const errorLog = pgTable(
   ]
 );
 
-/** Model được gọi để làm gì: trả lời người dùng, hay đặt tên đoạn chat. */
-export type TokenUsageKind = "answer" | "title";
+/** Model được gọi để làm gì: trả lời, đặt tên đoạn chat, hay đổi chữ thành vector (RAG). */
+export type TokenUsageKind = "answer" | "title" | "embed";
 
 /**
  * Số token đã tốn, MỖI LẦN GỌI MODEL MỘT HÀNG.
@@ -364,4 +377,72 @@ export const tokenUsage = pgTable(
     estimated: boolean("estimated").notNull().default(false),
   },
   (table) => [index("token_usage_created_at_idx").on(table.createdAt)]
+);
+
+/** Số chiều của mọi vector trong `document_chunks`. Model embedding nào cũng phải ra đúng cỡ này. */
+export const EMBEDDING_DIMENSIONS = 1024;
+
+/**
+ * Tài liệu đã cắt đoạn để tìm (RAG, xem `src/lib/rag/`).
+ *
+ * Đây là BỘ NHỚ ĐỆM: mất hàng nào thì nạp lại từ tệp gốc trong Storage. Có hàng
+ * nghĩa là đã nạp XONG, vì hàng này và các đoạn của nó ghi trong một transaction.
+ *
+ * `embedding_model` và `chunker_version` nằm trong khoá duy nhất: vector của hai
+ * model không so được với nhau, và đoạn cắt kiểu cũ không được dùng lẫn với kiểu
+ * mới. `chat_id` cũng nằm trong đó, vì mọi câu đọc đều lọc theo đoạn chat.
+ *
+ * Bảng của hệ thống, RLS bật và không policy nào. Xoá đoạn chat hay tài khoản là
+ * mất theo (CASCADE qua `chats`).
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull(),
+    chatId: uuid("chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    /** Đường dẫn của tệp trong bucket `attachments`. */
+    path: text("path").notNull(),
+    embeddingModel: text("embedding_model").notNull(),
+    chunkerVersion: integer("chunker_version").notNull(),
+    /** NULL khi tệp không có số trang (Word, TXT…). */
+    totalPages: integer("total_pages"),
+    chunkCount: integer("chunk_count").notNull(),
+    /** Vượt trần của một người thì tệp lâu không dùng nhất bị xoá trước. */
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    unique("documents_source_unique").on(
+      table.chatId,
+      table.path,
+      table.embeddingModel,
+      table.chunkerVersion
+    ),
+    index("documents_user_id_last_used_at_idx").on(table.userId, table.lastUsedAt),
+  ]
+);
+
+/**
+ * Từng đoạn của một tài liệu. KHÔNG có index vector (HNSW): mỗi lần chỉ so trong
+ * vài tệp của một đoạn chat, tức vài trăm hàng, quét thẳng là nhanh và không sót.
+ *
+ * `halfvec` (2 byte mỗi số) thay cho `vector` (4 byte): gói miễn phí của Supabase
+ * chỉ có 500 MB. Migration viết kiểu này kèm schema `extensions`, vì Supabase đặt
+ * pgvector ở đó và không phải kết nối nào cũng có nó trong search_path.
+ */
+export const documentChunks = pgTable(
+  "document_chunks",
+  {
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => documents.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    pageFrom: integer("page_from"),
+    pageTo: integer("page_to"),
+    content: text("content").notNull(),
+    embedding: halfvec("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.documentId, table.position] })]
 );
