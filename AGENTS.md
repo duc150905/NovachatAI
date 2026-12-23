@@ -78,7 +78,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - A sleeping server answers **503 immediately** (`no upstreams available`) and starts the container in the background; it does not hold the request. `wakeModelServer` (`src/lib/model-wakeup.ts`) therefore probes `GET /models` first: 503 → poll up to 75s; anything else (401, 404, refused, model missing) → unavailable at once. Cold start measured at 26s.
 - The server only reports ready once `PRELOAD_MODEL` is in VRAM, so 503 is the single "starting" state.
 - An unavailable GPU turns the WHOLE turn into a `fast`-tier turn by reassigning `selectedModel` in the route, before files are prepared. That is why the label, quota, cooldown and file handling need no special case. It sits AFTER the user's message is saved: the wait is long enough for people to close the tab.
-- Only a failure before the first byte falls back. A GPU that dies mid-answer shows an error; `forgetAwake()` then makes the next turn probe again.
+- Only a failure before the first byte falls back. A GPU that dies mid-answer keeps the text already shown, shows an error with "Thử lại", and is logged; `forgetAwake()` then makes the next turn probe again. That works only because `withTokenCount` turns a broken connection into an `error` part: the SDK otherwise just breaks the stream and never calls `onError` (found 2026-12-23, with an empty error table).
 - `AWAKE_TTL_MS` (4 min) must stay below `scaledown_window` (5 min).
 - The proxy token (`OLLAMA_API_KEY=wk-….ws-…`) is created **scoped**: until `workspace proxy-tokens allow <id> main` is run, a perfectly valid token gets 401 "Webhook token not found". Requests without a valid token get 401 and do not start a container, so a leaked URL costs nothing.
 - Cost brakes: `min_containers=0`, `max_containers=1`, and the $30 usage limit set in the Modal dashboard.
@@ -138,6 +138,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 # Error logging lives in this project's own Postgres
 
+- `onError` of `toUIMessageStream` is called TWICE per error: once with the real error, once with the very string the first call returned. `ignoreEcho` in the chat route drops the second one; without it every exhausted Gemini quota also left a bogus `api/chat/stream: MODEL_EXHAUSTED` row.
 - `logError(context, error, meta?)` in `src/lib/error-log.ts` writes to the `error_log` table. **It must never throw.** It runs inside the `catch` block of a path that is already failing, so throwing turns a handled error into a 500 — the diagnostic tool breaking the very thing it watches. The whole body sits in a swallowing try/catch, and the likeliest failure is the database itself. `tests/error-log.test.ts` proves this by renaming the table away, not by mocking.
 - `error_log.user_id` deliberately has **no** FK to `auth.users`, unlike `chats.user_id` (migration `0016`). A user's data must disappear with them; the record that something broke must not. RLS is enabled with no policies (system table, same as `0013`/`0015`).
 - Rows are grouped by `fingerprint` = hash of (context + message). The optional `meta.detail` (chatId, file path, Next's `digest`) is **excluded** from the fingerprint on purpose: it varies per occurrence, and folding it in turns one repeated error back into a thousand rows.

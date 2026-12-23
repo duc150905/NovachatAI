@@ -249,6 +249,8 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - Phím tắt: Ctrl+K để tìm, Ctrl+Shift+O để tạo chat mới.
 - Trang chủ giới thiệu, sitemap, robots, ảnh xem trước khi dán link.
 - Chủ app có trang Phản hồi và trang Lỗi. Lỗi giống nhau được gom lại, giữ 30 ngày.
+- 🆕 GPU mất kết nối giữa câu thì giữ phần chữ đã có, báo lỗi kèm nút Thử lại và ghi vào trang Lỗi.
+  Câu sau app hỏi thăm GPU trước, GPU chết thì chuyển sang Gemini.
 - 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
   Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
   chưa giới hạn hay tính tiền theo token.

@@ -91,7 +91,17 @@ export function withTokenCount(model: ChatModel, onCount: (count: TokenCount) =>
                 controller.enqueue(value);
               } catch (error) {
                 settleOnce();
-                controller.error(error);
+                // Bấm Dừng: để SDK tự nhận ra lệnh ngắt.
+                if (params.abortSignal?.aborted) {
+                  controller.error(error);
+                  return;
+                }
+                // Đứt kết nối giữa câu (GPU chết, rớt mạng). Ném tiếp thì cả
+                // luồng vỡ và `onError` của route KHÔNG chạy: không ghi lỗi,
+                // app vẫn tin GPU còn thức. Đưa nó thành một phần lỗi bình
+                // thường thì mọi xử lý sẵn có đều chạy.
+                controller.enqueue({ type: "error", error });
+                controller.close();
               }
             },
             cancel(reason) {
