@@ -20,7 +20,7 @@ const SMALL_FILE_TOKENS = 2_000;
 const EXCERPT_RESERVE_TOKENS = 4_000;
 /** Trần chữ của các trang được nhắc tên ("trang 120"), tính chung mọi tệp. */
 const NAMED_PAGES_TOKENS = 4_000;
-/** Dòng `--- Trang N ---` và dòng mở đầu mà bản gửi nguyên phải cõng thêm. */
+/** Dòng `--- Trang N ---` và dòng mở đầu mà bản gửi NGUYÊN phải cõng thêm. */
 const PAGE_MARKER_TOKENS = 8;
 const HEADER_TOKENS = 200;
 /** Câu ngắn hơn chừng này ("còn cái thứ hai thì sao?") thì tìm kèm câu ngay trước. */
@@ -91,16 +91,25 @@ function searchQuery(question: string, previous: string | undefined): string {
   return `${previous.slice(-MAX_PREVIOUS_CHARS)}\n${question}`;
 }
 
-const pageMarker = (page: number) => `--- Trang ${page} ---`;
+/**
+ * Chữ của một trang, số trang ở CẢ HAI đầu.
+ *
+ * Trước đây chỉ có một dòng `--- Trang 65 ---` ở trên. Đáp án nằm cuối trang thì
+ * ngay dưới nó là dòng `--- Trang 66 ---`, và Nova hay nêu số đứng gần hơn. Đo
+ * 24/12/2026 trên hai câu như vậy: cách cũ nêu sai 7/18 lượt, cách này 0/12.
+ * ĐỪNG ghi số trang vào đầu từng dòng: nêu trang cũng đúng, nhưng Nova trả lời SAI
+ * một câu khác ở cả 8/8 lượt.
+ */
+const pageBlock = (page: number, text: string) => `<trang ${page}>\n${text}\n</trang ${page}>`;
 
-/** Chữ của một đoạn, mỗi trang một dấu mốc. Bỏ những trang trong `sent`: chúng đã được gửi trọn. */
+/** Chữ của một đoạn, mỗi trang một khối. Bỏ những trang trong `sent`: chúng đã được gửi trọn. */
 function chunkText(chunk: Chunk, sent: Set<number>): string {
   if (chunk.pageFrom === null) return chunk.content;
   return chunk.content
     .split(PAGE_BREAK)
     .map((text, i) => ({ text: text.trim(), page: chunk.pageFrom! + i }))
     .filter(({ text, page }) => text !== "" && !sent.has(page))
-    .map(({ text, page }) => `${pageMarker(page)}\n${text}`)
+    .map(({ text, page }) => pageBlock(page, text))
     .join("\n\n");
 }
 
@@ -116,7 +125,7 @@ function namedPagesText(file: ReadFile, mentioned: number[], budget: number) {
     left -= tokens;
     const isWhole = kept.length === text.length;
     if (isWhole) included.add(page);
-    blocks.push(`${pageMarker(page)}\n${kept}${isWhole ? "" : "\n[Trang này dài nên bị cắt bớt từ đây.]"}`);
+    blocks.push(pageBlock(page, isWhole ? text : `${kept}\n[Trang này dài nên bị cắt bớt từ đây.]`));
   }
   return { blocks, included, left };
 }

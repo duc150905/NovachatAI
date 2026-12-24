@@ -18,7 +18,7 @@ import type { MessageAttachment, TokenUsageKind } from "@/db/schema";
 import { isSafeAttachmentUrl, MAX_TOTAL_BYTES, attachmentUrlBytes } from "@/lib/attachments";
 import { and, eq, sql } from "drizzle-orm";
 import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models";
-import { languageModelFor, localModelMessages, pickActiveModel, wakeSelfHosted } from "@/lib/model-provider";
+import { hasDocument, languageModelFor, localModelMessages, pickActiveModel, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { checkAndConsume, consumeLocalTurn, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
@@ -37,6 +37,7 @@ import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/li
 import { logError } from "@/lib/error-log";
 import { withTokenCount, type TokenCount } from "@/lib/token-count";
 import { recordTokenUsage } from "@/lib/token-usage";
+import { stripUnreadNotice, unreadNotice, withUnreadNotice } from "@/lib/unread-notice";
 
 export const runtime = "nodejs";
 
@@ -452,10 +453,22 @@ export async function POST(req: Request) {
     const previousQuestion = sanitizedMessages.findLast(
       (message) => message.role === "user" && message !== incoming && getMessageText(message).trim() !== ""
     );
+    // Dòng "mới đọc tới trang…" là của app: để model thấy nó trong câu trả lời cũ
+    // thì model tự viết theo.
+    const history = sanitizedMessages.map((message) =>
+      message.role !== "assistant"
+        ? message
+        : {
+            ...message,
+            parts: message.parts.map((part) =>
+              part.type === "text" ? { ...part, text: stripUnreadNotice(part.text) } : part
+            ),
+          }
+    );
     const convertedMessages = attachWebResults(
       await convertToModelMessages(
         await inlineStoredFileParts(
-          applyHistoryWindow(sanitizedMessages, {
+          applyHistoryWindow(history, {
             attachmentSizes: sizes,
             // Model tự host có ngữ cảnh nhỏ hơn nhiều, và tràn thì mất phần đầu
             // prompt mà không báo gì.
@@ -521,10 +534,14 @@ export async function POST(req: Request) {
       void tokenWrites.push(recordTokenUsage({ userId: user.id, kind, model, ...count }));
 
     // Bọc bộ đếm SÁT model nhất, để nó thấy đúng những gì model gửi ra.
-    const answerModel = withTokenCount(
+    const countedModel = withTokenCount(
       languageModelFor(activeModel),
       countAs("answer", activeModel.id)
     );
+    // Bọc NGOÀI bộ đếm: dòng báo là chữ của app, không phải token của model. Gemini
+    // nhận tệp nguyên vẹn nên không bao giờ có dòng này.
+    const notice = unreadNotice(modelMessages, MODEL_TIERS[modelTier].label);
+    const answerModel = notice ? withUnreadNotice(countedModel, notice) : countedModel;
 
     // Gọi AI Stream (streamText) & Cấu hình
 
@@ -578,7 +595,9 @@ export async function POST(req: Request) {
         // đầu — bản đó hiện nhầm với mọi câu trả lời chậm.
         //
         messageMetadata: ({ part }) => {
-          if (part.type === "start") return { searching: webResults.length > 0 };
+          if (part.type === "start") {
+            return { searching: webResults.length > 0, reading: hasDocument(modelMessages) };
+          }
           if (part.type === "finish") return { model: activeModel.id };
           return undefined;
         },
@@ -682,7 +701,7 @@ export async function POST(req: Request) {
               const newTitle = rateLimit.titleGranted
                 ? await generateChatTitle(
                     lastUserMessageText,
-                    responseText,
+                    stripUnreadNotice(responseText),
                     // Bậc tự host đặt tên bằng CHÍNH model vừa trả lời: gọi
                     // Gemini ở đây sẽ làm bậc này vẫn cần API key và vẫn tiêu
                     // hạn mức Google, còn gọi một model Ollama khác thì GPU

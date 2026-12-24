@@ -33,14 +33,14 @@ afterEach(() => {
  * Một lượt đang chờ: tin của người dùng, rồi tin assistant RỖNG mà AI SDK tạo
  * ngay khi luồng mở — đúng hình dạng lúc ba dấu chấm đang hiện.
  */
-function dung(searching: boolean | undefined) {
+function dung(searching: boolean | undefined, reading?: boolean, text = "") {
   const messages = [
     { id: "u1", role: "user", parts: [{ type: "text", text: "giá vàng hôm nay?" }] },
     {
       id: "a1",
       role: "assistant",
-      parts: [],
-      ...(searching === undefined ? {} : { metadata: { searching } }),
+      parts: text ? [{ type: "text", text }] : [],
+      ...(searching === undefined ? {} : { metadata: { searching, reading } }),
     },
   ];
 
@@ -84,5 +84,24 @@ describe("nhãn đang tìm kiếm", () => {
     const { container } = dung(true);
 
     expect(container.querySelectorAll(".typing-dot")).toHaveLength(3);
+  });
+});
+
+describe("nhãn đang đọc tệp", () => {
+  it("hiện khi server báo lượt này có tệp, tắt khi đã có chữ", () => {
+    dung(false, true);
+    expect(screen.getByText("Đang đọc tệp…")).toBeTruthy();
+    cleanup();
+    dung(false, true, "Câu trả lời");
+    expect(screen.queryByText("Đang đọc tệp…")).toBeNull();
+  });
+
+  it("không có tệp thì không hiện; vừa tìm web vừa có tệp cũ thì chỉ hiện một nhãn", () => {
+    dung(false, false);
+    expect(screen.queryByText("Đang đọc tệp…")).toBeNull();
+    cleanup();
+    dung(true, true);
+    expect(screen.getByText("Đang đọc kết quả tìm kiếm trên web")).toBeTruthy();
+    expect(screen.queryByText("Đang đọc tệp…")).toBeNull();
   });
 });

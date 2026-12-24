@@ -51,7 +51,8 @@ describe("excerptsForTurn: khi nào đi tìm", () => {
   it("tệp dài: chỉ gửi vài đoạn, có đoạn đúng, nêu đúng trang và nói rõ không phải cả tệp", async () => {
     const doc = (await excerptsForTurn([pdf(longPdf)], search("Thú cưng đeo vòng cổ gì?"))).get("u/dai.pdf")!;
     expect(doc.text).toContain(SECRET);
-    expect(doc.text!.lastIndexOf("--- Trang 55 ---", doc.text!.indexOf(SECRET))).toBeGreaterThan(-1);
+    // Đáp án nằm giữa hai đầu của đúng trang đó.
+    expect(doc.text!.match(/<trang 55>\n([\s\S]*?)\n<\/trang 55>/)![1]).toContain(SECRET);
     expect(doc.text).toMatch(/dai\.pdf.*60 trang.*KHÔNG phải cả tệp/);
     expect(textTokens(doc.text!)).toBeLessThan(4000);
     expect(doc.images).toEqual([]);
@@ -93,8 +94,8 @@ describe("excerptsForTurn: khi nào đi tìm", () => {
 describe("excerptsForTurn: câu hỏi", () => {
   it("trang được nhắc tên gửi trọn và đứng đầu", async () => {
     const doc = (await excerptsForTurn([pdf(longPdf)], search("Trang 40 nói gì về bể bơi?"))).get("u/dai.pdf")!;
-    expect(doc.text!.match(/--- Trang (\d+) ---/)![1]).toBe("40");
-    expect(doc.text!.match(/--- Trang 40 ---/g)).toHaveLength(1);
+    expect(doc.text!.match(/<trang (\d+)>/)![1]).toBe("40");
+    expect(doc.text!.match(/<trang 40>/g)).toHaveLength(1);
     expect(doc.text!.replace(/\s+/g, " ")).toContain(filler(40).trim());
   });
 

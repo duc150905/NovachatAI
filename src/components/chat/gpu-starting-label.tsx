@@ -15,9 +15,12 @@ export const GPU_LABEL_DELAY_MS = 4_000;
  * đã sang "streaming". Độ trễ chỉ để nhãn không chớp lên ở những lượt bình
  * thường.
  *
+ * `withFile`: response cũng bị giữ trong lúc cắt tệp và tìm đoạn, kể cả khi GPU
+ * đang thức. Từ đây không phân biệt được hai việc, nên câu chữ nói cả hai.
+ *
  * Gỡ component là bộ đếm tự về đầu, nên không cần reset state bằng tay.
  */
-export default function GpuStartingLabel() {
+export default function GpuStartingLabel({ withFile }: { withFile: boolean }) {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -28,7 +31,9 @@ export default function GpuStartingLabel() {
   if (!visible) return null;
   return (
     <span role="status" className="ml-1.5 text-[13px]" style={{ color: "var(--nc-sidebar-muted)" }}>
-      GPU đang khởi động, thường mất khoảng 30 giây
+      {withFile
+        ? "Đang gọi GPU và đọc tệp, tệp dài có thể mất hơn một phút"
+        : "GPU đang khởi động, thường mất khoảng 30 giây"}
     </span>
   );
 }

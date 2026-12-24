@@ -60,10 +60,10 @@ export function gradeAnswer(q: Question, answer: string): { correct: boolean; mi
   return { correct: missing.length === 0, missing };
 }
 
-/** Mọi số trang được nêu: "trang 12, 57", "trang 56–58". */
+/** Mọi số trang được nêu: "trang 12, 57", "trang 56–58", "trang số **57**". */
 function citedPages(answer: string): number[] {
   const pages: number[] = [];
-  for (const match of answer.matchAll(/trang\s+((?:\d+\s*(?:,|và|–|-|đến)?\s*)+)/giu)) {
+  for (const match of answer.replace(/[*_`]/g, "").matchAll(/trang\s+(?:số\s+)?((?:\d+\s*(?:,|và|–|-|đến)?\s*)+)/giu)) {
     for (const part of match[1].matchAll(/(\d+)(?:\s*(?:–|-|đến)\s*(\d+))?/gu)) {
       const from = Number(part[1]);
       const to = Math.min(Number(part[2] ?? from), from + 50);
@@ -87,5 +87,5 @@ export function citesRightPage(q: Question, answer: string, printedOffset: numbe
 
 /** Những trang PDF có mặt trong phần chữ gửi cho model. */
 export function pagesInPrompt(prompt: string): number[] {
-  return [...prompt.matchAll(/--- Trang (\d+) ---/g)].map((match) => Number(match[1]));
+  return [...prompt.matchAll(/^(?:--- Trang (\d+) ---|<trang (\d+)>)$/gm)].map((match) => Number(match[1] ?? match[2]));
 }

@@ -144,6 +144,15 @@ export function cutNote(kept: string): string {
   return `\n\n[Tệp dài nên đã bị CẮT BỚT từ đây: chỉ đọc tới ${upTo}. Nếu được yêu cầu tóm tắt hay trả lời về cả tệp, PHẢI nói rõ ngay đầu câu trả lời là mới đọc tới ${upTo}. Nếu câu hỏi cần phần bị cắt thì hãy nói rõ là chưa đọc tới.]`;
 }
 
+/**
+ * Phần đã đọc của một tệp mang `cutNote` ở cuối: "trang 28 trên tổng 94 trang",
+ * hoặc `""` khi tệp không có số trang. `null` khi tệp không bị cắt.
+ */
+export function readUpTo(text: string): string | null {
+  const note = text.match(/\n\n\[Tệp dài nên đã bị CẮT BỚT từ đây(?:: chỉ đọc tới (trang [^.\]]+))?\.[^\]]*\]$/);
+  return note ? (note[1] ?? "") : null;
+}
+
 /** Chỗ phải chừa cho `cutNote` khi cắt theo token — tính ở trường hợp dài nhất. */
 export const CUT_NOTE_TOKENS = textTokens(cutNote("(9999 trang) --- Trang 9999 ---"));
 
