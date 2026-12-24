@@ -30,3 +30,16 @@ export function asksAboutWholeFile(question: string): boolean {
   const text = question.normalize("NFC");
   return !ONE_PART.test(text) && WHOLE.some((pattern) => pattern.test(text));
 }
+
+const READ_WHOLE = word(
+  `(?:đọc|xem|doc)(?: lại| lai)? (?:cả|toàn bộ|hết|nguyên|ca|toan bo|het|nguyen) (?:cái |cai )?${FILE}`
+);
+
+/**
+ * Người dùng đòi đọc cả tệp, kể cả khi câu còn nêu một chỗ cụ thể ("đọc cả tệp rồi
+ * cho biết Điều 115"). Chỉ dùng cho Gemini: Nova mà nghe theo thì chỉ đọc được phần
+ * đầu, và tìm đoạn cho câu đó vẫn tốt hơn.
+ */
+export function demandsWholeFile(question: string): boolean {
+  return READ_WHOLE.test(question.normalize("NFC"));
+}

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables } from "./helpers/db";
-import { checkAndConsume, consumeLocalTurn, consumeWebSearch } from "@/lib/rate-limit";
+import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeWebSearch } from "@/lib/rate-limit";
 import { formatRateLimited, parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 
 /** Trần của GPU tự thuê và của credit Tavily — hai thứ không nằm trong hạn mức Google. */
@@ -85,6 +85,19 @@ describe("consumeWebSearch", () => {
     for (let i = 0; i < 3; i++) await consumeWebSearch(USER_A, 1, NOW);
     expect(await consumeWebSearch(USER_A, 1, NOW)).toBe(false);
     expect(await consumeWebSearch(USER_A, 1, minutesLater(24 * 60))).toBe(true);
+  });
+});
+
+describe("consumeEmbedding", () => {
+  it("mỗi người một phần, cả app một trần, và tệp nào không vừa TRỌN thì không trừ gì", async () => {
+    vi.stubEnv("RATE_LIMIT_EMBED_USER_DAILY", "450");
+    vi.stubEnv("RATE_LIMIT_EMBED_APP_DAILY", "600");
+    expect(await consumeEmbedding(USER_A, 300, NOW)).toBe(true);
+    expect(await consumeEmbedding(USER_A, 200, NOW)).toBe(false);
+    expect(await consumeEmbedding(USER_A, 150, NOW)).toBe(true);
+    expect(await consumeEmbedding(USER_B, 200, NOW)).toBe(false);
+    expect(await consumeEmbedding(USER_B, 150, NOW)).toBe(true);
+    expect(await consumeEmbedding(USER_A, 300, minutesLater(24 * 60))).toBe(true);
   });
 });
 

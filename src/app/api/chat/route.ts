@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { google } from "@ai-sdk/google";
 import type { LanguageModel } from "ai";
 import {
@@ -30,7 +31,8 @@ import { buildSystemPrompt } from "@/lib/system-prompt";
 import { pathFromAttachmentHref } from "@/lib/attachment-source";
 import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
-import { novaEmbedder } from "@/lib/rag/embed";
+import { geminiEmbedder, novaEmbedder } from "@/lib/rag/embed";
+import { indexInBackground } from "@/lib/rag/background";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
 import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
@@ -465,6 +467,13 @@ export async function POST(req: Request) {
             ),
           }
     );
+    const searchScope = { userId: user.id, chatId };
+    const search = {
+      question: lastUserMessageText,
+      previousQuestion: getMessageText(previousQuestion),
+      scope: searchScope,
+      signal: req.signal,
+    };
     const convertedMessages = attachWebResults(
       await convertToModelMessages(
         await inlineStoredFileParts(
@@ -479,19 +488,20 @@ export async function POST(req: Request) {
           MAX_TOTAL_BYTES,
           // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
           // đánh số, trang PDF có hình được chụp lại), và tệp quá dài thì chỉ gửi
-          // các đoạn liên quan tới câu hỏi. Gemini nhận tệp gốc.
+          // các đoạn liên quan tới câu hỏi. Gemini nhận tệp gốc, và chỉ nhận đoạn
+          // trích khi tệp dài đã được nạp sẵn từ sau một câu trả lời trước.
           selectedModel.provider === "ollama"
             ? {
                 forLocalModel: { question: lastUserMessageText },
+                search: { ...search, embedder: novaEmbedder },
+              }
+            : {
                 search: {
-                  question: lastUserMessageText,
-                  previousQuestion: getMessageText(previousQuestion),
-                  scope: { userId: user.id, chatId },
-                  embedder: novaEmbedder,
-                  signal: req.signal,
+                  ...search,
+                  embedder: geminiEmbedder,
+                  indexLater: (files) => after(() => indexInBackground(searchScope, files)),
                 },
               }
-            : {}
         )
       ),
       webResults,

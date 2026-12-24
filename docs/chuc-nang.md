@@ -99,7 +99,10 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 - Chọn tệp, kéo thả hoặc dán ảnh. Xem ảnh phóng to tới 5 lần.
 - Xem danh sách tệp của từng đoạn chat.
 - 🆕 Hỏi được mọi trang của tệp dài với Nova và Nova Code (RAG): app tìm 8 đoạn hợp với câu hỏi nhất
-  rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu, và app tự ghi ở đầu câu trả lời là đã đọc tới trang mấy. Gemini đọc cả tệp nên không cần.
+  rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu, và app tự ghi ở đầu câu trả lời là đã đọc tới trang mấy.
+- 🆕 Với Gemini, câu đầu về một tệp dài đọc cả tệp, rồi app chuẩn bị ngầm vài phút. Các câu sau chỉ gửi
+  các đoạn liên quan: nhanh hơn, ít token hơn, có số trang. Tệp có hình, câu hỏi về hình hay bảng, câu
+  "tóm tắt" vẫn đọc cả tệp. Muốn chắc chắn thì viết thêm "đọc cả tệp" vào câu hỏi.
 - Trình duyệt tải tệp thẳng lên Supabase, không đi qua server của app.
 - Word được server bóc chữ và ảnh ra trước khi gửi cho AI.
 - Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình. 🆕 Slide có ảnh nền ở mọi trang thì không chụp trang nào, trừ khi hỏi về hình ở một trang cụ thể.
@@ -173,6 +176,7 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 | 🆕 Chữ trong tệp gửi cho Nova | Khoảng 35.000 ký tự (10.000 token) cho tất cả tệp, bảng số thì ít hơn. Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay trước. Tệp dài hơn thì chỉ gửi các đoạn liên quan |
 | 🆕 Ảnh gửi cho Nova | Khoảng 1.150 token mỗi ảnh, gần như không phụ thuộc kích thước. Chỉ ảnh trong 2 lượt gần nhất, số ảnh tuỳ phần token còn lại sau chữ, luôn ít nhất 1. Ảnh lớn hơn 1.280 px được thu nhỏ để trả lời nhanh hơn, không bớt token |
 | 🆕 Trang PDF chụp thành ảnh cho Nova | Tối đa 4 trang, tính như ảnh |
+| 🆕 Chuẩn bị tệp dài cho Gemini | 450 đoạn mỗi người mỗi ngày, cả app 900 (khoảng 3 đoạn mỗi trang chữ). Hết thì Gemini đọc cả tệp như thường |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
 | 🆕 Tệp cũ gửi lại cho AI | 4 MB riêng, không tính tệp của tin vừa gửi. Cũ + mới tối đa 15 MB |
 | Tệp mỗi tin nhắn | 10 tệp, 5 MB/tệp, tổng 15 MB |
@@ -258,7 +262,8 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
   Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
   chưa giới hạn hay tính tiền theo token.
 - 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Nova
-  được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini 40/40 vì đọc cả tệp. Chi tiết:
+  được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini
+  được 40/40 khi đọc cả tệp, 39/40 khi có RAG. Chi tiết:
   [danh-gia-rag.md](danh-gia-rag.md).
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
 - Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,

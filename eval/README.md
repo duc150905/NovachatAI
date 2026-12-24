@@ -9,7 +9,7 @@ Trả lời một câu hỏi: khi người dùng đính một tệp dài và h�
 | `docs/` | 4 tài liệu mẫu, 3 tệp dài hơn phần Nova đọc được và 1 tệp ngắn |
 | `questions.json` | 50 câu hỏi kèm đáp án và số trang |
 | `ask.ts` | Dựng đúng thứ app gửi cho model, bằng chính các hàm của app |
-| `search.ts` | Phần riêng của hai cấu hình có RAG: database Docker, embedding của Gemini |
+| `search.ts` | Phần riêng của hai cấu hình có RAG: database Docker |
 | `docker-db.env` | Địa chỉ database Docker, đè lên `DATABASE_URL` của `.env.local` |
 | `run.ts` | Hỏi model thật từng câu, ghi vào `results/` |
 | `grade.ts` | So câu trả lời với đáp án |
@@ -35,7 +35,7 @@ npm run eval:report
 npm run eval:report -- --wrong
 ```
 
-- Năm cấu hình: `nova` (tệp dài bị cắt từ đầu, như trước khi có RAG), `nova-rag` (như app hiện tại), `gemini` (đọc cả tệp, như app hiện tại), `gemini-rag` (chỉ có trong script này), `nova-khong-tep` (không đưa tài liệu).
+- Năm cấu hình: `nova` (tệp dài bị cắt từ đầu, như trước khi có RAG), `nova-rag` (như app hiện tại), `gemini` (đọc cả tệp, như app ở câu đầu tiên về một tệp), `gemini-rag` (như app ở những câu sau, khi tệp đã nạp xong; câu đầu về bộ luật chờ nạp khoảng 3 phút), `nova-khong-tep` (không đưa tài liệu).
 - Hai cấu hình có RAG lưu vector vào database Docker, nên cần lệnh đầu tiên. Đừng chạy `npm test` cùng lúc: test xoá sạch các bảng đó.
 - Mỗi lần chạy đủ 40 câu mất 15–20 phút và gọi model thật: Nova tốn tiền thuê GPU, Gemini tốn 40 lượt trong hạn mức ngày của app.
 - Bị ngắt giữa chừng thì chạy lại đúng lệnh đó, câu đã có được bỏ qua. Muốn hỏi lại từ đầu thì xoá tệp trong `results/`.
@@ -51,7 +51,7 @@ Máy so chữ, không nhờ AI chấm. "06 tháng", "**6** tháng" và "sáu th�
 | Cách trả lời | detail | lookup | multi | none | short | Tổng |
 |---|---|---|---|---|---|---|
 | Nova (qwen3:14b), đọc phần đầu tệp như app hiện tại | 7/18 | 4/6 | 4/6 | 3/6 | 4/4 | **22/40** |
-| Gemini 3.5 Flash Lite, đọc cả tệp như app hiện tại | 18/18 | 6/6 | 6/6 | 6/6 | 4/4 | **40/40** |
+| Gemini 3.5 Flash Lite, đọc cả tệp như app lúc đó | 18/18 | 6/6 | 6/6 | 6/6 | 4/4 | **40/40** |
 | Nova, không đưa tài liệu | 3/18 | 0/6 | 2/6 | 1/6 | 0/4 | **6/40** |
 
 - **Nova hỏng vì không được đọc, không phải vì đọc sai.** Nova chỉ thấy 16/94 trang của bộ luật và 80/117 trang của sổ tay khách sạn. 22 câu có đáp án trong phần được đọc, hoặc không có đáp án để tìm: đúng 18. 18 câu nằm ở phần bị cắt: đúng 4, và cả 4 là nhớ sẵn luật.

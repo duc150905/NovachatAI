@@ -4,10 +4,16 @@ import { readDocument } from "../eval/documents";
 import type { Question } from "../eval/grade";
 import { pagesInPrompt } from "../eval/grade";
 import { prepareDatabase } from "../eval/search";
-import { closeTestDb } from "./helpers/db";
+import { closeTestDb, resetTables } from "./helpers/db";
 
 // Không có GPU ở đây: phần tìm đoạn tự lùi về chỉ dùng từ khoá.
+// Nạp ngầm giãn nhịp theo phút thật.
+vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
 vi.mock("@/lib/rag/embed", () => ({
+  geminiEmbedder: {
+    model: "gemini-embedding-2",
+    embed: async (texts: string[]) => ({ vectors: texts.map(() => Array(1024).fill(0.5)), tokens: null }),
+  },
   novaEmbedder: {
     model: "bge-m3",
     embed: async () => {
@@ -17,7 +23,12 @@ vi.mock("@/lib/rag/embed", () => ({
 }));
 
 beforeAll(prepareDatabase);
-afterAll(closeTestDb);
+afterAll(async () => {
+  // `npm run eval` dùng đúng database này: để lại vector giả thì lượt chấm thật tìm
+  // bằng chúng mà không báo gì (đã xảy ra 24/12/2026).
+  await resetTables();
+  await closeTestDb();
+});
 
 const question = (doc: string): Question => ({
   id: "x",
@@ -72,6 +83,15 @@ describe("buildPrompt", () => {
     });
     expect(promptText(messages)).toContain("KHÔNG phải cả tệp");
     expect(pagesInPrompt(promptText(messages))).toContain(65);
+  });
+
+  it("gemini-rag nhận đoạn trích của tệp chỉ có chữ, và nguyên tệp khi tệp có hình", async () => {
+    const mediaTypes = async (doc: string) =>
+      (await buildPrompt("gemini-rag", question(doc))).messages.flatMap(({ content }) =>
+        typeof content === "string" ? [] : content.flatMap((part) => (part.type === "file" ? [part.mediaType] : []))
+      );
+    expect(await mediaTypes("bo-luat-lao-dong-2019.pdf")).toEqual(["text/plain"]);
+    expect(await mediaTypes("so-tay-khach-san.pdf")).toEqual(["application/pdf"]);
   });
 
   it("từ chối database không nằm trên máy này", async () => {

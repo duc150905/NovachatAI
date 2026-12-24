@@ -1,6 +1,6 @@
 # Đánh giá RAG trên tài liệu dài
 
-Đo ngày 23/12/2026, dòng "Nova, có RAG" đo lại ngày 24/12 sau khi đổi cách ghi số trang. Cách chạy lại và bộ đề: [`eval/README.md`](../eval/README.md).
+Đo ngày 23/12/2026. Hai dòng có RAG đo lại ngày 24/12: Nova sau khi đổi cách ghi số trang, Gemini theo đúng luật của app. Cách chạy lại và bộ đề: [`eval/README.md`](../eval/README.md).
 
 ## Vấn đề
 
@@ -13,7 +13,7 @@ Nova chạy trên GPU tự thuê, mỗi lượt chỉ đọc được khoảng 1
 3. **Tìm** 8 đoạn hợp với câu hỏi nhất, bằng hai cách rồi gộp thứ hạng: gần nghĩa (vector) và trùng từ khoá (BM25).
 4. **Gửi** cho Nova các đoạn đó kèm số trang, và nói rõ đây không phải cả tệp.
 
-Tệp ngắn vẫn gửi nguyên. Câu "tóm tắt cả tệp" vẫn theo cách cũ, vì vài đoạn rời không tóm tắt được một cuốn sách. Gemini đọc được cả tệp nên trong app không dùng RAG.
+Tệp ngắn vẫn gửi nguyên. Câu "tóm tắt cả tệp" vẫn theo cách cũ, vì vài đoạn rời không tóm tắt được một cuốn sách. Gemini đọc được cả tệp nên dùng RAG theo luật riêng, xem phần "Gemini" bên dưới.
 
 ## Kết quả
 
@@ -23,8 +23,8 @@ Tệp ngắn vẫn gửi nguyên. Câu "tóm tắt cả tệp" vẫn theo cách 
 |---|---|---|---|---|---|
 | Nova, trước khi có RAG | 22/40 | 7/25 | 3/11 | 1,1 giây | 10.607 |
 | **Nova, có RAG** | **37/40** | 24/25 | 21/24 | 4,5 giây | 2.353 |
-| Gemini, đọc cả tệp (app đang dùng) | 40/40 | cả tệp | 4/25 | 8,3 giây | 50.276 |
-| Gemini, có RAG (chỉ thử) | 40/40 | 25/25 | 25/25 | 2,0 giây | 2.289 |
+| Gemini, đọc cả tệp | 40/40 | cả tệp | 4/25 | 8,3 giây | 50.276 |
+| **Gemini, có RAG** | **39/40** | 16/16 | 15/24 | 2,2 giây (23 câu có đoạn trích) | 2.324 |
 | Nova, không đưa tài liệu | 6/40 | – | – | – | 295 |
 
 Thời gian và token là số ở giữa. "Chờ chữ đầu" tính cả lúc đọc tệp và tìm đoạn. Hai cột trang chỉ tính những câu có số trang; cột "Nêu đúng trang" chỉ tính trong các câu trả lời đúng.
@@ -43,7 +43,24 @@ Cột "tài liệu không có" đáng chú ý: Nova giờ nói thẳng là khôn
 Hai ngưỡng dưới đây chốt trước khi đo.
 
 - **Nova: bật.** Cần đúng thêm ít nhất 6 câu và không hỏng câu tệp ngắn nào. Thực tế thêm 15 câu, tệp ngắn 4/4.
-- **Gemini: đạt ngưỡng "đáng cân nhắc", nhưng chưa nên bật.** RAG không làm Gemini kém đi và chỉ tốn khoảng 1/20 số token. Nhưng Gemini đang đúng 40/40 nên không có gì để cải thiện, còn gói miễn phí chỉ cho đổi 100 đoạn mỗi phút: câu đầu tiên về bộ luật phải chờ hơn 3 phút. Nên xem lại khi app trả tiền cho Gemini theo token, hoặc khi cần nêu số trang (Gemini đọc cả tệp chỉ nêu đúng 4/25).
+- **Gemini: bật, sau khi thiết kế lại.** Lần thử đầu (23/12) được 40/40 nhưng câu đầu phải chờ hơn 3 phút để tạo vector, nên khi đó chưa bật. Bản hiện tại tạo vector ngầm, không ai phải chờ. Ngưỡng chốt trước: đúng từ 39/40 và không bịa câu nào. Kết quả 39/40, không bịa.
+
+## Gemini (24/12)
+
+Câu đầu về một tệp vẫn đọc cả tệp, app nạp ngầm, những câu sau mới dùng đoạn trích. Tệp có hình, câu hỏi về hình hay bảng, câu "tóm tắt" thì luôn đọc cả tệp. Vì vậy trong 40 câu:
+
+| | Số câu | Chờ chữ đầu | Token vào |
+|---|---|---|---|
+| Gửi đoạn trích | 23 | 2,2 giây | 2.246 |
+| Cũng 23 câu đó, đọc cả tệp (lượt 23/12) | 23 | 8,3 giây | 50.274 |
+| Đọc cả tệp: sổ tay khách sạn có ảnh ở mọi trang | 11 | 12,8 giây | 61.920 |
+| Đọc cả tệp: câu có chữ "hình" hoặc "bảng" | 2 | – | 11.045 |
+| Tệp ngắn | 4 | – | khoảng 550 |
+
+- **Câu sai (s14):** hỏi thời hạn báo trước khi người lao động tự nghỉ. Gemini nói đoạn trích không có, chỉ thấy 45 ngày dành cho phía công ty, và gợi ý "đọc cả tệp". Máy chấm đúng vì có chữ "45 ngày", đọc lại thì sửa thành sai. Khi đọc cả tệp thì Gemini trả lời đúng. Đây là cái giá thật của đoạn trích.
+- **Nêu số trang:** 14/15 câu trả lời đúng có đoạn trích. Câu còn lại (s16) cũng đúng trang, máy không nhận ra cách viết. Chín câu còn lại của cột 15/24 là đọc cả tệp, và chỉ 1 câu nêu đúng.
+- **Nạp bộ luật:** 298 đoạn mất 188 giây, chạy ngầm.
+- **Trong app thật** (chạy ở máy, database và Storage thật, mỗi câu một lần): câu đầu về bộ luật 50.508 token, viết xong sau 16,2 giây; câu tiếp 2.604 token, 5,8 giây, nêu đúng trang 65; câu có chữ "đọc cả tệp" lại đọc 50.701 token.
 
 ## Cái giá
 
@@ -77,7 +94,7 @@ Cũng ngày đó sửa một lỗi của máy chấm: nó bỏ sót số trang i
 ## Những gì con số này chưa nói được
 
 - Mỗi câu chỉ chạy một lần. Lệch một hai câu có thể là may rủi; lệch 15 câu thì không.
-- Trong lượt Gemini có RAG, hai câu bị ngừng giữa chừng lúc mới viết 0 và 36 token. Lúc đó script chưa ghi lý do. Hỏi lại thì cả hai đều đúng, và 40/40 là tính sau khi hỏi lại. Không tính lại thì là 38/40, vẫn đạt ngưỡng.
-- Câu s14 (so sánh thời hạn báo trước) được chấm đúng cho cả hai bên có RAG vì con số đúng, nhưng cả hai lấy 45 ngày từ điều luật dành cho phía công ty, trùng số với điều dành cho người lao động.
+- Trong lượt Gemini có RAG ngày 23/12, hai câu bị ngừng giữa chừng lúc mới viết 0 và 36 token. Lúc đó script chưa ghi lý do. Hỏi lại thì cả hai đều đúng, và 40/40 là tính sau khi hỏi lại. Không tính lại thì là 38/40, vẫn đạt ngưỡng.
+- Câu s14 (so sánh thời hạn báo trước) vẫn được chấm đúng cho Nova có RAG vì con số đúng, nhưng Nova lấy 45 ngày từ điều luật dành cho phía công ty. Chấm chặt như với Gemini thì Nova là 36/40.
 - Trong sổ tay khách sạn mỗi trang chỉ có một đoạn văn ngắn, 8 đoạn trải ra tới 30 trang, nên "gửi đúng trang" ở tệp này dễ đạt hơn tệp thật.
 - Bộ đề chỉ có câu hỏi đơn. Câu hỏi tiếp kiểu "vì sao vậy?" được tìm kèm câu trước; phần này mới đo việc tìm trang trên bộ câu để chỉnh: ghép với câu trước khác chủ đề, vẫn ra đúng trang 18/18 lần.

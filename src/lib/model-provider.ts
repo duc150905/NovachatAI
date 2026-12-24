@@ -80,8 +80,7 @@ export function languageModelFor(link: ModelChainLink): ChatModel {
 export const LOCAL_EMBEDDING_MODEL: ModelChainLink = { id: "bge-m3", provider: "ollama", name: "BGE-M3" };
 
 export function embeddingModelFor(link: ModelChainLink): EmbeddingModel {
-  // Chỉ có model tự host: gói miễn phí của Gemini cho 100 đoạn mỗi phút cho cả
-  // app, hai tệp dài là nghẽn.
+  // Embedding của Gemini đi đường riêng, xem `geminiEmbedder` trong `rag/embed.ts`.
   if (link.provider !== "ollama") throw new Error(`Chưa hỗ trợ embedding của ${link.provider}`);
   return ollama(link).embeddingModel(link.id);
 }

@@ -5,7 +5,7 @@ import { logError } from "@/lib/error-log";
 import { textTokens } from "@/lib/local-context";
 import { recordTokenUsage } from "@/lib/token-usage";
 import { type Chunk, chunkDocument, CHUNKER_VERSION, type DocumentText, PAGE_BREAK } from "./chunk";
-import type { Embedder } from "./embed";
+import type { Embedder, EmbedPurpose } from "./embed";
 import { fuseRanks, keywordRank, pickPassages } from "./rank";
 
 /** Khoảng 35 MB mỗi người. Gói miễn phí của Supabase có 500 MB cho cả app. */
@@ -67,9 +67,21 @@ export async function loadDocument(
   return { ...found, path, chunks };
 }
 
+/** Postgres từ chối vì hàng `chats` không còn (lỗi khoá ngoại). */
+function isChatGone(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23503";
+}
+
 /** Đổi chữ thành vector và ghi số token đã tốn. */
-async function embedCounted(scope: Scope, texts: string[], embedder: Embedder, signal?: AbortSignal) {
-  const { vectors, tokens } = await embedder.embed(texts, signal);
+async function embedCounted(
+  scope: Scope,
+  texts: string[],
+  embedder: Embedder,
+  purpose: EmbedPurpose,
+  signal?: AbortSignal
+) {
+  const { vectors, tokens } = await embedder.embed(texts, signal, purpose);
   await recordTokenUsage({
     userId: scope.userId,
     kind: "embed",
@@ -104,6 +116,7 @@ export async function indexDocument(
       scope,
       chunks.map((chunk) => chunk.content.replaceAll(PAGE_BREAK, "\n")),
       embedder,
+      "document",
       signal
     );
     signal?.throwIfAborted();
@@ -145,6 +158,8 @@ export async function indexDocument(
     return id ? { ...unsaved, id } : ((await loadDocument(scope, path, embedder)) ?? unsaved);
   } catch (error) {
     signal?.throwIfAborted();
+    // Đoạn chat bị xoá trong lúc nạp: không còn gì để lưu, và không phải lỗi.
+    if (isChatGone(error)) return unsaved;
     await logError("rag/index", error, { userId: scope.userId });
     return unsaved;
   }
@@ -157,8 +172,9 @@ async function semanticRank(
   offsets: number[],
   query: string,
   embedder: Embedder,
-  signal?: AbortSignal
+  options: { requireVectors?: boolean; signal?: AbortSignal }
 ): Promise<number[]> {
+  const { signal } = options;
   const offsetOf = new Map<string, number>();
   searched.forEach((document, i) => {
     if (document.id) offsetOf.set(document.id, offsets[i]);
@@ -166,7 +182,7 @@ async function semanticRank(
   if (offsetOf.size === 0) return [];
 
   try {
-    const [vector] = await embedCounted(scope, [query], embedder, signal);
+    const [vector] = await embedCounted(scope, [query], embedder, "question", signal);
     const rows = await db
       .select({ documentId: documentChunks.documentId, position: documentChunks.position })
       .from(documentChunks)
@@ -185,6 +201,7 @@ async function semanticRank(
     return rows.map((row) => offsetOf.get(row.documentId)! + row.position);
   } catch (error) {
     signal?.throwIfAborted();
+    if (options.requireVectors) throw error;
     await logError("rag/search", error, { userId: scope.userId });
     return [];
   }
@@ -196,6 +213,7 @@ async function semanticRank(
  * Tìm hai cách rồi gộp: theo nghĩa (vector) và theo từ khoá (BM25). GPU hỏng thì
  * còn cách thứ hai. Trả mảng rỗng khi không cách nào ra gì.
  *
+ * `requireVectors`: ném lỗi thay vì chỉ còn từ khoá, cho model đọc được cả tệp.
  * `ensured`: đường dẫn những tệp chắc chắn phải có mặt (mặc định là mọi tệp).
  */
 export async function searchDocuments(
@@ -203,7 +221,7 @@ export async function searchDocuments(
   searched: SearchableDocument[],
   query: string,
   embedder: Embedder,
-  options: { limit?: number; ensured?: string[]; signal?: AbortSignal } = {}
+  options: { limit?: number; ensured?: string[]; requireVectors?: boolean; signal?: AbortSignal } = {}
 ): Promise<Passage[]> {
   // Mọi đoạn của mọi tệp nối thành một danh sách, để xếp hạng chỉ bằng chỉ số.
   const passages: Passage[] = [];
@@ -218,7 +236,7 @@ export async function searchDocuments(
   });
 
   const ranking = fuseRanks([
-    await semanticRank(scope, searched, offsets, query, embedder, options.signal),
+    await semanticRank(scope, searched, offsets, query, embedder, options),
     keywordRank(query, passages.map((passage) => passage.chunk.content)),
   ]);
   return pickPassages(ranking, documentOf, {
