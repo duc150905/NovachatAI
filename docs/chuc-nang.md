@@ -99,10 +99,11 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 - Chọn tệp, kéo thả hoặc dán ảnh. Xem ảnh phóng to tới 5 lần.
 - Xem danh sách tệp của từng đoạn chat.
 - 🆕 Hỏi được mọi trang của tệp dài với Nova và Nova Code (RAG): app tìm 8 đoạn hợp với câu hỏi nhất
-  rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu. Gemini đọc cả tệp nên không cần.
+  rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu, và app tự ghi ở đầu câu trả lời là đã đọc tới trang mấy. Gemini đọc cả tệp nên không cần.
 - Trình duyệt tải tệp thẳng lên Supabase, không đi qua server của app.
 - Word được server bóc chữ và ảnh ra trước khi gửi cho AI.
-- Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình. 🆕 Slide có ảnh nền ở mọi trang thì không chụp trang nào, trừ khi hỏi về hình ở một trang cụ thể. PDF dài bị cắt thì Nova được báo đã đọc tới trang mấy.
+- Với Nova, PDF được bóc chữ và chụp lại tối đa 4 trang có hình. 🆕 Slide có ảnh nền ở mọi trang thì không chụp trang nào, trừ khi hỏi về hình ở một trang cụ thể.
+- 🆕 Trong lúc chờ câu trả lời về một tệp, cạnh ba dấu chấm có dòng chữ nói app đang đọc tệp.
 
 Code: [attachments.ts](../src/lib/attachments.ts),
 [upload-attachment.ts](../src/lib/upload-attachment.ts),

@@ -148,8 +148,18 @@ export function pickActiveModel(
 
 type FilePart = Extract<UserPart, { type: "file" }>;
 
+/** Model có phải đọc tệp nào ở lượt này không (ảnh không tính). */
+export function hasDocument(messages: ModelMessage[]): boolean {
+  return messages.some(
+    ({ role, content }) =>
+      role === "user" &&
+      typeof content !== "string" &&
+      content.some((part) => part.type === "file" && !isImagePart(part))
+  );
+}
+
 /** Chữ bên trong một tệp `text/*`; `null` nếu part không phải tệp chữ đọc được. */
-function documentText(part: UserPart): string | null {
+export function documentText(part: UserPart): string | null {
   if (part.type !== "file" || !part.mediaType.startsWith("text/")) return null;
   const { data } = part;
   if (data instanceof URL) return null;

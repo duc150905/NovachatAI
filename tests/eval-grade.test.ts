@@ -61,6 +61,9 @@ describe("citesRightPage", () => {
   it("nhận số trang trong tệp và số trang in trên giấy", () => {
     expect(citesRightPage(q, "Theo trang 57 …", 2)).toBe(true);
     expect(citesRightPage(q, "(Trang 59)", 2)).toBe(true);
+    // Model hay in đậm con số.
+    expect(citesRightPage(q, "Theo trang **57**, …", 2)).toBe(true);
+    expect(citesRightPage(q, "tại **trang số 57**", 2)).toBe(true);
     expect(citesRightPage(q, "ở các trang 12, 57", 2)).toBe(true);
   });
   it("trang khác hoặc không nêu trang là sai", () => {
@@ -74,4 +77,6 @@ describe("citesRightPage", () => {
 
 it("pagesInPrompt đọc các dấu trang trong prompt", () => {
   expect(pagesInPrompt("--- Trang 3 ---\nabc\n\n--- Trang 5 ---\nxyz")).toEqual([3, 5]);
+  // Đoạn trích của RAG đánh dấu kiểu khác, xem `pageBlock` trong rag/turn.ts.
+  expect(pagesInPrompt("<trang 3>\nabc\n</trang 3>\n\n<trang 5>\nxyz\n</trang 5>")).toEqual([3, 5]);
 });

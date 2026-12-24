@@ -11,6 +11,7 @@ import {
   shouldShowSearchingLabel,
   shouldShowTypingDots,
 } from "@/lib/typing-indicator";
+import { MAX_HISTORY_MESSAGES } from "@/lib/history-window";
 import ChatMessage from "./chat-message";
 import ChatWelcome from "./chat-welcome";
 import GpuStartingLabel from "./gpu-starting-label";
@@ -299,10 +300,20 @@ export default function ChatMessages({
   // xem `messageMetadata` trong api/chat/route.ts. Không còn hẹn giờ, không còn
   // đoán: bản đầu đoán theo thời gian và hiện nhầm với mọi câu trả lời chậm.
   const tinCuoi = messages[messages.length - 1];
+  const metadata = tinCuoi?.metadata as { searching?: boolean; reading?: boolean } | undefined;
   const dangTimKiem = shouldShowSearchingLabel({
     showingDots: showTypingDots,
-    serverSaysSearching: (tinCuoi?.metadata as { searching?: boolean } | undefined)?.searching,
+    serverSaysSearching: metadata?.searching,
   });
+  const waitingLabel = dangTimKiem
+    ? "Đang đọc kết quả tìm kiếm trên web"
+    : metadata?.reading
+      ? "Đang đọc tệp…"
+      : null;
+  // Chỉ những tin còn được gửi lên model.
+  const hasFile = messages
+    .slice(-MAX_HISTORY_MESSAGES)
+    .some((message) => message.parts.some((part) => isFileUIPart(part) && !part.mediaType.startsWith("image/")));
 
   // Chỉ số của tin nhắn assistant rỗng đang chờ chữ, hoặc -1 nếu không có.
   // Nó bị BỎ QUA khi vẽ: khối dấu chấm bên dưới đứng thay chỗ cho nó. Vẽ cả hai
@@ -457,15 +468,15 @@ export default function ChatMessages({
                     thứ nói "vẫn đang chạy", còn dòng chữ nói "vì sao lâu". Thay
                     hẳn dấu chấm bằng chữ thì mất phần chuyển động, và một dòng
                     chữ đứng im lại giống app treo hơn. */}
-                {dangTimKiem && (
+                {waitingLabel && (
                   <span
                     className="ml-1.5 text-[13px]"
                     style={{ color: "var(--nc-sidebar-muted)" }}
                   >
-                    Đang đọc kết quả tìm kiếm trên web
+                    {waitingLabel}
                   </span>
                 )}
-                {selfHosted && status === "submitted" && <GpuStartingLabel />}
+                {selfHosted && status === "submitted" && <GpuStartingLabel withFile={hasFile} />}
               </div>
             </div>
           </div>

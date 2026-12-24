@@ -16,11 +16,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(status: "submitted" | "streaming", selfHosted: boolean) {
+const FILE = { type: "file", mediaType: "application/pdf", filename: "luat.pdf", url: "/x" } as const;
+const IMAGE = { type: "file", mediaType: "image/png", filename: "a.png", url: "/x" } as const;
+
+function show(status: "submitted" | "streaming", selfHosted: boolean, file?: typeof FILE | typeof IMAGE) {
   render(
     <ToastProvider>
       <ChatMessages
-        messages={[{ id: "u1", role: "user", parts: [{ type: "text", text: "Chào" }] }]}
+        messages={[{ id: "u1", role: "user", parts: [{ type: "text", text: "Chào" }, ...(file ? [file] : [])] }]}
         isLoading
         status={status}
         selfHosted={selfHosted}
@@ -49,4 +52,17 @@ it.each([
   show(status, selfHosted);
   act(() => vi.advanceTimersByTime(GPU_LABEL_DELAY_MS * 10));
   expect(label()).toBeNull();
+});
+
+it("có tệp thì nói cả việc đọc tệp: GPU thức rồi mà tệp dài vẫn phải chờ", () => {
+  show("submitted", true, FILE);
+  act(() => vi.advanceTimersByTime(GPU_LABEL_DELAY_MS));
+  expect(screen.queryByText(/đọc tệp/)).not.toBeNull();
+  expect(label()).toBeNull();
+});
+
+it("ảnh không phải là tệp phải đọc", () => {
+  show("submitted", true, IMAGE);
+  act(() => vi.advanceTimersByTime(GPU_LABEL_DELAY_MS));
+  expect(label()).not.toBeNull();
 });
