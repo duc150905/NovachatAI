@@ -45,6 +45,10 @@ const DEFAULTS = {
   // trần toàn app tính theo CREDIT (một lần tìm tốn 1 hoặc 2).
   webUserDaily: 30,
   webAppDaily: 100,
+  // Gemini Embedding 2, gói miễn phí: 1.000 đoạn mỗi ngày cho cả app, câu hỏi cũng
+  // tốn một. Chừa 100 cho câu hỏi. Một tệp 94 trang là 298 đoạn.
+  embedUserDaily: 450,
+  embedAppDaily: 900,
 } as const;
 
 /**
@@ -345,4 +349,15 @@ export async function consumeWebSearch(
   const userLimit = envInt("RATE_LIMIT_WEB_USER_DAILY", DEFAULTS.webUserDaily);
   if (!(await tryConsume(`u:${userId}:web:${day}`, 1, userLimit))) return false;
   return tryConsume(`a:web:${day}`, credits, envInt("RATE_LIMIT_WEB_APP_DAILY", DEFAULTS.webAppDaily));
+}
+
+/**
+ * Còn chỗ để đổi `chunks` đoạn thành vector bằng Gemini không. false thì không nạp
+ * tệp đó, và Gemini vẫn đọc cả tệp như thường.
+ */
+export async function consumeEmbedding(userId: string, chunks: number, now: Date = new Date()): Promise<boolean> {
+  const day = quotaDay(now);
+  const userLimit = envInt("RATE_LIMIT_EMBED_USER_DAILY", DEFAULTS.embedUserDaily);
+  if (!(await tryConsume(`u:${userId}:embed:${day}`, chunks, userLimit))) return false;
+  return tryConsume(`a:embed:${day}`, chunks, envInt("RATE_LIMIT_EMBED_APP_DAILY", DEFAULTS.embedAppDaily));
 }

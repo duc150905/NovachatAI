@@ -32,8 +32,14 @@ vi.mock("@/lib/model-wakeup", () => ({
 
 /** GPU giả cho phần tìm đoạn: mọi vector như nhau, thứ hạng do từ khoá quyết. */
 const embed = vi.fn(async (texts: string[]) => ({ vectors: texts.map(() => Array(1024).fill(0.5)), tokens: 1 }));
+// `after` chỉ chạy được trong một request thật của Next. Việc nạp ngầm có test riêng.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: () => {},
+}));
 vi.mock("@/lib/rag/embed", () => ({
   novaEmbedder: { model: "bge-m3", embed: (texts: string[]) => embed(texts) },
+  geminiEmbedder: { model: "gemini-embedding-2", embed: (texts: string[]) => embed(texts) },
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -522,7 +528,7 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
       expect(await testDb.select().from(errorLog)).toEqual([]);
     });
 
-    it("bậc Gemini không đi qua phần tìm đoạn", async () => {
+    it("bậc Gemini không nạp tệp trong lúc người dùng chờ", async () => {
       await askAbout("Thú cưng đeo vòng cổ màu gì?", "fast");
       expect(embed).not.toHaveBeenCalled();
       expect(await testDb.select().from(documents)).toEqual([]);

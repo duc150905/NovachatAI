@@ -29,7 +29,13 @@ vi.mock("@/lib/model-wakeup", () => ({
   wakeModelServer: async () => ({ state: "ready" }),
   forgetAwake: () => {},
 }));
+// `after` chỉ chạy được trong một request thật của Next. Việc nạp ngầm có test riêng.
+vi.mock("next/server", async (original) => ({
+  ...(await original<typeof import("next/server")>()),
+  after: () => {},
+}));
 vi.mock("@/lib/rag/embed", () => ({
+  geminiEmbedder: { model: "gemini-embedding-2", embed: async () => { throw new Error("không được gọi ở đây"); } },
   novaEmbedder: {
     model: "bge-m3",
     embed: async (texts: string[]) => ({ vectors: texts.map(() => Array(1024).fill(0.5)), tokens: 1 }),

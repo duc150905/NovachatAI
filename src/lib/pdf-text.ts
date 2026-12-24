@@ -112,6 +112,20 @@ async function findFigurePages(pdf: PdfDocument): Promise<{ figurePages: number[
   return { figurePages: hasBackground ? [] : covered, hasBackground };
 }
 
+/**
+ * Tệp có hình, kể cả hình không chắc: bộ slide phủ ảnh nền thì không tách được hình
+ * thật ra, nên tính là có. Biểu đồ vẽ bằng đường kẻ thì KHÔNG thấy được. Đọc hỏng
+ * cũng tính là có, để tệp được gửi nguyên.
+ */
+export async function pdfHasFigures(data: Buffer): Promise<boolean> {
+  try {
+    const { figurePages, hasBackground } = await findFigurePages(await getDocumentProxy(new Uint8Array(data)));
+    return hasBackground || figurePages.length > 0;
+  } catch {
+    return true;
+  }
+}
+
 /** Chụp từng trang. Trang vẽ hỏng (hoặc máy chủ thiếu thư viện canvas) thì vắng mặt trong kết quả. */
 async function renderPages(pdf: PdfDocument, pages: number[], name: string) {
   const rendered: { page: number; image: LocalDocument["images"][number] }[] = [];

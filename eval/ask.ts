@@ -3,17 +3,19 @@ import { convertToModelMessages, streamText, type ModelMessage, type UIMessage }
 import { inlineFileParts } from "@/lib/attachment-bytes";
 import { languageModelFor, localModelMessages, pickActiveModel } from "@/lib/model-provider";
 import { MODEL_TIERS, type ModelChainLink, type ModelTier } from "@/lib/models";
-import { type Embedder, novaEmbedder } from "@/lib/rag/embed";
+import { indexInBackground } from "@/lib/rag/background";
+import { type Embedder, geminiEmbedder, novaEmbedder } from "@/lib/rag/embed";
+import type { TurnFile } from "@/lib/rag/turn";
 import { buildSystemPrompt } from "@/lib/system-prompt";
 import { DOCUMENTS, readDocument } from "./documents";
 import { pagesInPrompt, type Question } from "./grade";
-import { EVAL_SCOPE, geminiEmbedder } from "./search";
+import { EVAL_SCOPE } from "./search";
 
 /**
  * - `nova`: tệp dài bị cắt từ đầu, như app trước khi có RAG.
  * - `nova-rag`: như app hiện tại.
- * - `gemini`: đọc cả tệp, như app hiện tại.
- * - `gemini-rag`: chỉ có trong script này, để biết Gemini có nên dùng RAG không.
+ * - `gemini`: đọc cả tệp, như app ở câu hỏi đầu tiên về một tệp.
+ * - `gemini-rag`: như app ở những câu sau, khi tệp dài đã được nạp xong.
  * - `nova-khong-tep`: không đưa tài liệu, để biết model đã thuộc sẵn bao nhiêu câu.
  */
 export const CONFIGS = ["nova", "nova-rag", "gemini", "gemini-rag", "nova-khong-tep"] as const;
@@ -73,14 +75,28 @@ export async function buildPrompt(
     parts.unshift({ type: "file", mediaType, filename: q.doc, url: `/api/attachments/${file}` });
   }
   const embedder = EMBEDDER[config];
-  const inlined = await inlineFileParts(
-    [{ id: q.id, role: "user", parts }],
-    new Map([[file, { data: readDocument(q.doc), mediaType }]]),
-    {
-      forLocalModel: selected.provider === "ollama" ? { question: q.question } : undefined,
-      search: embedder && { question: q.question, scope: EVAL_SCOPE, embedder },
-    }
-  );
+  const isLocal = selected.provider === "ollama";
+  let notIndexed: TurnFile[] = [];
+  const inline = () =>
+    inlineFileParts(
+      [{ id: q.id, role: "user", parts }],
+      new Map([[file, { data: readDocument(q.doc), mediaType }]]),
+      {
+        forLocalModel: isLocal ? { question: q.question } : undefined,
+        search: embedder && {
+          question: q.question,
+          scope: EVAL_SCOPE,
+          embedder,
+          indexLater: isLocal ? undefined : (files) => void (notIndexed = files),
+        },
+      }
+    );
+  let inlined = await inline();
+  if (notIndexed.length > 0) {
+    // App nạp sau khi trả lời câu đầu. Ở đây nạp ngay, để chấm đúng những câu sau.
+    await indexInBackground(EVAL_SCOPE, notIndexed);
+    inlined = await inline();
+  }
   const converted = await convertToModelMessages(inlined);
 
   const link = pickActiveModel(tier, selected, converted, false);

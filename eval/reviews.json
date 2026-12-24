@@ -9,5 +9,5 @@
   "nova-khong-tep/s37": { "correct": false, "why": "Kể mức phạt của nhiều thư viện, có một chỗ trùng 2.000 đồng." },
   "nova-khong-tep/s38": { "correct": false, "why": "Nói về thẻ học sinh và căn cước, không phải thẻ phòng đọc." },
   "nova-rag/s33": { "correct": true, "why": "Nói đúng: các model đang bị tạm khoá và tới lúc nào. Có đoán thêm tên cột (model_id) không có trong tài liệu." },
-  "gemini-rag/s34": { "correct": true, "why": "Trả lời đúng 60 lượt và 50 MB, nhưng viết số MB bằng công thức LaTeX nên máy không nhận ra." }
+  "gemini-rag/s14": { "correct": false, "why": "Nói đoạn trích không có số ngày cho người lao động tự nghỉ việc; con số 45 trùng ở điều dành cho phía công ty." }
 }

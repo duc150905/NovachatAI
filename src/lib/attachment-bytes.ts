@@ -451,8 +451,8 @@ type FilePartsOptions = {
    */
   forLocalModel?: { question: string };
   /**
-   * Tệp dài quá phần model tự host đọc được thì chỉ gửi các đoạn liên quan tới câu
-   * hỏi (`src/lib/rag/`). Thiếu nó thì tệp dài bị cắt từ đầu.
+   * Tệp dài thì chỉ gửi các đoạn liên quan tới câu hỏi (`src/lib/rag/`). Thiếu nó
+   * thì model tự host nhận tệp dài bị cắt từ đầu, còn Gemini nhận nguyên tệp.
    */
   search?: DocumentSearch;
 };
