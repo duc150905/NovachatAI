@@ -43,7 +43,29 @@ describe("withTokenCount", () => {
     );
     await streamText({ model, prompt: "Câu hỏi" }).consumeStream();
     expect(counts).toEqual([
-      { inputTokens: textTokens("Câu hỏi"), outputTokens: textTokens("Câu trả lời"), estimated: true },
+      { inputTokens: textTokens("Câu hỏi"), cachedInputTokens: 0, outputTokens: textTokens("Câu trả lời"), estimated: true },
+    ]);
+  });
+
+  it("lấy cả phần đầu vào mà model còn nhớ từ câu trước", async () => {
+    const counts: TokenCount[] = [];
+    const model = withTokenCount(
+      streaming([
+        ...text("ok"),
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: undefined },
+          usage: {
+            inputTokens: { total: 10_607, noCache: 35, cacheRead: 10_572, cacheWrite: undefined },
+            outputTokens: { total: 140, text: 140, reasoning: 0 },
+          },
+        },
+      ]),
+      (count) => counts.push(count)
+    );
+    await streamText({ model, prompt: "Câu hỏi" }).consumeStream();
+    expect(counts).toEqual([
+      { inputTokens: 10_607, cachedInputTokens: 10_572, outputTokens: 140, estimated: false },
     ]);
   });
 
@@ -97,7 +119,7 @@ describe("withTokenCount", () => {
     }).consumeStream();
     setTimeout(() => stop.abort(), 10);
     await done;
-    expect(counts).toEqual([{ inputTokens: textTokens("Câu hỏi"), outputTokens: 0, estimated: true }]);
+    expect(counts).toEqual([{ inputTokens: textTokens("Câu hỏi"), cachedInputTokens: 0, outputTokens: 0, estimated: true }]);
   });
 
   it("đã ngắt từ trước khi gọi thì không đếm gì", async () => {

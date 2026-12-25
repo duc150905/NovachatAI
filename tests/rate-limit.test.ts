@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
 import { eq } from "drizzle-orm";
 import { testDb, ensureTestSchema, resetTables, closeTestDb } from "./helpers/db";
-import { usageCounters } from "@/db/schema";
-import { callCost, checkAndConsume, consumeLocalTurn } from "@/lib/rate-limit";
+import { tokenUsage, usageCounters } from "@/db/schema";
+import { callCost, checkAndConsume } from "@/lib/rate-limit";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -23,7 +23,7 @@ const ENV_KEYS = [
   "RATE_LIMIT_FAST_APP_HOURLY",
   "RATE_LIMIT_SMART_APP_HOURLY",
   "RATE_LIMIT_RESET_TIMEZONE",
-  "RATE_LIMIT_LOCAL_USER_DAILY",
+  "RATE_LIMIT_NOVA_USER_DAILY_TOKENS",
 ] as const;
 
 const savedEnv: Record<string, string | undefined> = {};
@@ -297,19 +297,21 @@ describe("checkAndConsume", () => {
       expect(blocked).toMatchObject({ allowed: false, blocked: { fast: "user-daily", smart: "app-daily" } });
     });
 
-    it("Nova còn lượt thì được mời, hết trần ngày của Nova thì không", async () => {
+    it("Nova còn token thì được mời, hết token trong ngày thì không", async () => {
       process.env.RATE_LIMIT_FAST_USER_DAILY = "0";
-      process.env.RATE_LIMIT_LOCAL_USER_DAILY = "1";
+      process.env.RATE_LIMIT_NOVA_USER_DAILY_TOKENS = "100";
       expect(await checkAndConsume(USER, "fast", false, NOW)).toMatchObject({ blocked: { local: null } });
 
-      await consumeLocalTurn(USER, "local", false, NOW);
+      await testDb
+        .insert(tokenUsage)
+        .values({ userId: USER, kind: "answer", model: "qwen3:14b", inputTokens: 100, outputTokens: 0, createdAt: NOW });
       expect(await checkAndConsume(USER, "fast", false, NOW)).toMatchObject({ blocked: { local: "user-daily" } });
     });
 
     it("hỏi xem Nova còn lượt không thì không được trừ lượt nào của Nova", async () => {
       process.env.RATE_LIMIT_FAST_USER_DAILY = "0";
       await checkAndConsume(USER, "fast", false, NOW);
-      expect(await counter(`u:${USER}:local:${day(NOW)}`)).toBe(0);
+      expect(await counter(`u:${USER}:local:m:2026-08-25T10:30`)).toBe(0);
     });
   });
 

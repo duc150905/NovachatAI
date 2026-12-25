@@ -1,5 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeTestDb, ensureTestSchema, resetTables } from "./helpers/db";
+import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
+import { tokenUsage, usageCounters } from "@/db/schema";
+import { novaUsage, remainingPercent } from "@/lib/nova-quota";
 import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeWebSearch } from "@/lib/rate-limit";
 
 /** Trần của GPU tự thuê và của credit Tavily — hai thứ không nằm trong hạn mức Google. */
@@ -7,6 +9,18 @@ import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeWebSearch }
 const USER_A = "11111111-1111-1111-1111-111111111111";
 const USER_B = "22222222-2222-2222-2222-222222222222";
 const NOW = new Date("2026-12-16T05:00:10Z");
+/** Một lượt Nova đã chạy xong. Mặc định tốn đúng 100: đọc 80, viết 2 (tính gấp 10). */
+const ran = (row: Partial<typeof tokenUsage.$inferInsert> = {}) =>
+  testDb.insert(tokenUsage).values({
+    userId: USER_A,
+    kind: "answer",
+    model: "qwen3:14b",
+    inputTokens: 80,
+    outputTokens: 2,
+    createdAt: NOW,
+    ...row,
+  });
+const usedBy = async (userId: string, now = NOW) => (await novaUsage(userId, now)).used;
 const minutesLater = (n: number) => new Date(NOW.getTime() + n * 60_000);
 
 beforeAll(async () => {
@@ -14,7 +28,8 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await resetTables();
-  vi.stubEnv("RATE_LIMIT_LOCAL_USER_DAILY", "4");
+  vi.stubEnv("RATE_LIMIT_NOVA_USER_DAILY_TOKENS", "1000");
+  vi.stubEnv("RATE_LIMIT_NOVA_OWNER_DAILY_TOKENS", "1000");
   vi.stubEnv("RATE_LIMIT_LOCAL_USER_MINUTE", "2");
   vi.stubEnv("RATE_LIMIT_WEB_USER_DAILY", "3");
   vi.stubEnv("RATE_LIMIT_WEB_APP_DAILY", "5");
@@ -38,8 +53,8 @@ describe("consumeLocalTurn", () => {
     expect((await consumeLocalTurn(USER_A, "local", false, minutesLater(1))).allowed).toBe(true);
   });
 
-  it("chạm trần ngày thì chặn và mời sang bậc Nhanh; người khác không bị ảnh hưởng", async () => {
-    for (let i = 0; i < 4; i++) await consumeLocalTurn(USER_A, "local", false, minutesLater(i));
+  it("hết token trong ngày thì chặn và mời sang bậc Nhanh; người khác không bị ảnh hưởng", async () => {
+    await ran({ inputTokens: 1000, outputTokens: 0 });
     expect(await consumeLocalTurn(USER_A, "local", false, minutesLater(5))).toMatchObject({
       allowed: false,
       tier: "local",
@@ -49,7 +64,7 @@ describe("consumeLocalTurn", () => {
   });
 
   it("chỉ mời sang bậc còn nhận được thật", async () => {
-    vi.stubEnv("RATE_LIMIT_LOCAL_USER_DAILY", "0");
+    vi.stubEnv("RATE_LIMIT_NOVA_USER_DAILY_TOKENS", "0");
     vi.stubEnv("RATE_LIMIT_FAST_USER_DAILY", "1");
     await checkAndConsume(USER_A, "fast", false, NOW);
     expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({
@@ -61,9 +76,21 @@ describe("consumeLocalTurn", () => {
     });
   });
 
-  // Trần phút được trừ trước trần ngày, nên bấm dồn lúc đã hết ngày làm đầy cả hai.
-  it("đã hết lượt ngày mà còn bấm dồn thì vẫn báo hết ngày, không bảo chờ một phút", async () => {
-    vi.stubEnv("RATE_LIMIT_LOCAL_USER_DAILY", "0");
+  it("còn một token vẫn được trả lời, đúng mức thì chặn", async () => {
+    await ran({ inputTokens: 999, outputTokens: 0 });
+    expect((await consumeLocalTurn(USER_A, "local", false, NOW)).allowed).toBe(true);
+    await ran({ inputTokens: 1, outputTokens: 0 });
+    expect((await consumeLocalTurn(USER_A, "local", false, NOW)).allowed).toBe(false);
+  });
+
+  it("lượt bị chặn vì hết token không ăn vào trần phút", async () => {
+    await ran({ inputTokens: 1000, outputTokens: 0 });
+    await consumeLocalTurn(USER_A, "local", false, NOW);
+    expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+  });
+
+  it("đã hết token mà còn bấm dồn thì vẫn báo hết ngày, không bảo chờ một phút", async () => {
+    vi.stubEnv("RATE_LIMIT_NOVA_USER_DAILY_TOKENS", "0");
     for (let i = 0; i < 4; i++) {
       expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({ blocked: { local: "user-daily" } });
     }
@@ -74,6 +101,66 @@ describe("consumeLocalTurn", () => {
       Array.from({ length: 12 }, () => consumeLocalTurn(USER_A, "local", false, NOW))
     );
     expect(results.filter((r) => r.allowed)).toHaveLength(2);
+  });
+});
+
+describe("novaUsage", () => {
+  it("token đọc mới cộng 10 lần token viết; phần Nova còn nhớ không bị tính", async () => {
+    await ran({ inputTokens: 10_607, cachedInputTokens: 10_572, outputTokens: 140 });
+    expect(await usedBy(USER_A)).toBe(35 + 1400);
+    await ran({ inputTokens: 10_604, outputTokens: 68 });
+    expect(await usedBy(USER_A)).toBe(35 + 1400 + 10_604 + 680);
+  });
+
+  it.each(["qwen3:14b", "qwen2.5-coder:14b", "qwen3-vl:8b-instruct"])("tính cả %s", async (model) => {
+    await ran({ model });
+    expect(await usedBy(USER_A)).toBe(100);
+  });
+
+  it.each([
+    ["đặt tên đoạn chat", { kind: "title" as const }],
+    ["đổi tệp thành vector", { kind: "embed" as const, model: "bge-m3" }],
+    ["lượt đã chuyển sang Gemini", { model: "gemini-3.5-flash-lite" }],
+    ["người khác", { userId: USER_B }],
+  ])("không tính: %s", async (_, row) => {
+    await ran(row);
+    expect(await usedBy(USER_A)).toBe(0);
+  });
+
+  // NOW là 21:00 ngày 15/12 giờ Mỹ; ngày hạn mức mở lúc 08:00 UTC.
+  it("đếm từ lúc hạn mức Gemini mở lại, không phải từ nửa đêm", async () => {
+    await ran({ createdAt: new Date("2026-12-15T07:59:59Z") });
+    expect(await usedBy(USER_A)).toBe(0);
+    await ran({ createdAt: new Date("2026-12-15T08:00:00Z") });
+    expect(await usedBy(USER_A)).toBe(100);
+    expect(await usedBy(USER_A, new Date("2026-12-16T08:00:00Z"))).toBe(0);
+  });
+
+  it("chủ app có mức riêng, và mặc định ai cũng 100.000", async () => {
+    vi.stubEnv("RATE_LIMIT_OWNER_USER_ID", USER_A);
+    vi.stubEnv("RATE_LIMIT_NOVA_OWNER_DAILY_TOKENS", "5000");
+    expect((await novaUsage(USER_A, NOW)).limit).toBe(5000);
+    expect((await novaUsage(USER_B, NOW)).limit).toBe(1000);
+    vi.stubEnv("RATE_LIMIT_NOVA_OWNER_DAILY_TOKENS", "");
+    vi.stubEnv("RATE_LIMIT_NOVA_USER_DAILY_TOKENS", "");
+    expect((await novaUsage(USER_A, NOW)).limit).toBe(100_000);
+    expect((await novaUsage(USER_B, NOW)).limit).toBe(100_000);
+  });
+});
+
+describe("remainingPercent", () => {
+  it.each([
+    [0, 100],
+    [28_000, 72],
+    [99_999, 1],
+    [100_000, 0],
+    [130_000, 0],
+  ])("đã dùng %i thì còn %i%%", (used, percent) => {
+    expect(remainingPercent({ used, limit: 100_000 })).toBe(percent);
+  });
+
+  it("mức 0 thì là hết, không phải chia cho 0", () => {
+    expect(remainingPercent({ used: 0, limit: 0 })).toBe(0);
   });
 });
 

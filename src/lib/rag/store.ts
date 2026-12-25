@@ -87,6 +87,7 @@ async function embedCounted(
     kind: "embed",
     model: embedder.model,
     inputTokens: tokens ?? texts.reduce((sum, text) => sum + textTokens(text), 0),
+    cachedInputTokens: 0,
     outputTokens: 0,
     estimated: tokens === null,
   });

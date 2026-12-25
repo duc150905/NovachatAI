@@ -1,10 +1,12 @@
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
 import { tryConsume } from "./usage-counter";
 import type { LocalTier, QuotaTier } from "./models";
 import type { RateLimit, RateLimitReason } from "./rate-limit-notice";
 import { isOwner } from "./owner";
+import { envInt, nextQuotaReset, quotaDay } from "./quota-day";
+import { novaUsage } from "./nova-quota";
 
 /**
  * Trần số lượt gọi model, để một người — hoặc một script — không vét sạch hạn
@@ -37,9 +39,8 @@ const DEFAULTS = {
   // Chủ app đếm riêng (15) nên tổng là 35, còn chừa lại 5.
   appDaily: { fast: 800, smart: 20 },
   appHourly: { fast: 200, smart: 12 },
-  // GPU tự thuê, tính tiền theo thời gian chạy. Hai bậc tự host dùng CHUNG một
-  // GPU nên dùng chung một trần.
-  localUserDaily: 60,
+  // Hai bậc tự host dùng CHUNG một GPU nên dùng chung một trần. Phần theo ngày
+  // tính bằng token, xem `nova-quota.ts`; trần phút chặn việc gửi dồn.
   localUserMinute: 6,
   // Tavily: 1.000 credit/tháng cho cả app. Trần mỗi người tính theo LẦN tìm,
   // trần toàn app tính theo CREDIT (một lần tìm tốn 1 hoặc 2).
@@ -51,21 +52,6 @@ const DEFAULTS = {
   embedAppDaily: 900,
 } as const;
 
-/**
- * Đọc ngưỡng từ env, thiếu hoặc rác thì dùng mặc định ở trên.
- *
- * CỐ Ý không "thiếu env = không giới hạn": quên một biến lúc deploy sẽ mở toang
- * đúng cái cửa mà toàn bộ file này sinh ra để đóng. Cũng cố ý không "thiếu env =
- * chặn hết": như vậy một biến gõ sai làm chết cả app. Mặc định bằng đúng số đã
- * duyệt là lựa chọn duy nhất mà cả hai kiểu nhầm đều không gây hại.
- */
-function envInt(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw.trim() === "") return fallback;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
-}
-
 function limits(tier: QuotaTier) {
   const T = tier.toUpperCase();
   return {
@@ -74,48 +60,6 @@ function limits(tier: QuotaTier) {
     appDay: envInt(`RATE_LIMIT_${T}_APP_DAILY`, DEFAULTS.appDaily[tier]),
     appHour: envInt(`RATE_LIMIT_${T}_APP_HOURLY`, DEFAULTS.appHourly[tier]),
   };
-}
-
-/**
- * Múi giờ dùng để cắt ngày.
- *
- * PHẢI trùng với lúc Google reset hạn mức ngày, nếu không cả thiết kế này vô
- * nghĩa: cửa sổ của mình reset lúc nửa đêm giờ Việt Nam trong khi Google reset
- * lúc ~14h giờ Việt Nam thì MỘT ngày của Google trải qua hai cửa sổ của mình —
- * tức là hạn mức thật bị tiêu gấp đôi trần mình đặt.
- *
- * Mặc định là giờ Thái Bình Dương vì tài liệu Google ghi nguyên văn "Requests
- * per day (RPD) quotas reset at midnight Pacific time". CHƯA ĐO ĐƯỢC trên tài
- * khoản thật — chatbot Gemini từng nói 00:00 UTC, và hai nguồn đó mâu thuẫn
- * nhau. Tài liệu thắng chatbot, nhưng cách giải quyết thật là nhìn biểu đồ RPD
- * trong AI Studio xem ranh giới ngày rơi vào đâu. Vì vậy nó là biến môi trường:
- * đo xong đổi một dòng env, không phải sửa code.
- */
-function quotaDay(now: Date): string {
-  const timeZone = process.env.RATE_LIMIT_RESET_TIMEZONE || "America/Los_Angeles";
-  try {
-    // en-CA cho thẳng dạng YYYY-MM-DD, không phải cắt chuỗi.
-    return new Intl.DateTimeFormat("en-CA", { timeZone }).format(now);
-  } catch {
-    // Múi giờ gõ sai thì vẫn phải đếm được — thà cắt ngày sai chỗ còn hơn ném
-    // lỗi và chặn mọi lượt chat.
-    return new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(now);
-  }
-}
-
-/**
- * Lúc trần ngày mở lại: thời điểm đầu tiên mà `quotaDay` đổi sang ngày khác.
- *
- * Dò từng 15 phút thay vì tính độ lệch múi giờ: ngày đổi giờ mùa dài 23 hoặc 25
- * tiếng, và mọi múi giờ đều lệch UTC một bội số của 15 phút. Chỉ chạy khi một
- * lượt bị chặn.
- */
-function nextQuotaReset(now: Date): number {
-  const step = 15 * 60_000;
-  const today = quotaDay(now);
-  let at = (Math.floor(now.getTime() / step) + 1) * step;
-  while (quotaDay(new Date(at)) === today) at += step;
-  return at;
 }
 
 /** Cửa sổ giờ dùng UTC: nó chỉ để chặn một cú dồn, không cần khớp với ai. */
@@ -253,30 +197,24 @@ async function readQuota(userId: string, now: Date) {
   return { attempt, keysFor };
 }
 
-const localKeys = (userId: string, now: Date) => ({
-  day: `u:${userId}:local:${quotaDay(now)}`,
-  minute: `u:${userId}:local:m:${now.toISOString().slice(0, 16)}`, // YYYY-MM-DDTHH:MM
-});
-const localLimits = () => ({
-  day: envInt("RATE_LIMIT_LOCAL_USER_DAILY", DEFAULTS.localUserDaily),
-  minute: envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute),
-});
+const localMinuteKey = (userId: string, now: Date) =>
+  `u:${userId}:local:m:${now.toISOString().slice(0, 16)}`; // YYYY-MM-DDTHH:MM
+const localMinuteLimit = () => envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute);
+
+async function novaUsedUp(userId: string, now: Date): Promise<boolean> {
+  const { used, limit } = await novaUsage(userId, now);
+  return used >= limit;
+}
 
 /** Quỹ Nova có nhận thêm một lượt không — chỉ đọc, KHÔNG trừ. */
 async function localBlock(userId: string, now: Date): Promise<RateLimitReason | null> {
-  const keys = localKeys(userId, now);
-  const limit = localLimits();
-  const rows = await db
-    .select({ key: usageCounters.key, count: usageCounters.count })
+  // Hạn mức ngày xét TRƯỚC: bảo người ta "chờ một phút" lúc đã hết ngày là nói sai.
+  if (await novaUsedUp(userId, now)) return "user-daily";
+  const [row] = await db
+    .select({ count: usageCounters.count })
     .from(usageCounters)
-    .where(inArray(usageCounters.key, [keys.day, keys.minute]));
-  const used = (key: string) => rows.find((row) => row.key === key)?.count ?? 0;
-
-  // Trần ngày xét TRƯỚC: bấm dồn lúc đã hết ngày làm đầy cả trần phút, mà bảo
-  // người ta "chờ một phút" lúc đó là nói sai.
-  if (used(keys.day) >= limit.day) return "user-daily";
-  if (used(keys.minute) >= limit.minute) return "user-minute";
-  return null;
+    .where(eq(usageCounters.key, localMinuteKey(userId, now)));
+  return (row?.count ?? 0) >= localMinuteLimit() ? "user-minute" : null;
 }
 
 /**
@@ -347,10 +285,11 @@ export async function checkAndConsume(
 }
 
 /**
- * Trần cho hai bậc tự host. Không đụng tới hạn mức Google, nên lượt đặt tiêu đề
- * (chạy trên chính GPU đó) không tính riêng.
+ * Trần cho hai bậc tự host. Không đụng tới hạn mức Google.
  *
- * Chủ app KHÔNG được miễn: đây là tiền thuê GPU, và chính chủ app trả.
+ * Token chỉ biết được khi câu trả lời XONG, nên ở đây chỉ hỏi "còn không": còn thì
+ * chạy trọn câu, câu cuối có thể làm lố. Trần phút giữ cho phần lố đó nhỏ khi có
+ * người gửi nhiều câu cùng lúc.
  */
 export async function consumeLocalTurn(
   userId: string,
@@ -358,10 +297,8 @@ export async function consumeLocalTurn(
   willGenerateTitle: boolean,
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
-  const keys = localKeys(userId, now);
-  const limit = localLimits();
-  // Trần phút trước: lượt bị chặn vì gửi nhanh không được ăn vào trần ngày.
-  if ((await tryConsume(keys.minute, 1, limit.minute)) && (await tryConsume(keys.day, 1, limit.day))) {
+  // Hạn mức ngày trước: lượt bị chặn vì hết token không được ăn vào trần phút.
+  if (!(await novaUsedUp(userId, now)) && (await tryConsume(localMinuteKey(userId, now), 1, localMinuteLimit()))) {
     return { allowed: true, titleGranted: true };
   }
   return refused(userId, tier, willGenerateTitle, await readQuota(userId, now), now);

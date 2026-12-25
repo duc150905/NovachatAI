@@ -101,7 +101,7 @@ function whatHappened({ tier, blocked, gpuDown }: RateLimit): string {
   const geminiUsedUp = blocked.fast === "user-daily" && blocked.smart === "user-daily";
   if (geminiUsedUp && blocked.local === "user-daily") return "Bạn đã dùng hết lượt của mọi mức hôm nay.";
   if (pool === "local") {
-    return `Bạn đã dùng hết lượt ${nova} hôm nay (tính chung với ${MODEL_TIERS["local-code"].label}).`;
+    return `Bạn đã dùng hết mức ${nova} hôm nay (tính chung với ${MODEL_TIERS["local-code"].label}).`;
   }
   if (geminiUsedUp) return `Bạn đã dùng hết lượt Gemini hôm nay (cả ${fast} và ${labelOf("smart")}).`;
   return `Bạn đã dùng hết lượt ${labelOf(pool)} hôm nay.`;

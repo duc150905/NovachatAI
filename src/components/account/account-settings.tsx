@@ -2,11 +2,13 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, KeyRound, Link2, Loader2, Sparkles, Trash2, UserX } from "lucide-react";
+import { ArrowLeft, Gauge, KeyRound, Link2, Loader2, Sparkles, Trash2, UserX } from "lucide-react";
 import { changePassword } from "@/app/(auth)/actions";
 import { deleteAccount, deleteAllChatSessions } from "@/app/chat/actions";
 import { saveCustomInstructions } from "@/app/chat/settings-actions";
 import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/system-prompt";
+import type { NovaUsageView } from "@/app/chat/nova-usage-actions";
+import NovaUsageBar from "@/components/nova-usage-bar";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -24,12 +26,14 @@ interface AccountSettingsProps {
   hasPassword: boolean;
   /** null = chưa đặt gì. Xem `normalizeCustomInstructions`. */
   initialCustomInstructions: string | null;
+  novaUsage: NovaUsageView;
 }
 
 export default function AccountSettings({
   email,
   hasPassword,
   initialCustomInstructions,
+  novaUsage,
 }: AccountSettingsProps) {
   const { showToast } = useToast();
   // HAI transition riêng, không dùng chung một cái.
@@ -140,6 +144,17 @@ export default function AccountSettings({
               {hasPassword ? "Đăng nhập bằng email và mật khẩu" : "Đăng nhập bằng Google"}
             </p>
           </div>
+        </section>
+
+        {/* ── Mức sử dụng ── */}
+        <section className="space-y-3">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold">
+            <Gauge className="h-4 w-4" /> Mức sử dụng
+          </h2>
+          <NovaUsageBar usage={novaUsage} />
+          <p className="text-[13px]" style={{ color: "var(--nc-sb-muted)" }}>
+            Nova và Nova Code dùng chung mức này. Các mức Gemini tính riêng, theo lượt.
+          </p>
         </section>
 
         {/* ── Mật khẩu ── */}

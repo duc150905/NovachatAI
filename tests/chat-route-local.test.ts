@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { APICallError, type ModelMessage } from "ai";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
-import { chats, messages, modelCooldowns, usageCounters } from "@/db/schema";
+import { chats, messages, modelCooldowns, tokenUsage, usageCounters } from "@/db/schema";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { MODEL_TIERS } from "@/lib/models";
 import { parseRateLimited } from "@/lib/rate-limit-notice";
@@ -129,6 +129,20 @@ describe("POST /api/chat — bậc local", () => {
       gpuDown: false,
     });
     expect(captured.modelId).toBeNull();
+  });
+
+  it("hết token Nova trong ngày: 429, model không bị gọi, tin nhắn chưa bị ghi", async () => {
+    await testDb
+      .insert(tokenUsage)
+      .values({ userId: USER_A, kind: "answer", model: "qwen3:14b", inputTokens: 0, outputTokens: 10_000 });
+    const res = await postChat(await seedChat(USER_A), "local-code", textOnly);
+    expect(res.status).toBe(429);
+    expect(parseRateLimited(await res.text())).toMatchObject({
+      tier: "local-code",
+      blocked: { fast: null, local: "user-daily" },
+    });
+    expect(captured.modelId).toBeNull();
+    expect(await testDb.select().from(messages)).toHaveLength(0);
   });
 
   // Đoạn chat còn tên mặc định nên lượt này kèm cả lượt đặt tiêu đề — thứ mà

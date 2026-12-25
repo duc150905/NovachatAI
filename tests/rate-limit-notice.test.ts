@@ -34,7 +34,7 @@ describe("câu báo hết lượt", () => {
 
   it.each(["local", "local-code"] as const)("hết Nova, đang chọn %s: nói rõ là chung với Nova Code", (tier) => {
     expect(notice(tier, { local: "user-daily", smart: "user-daily" })).toBe(
-      "Bạn đã dùng hết lượt Nova hôm nay (tính chung với Nova Code). Đổi sang Nhanh để chat tiếp."
+      "Bạn đã dùng hết mức Nova hôm nay (tính chung với Nova Code). Đổi sang Nhanh để chat tiếp."
     );
   });
 
