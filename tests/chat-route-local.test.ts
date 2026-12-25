@@ -4,6 +4,7 @@ import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db
 import { chats, messages, modelCooldowns, usageCounters } from "@/db/schema";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { MODEL_TIERS } from "@/lib/models";
+import { parseRateLimited } from "@/lib/rate-limit-notice";
 
 /**
  * Bậc "local" (Ollama) đi qua route khác ba chỗ so với Gemini: không đếm hạn
@@ -122,7 +123,11 @@ describe("POST /api/chat — bậc local", () => {
     const res = await postChat(chatId, "local", textOnly);
     vi.unstubAllEnvs();
     expect(res.status).toBe(429);
-    expect(await res.text()).toBe("RATE_LIMITED:user-minute:local:none");
+    expect(parseRateLimited(await res.text())).toMatchObject({
+      tier: "local",
+      blocked: { local: "user-minute" },
+      gpuDown: false,
+    });
     expect(captured.modelId).toBeNull();
   });
 
@@ -249,6 +254,20 @@ describe("POST /api/chat — bậc local", () => {
       const chatId = await seedChat(USER_A);
       await postChat(chatId, "local", textOnly);
       expect((await testDb.select().from(usageCounters)).length).toBeGreaterThan(0);
+    });
+
+    it("mức Nhanh cũng hết lượt: báo cho người dùng biết là Nova hỏng, không chỉ nói về Nhanh", async () => {
+      vi.stubEnv("RATE_LIMIT_FAST_USER_DAILY", "0");
+      const chatId = await seedChat(USER_A);
+      const res = await postChat(chatId, "local-code", textOnly);
+      vi.unstubAllEnvs();
+      expect(res.status).toBe(429);
+      expect(parseRateLimited(await res.text())).toMatchObject({
+        tier: "local-code",
+        blocked: { fast: "user-daily", smart: null },
+        gpuDown: true,
+      });
+      expect(captured.modelId).toBeNull();
     });
 
     it("ảnh đi thẳng tới Gemini, không bị đổi sang model nhìn ảnh tự host", async () => {
