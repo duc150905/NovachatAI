@@ -1,11 +1,18 @@
 # NovaChat: toàn bộ chức năng
 
-Cập nhật ngày 23/12/2026, viết từ code.
+Cập nhật ngày 25/12/2026, viết từ code.
 
-Dấu 🆕 là phần mới thêm ngày 16/12/2026, trong
-[PR #80](https://github.com/duc150905/NovachatAI/pull/80) và
-[PR #81](https://github.com/duc150905/NovachatAI/pull/81). Cả hai đã merge vào `main`, và mức tệp
-50 MB đã chạy trên Supabase.
+Dấu 🆕 là phần mới thêm từ ngày 16/12/2026. Tất cả đã merge vào `main`:
+
+| Ngày | Thêm gì | PR |
+|---|---|---|
+| 16/12 | Giới hạn lượt Nova, tìm web, độ dài tin nhắn, 50 MB tệp mỗi người. Chặn giả IP và chuyển hướng ra ngoài | [#80](https://github.com/duc150905/NovachatAI/pull/80), [#81](https://github.com/duc150905/NovachatAI/pull/81) |
+| 17/12 | Sửa tin nhắn không để sót tin cũ. Gửi đủ tệp cho AI, giữ Nova trong giới hạn ngữ cảnh, đọc PDF dạng slide | [#82](https://github.com/duc150905/NovachatAI/pull/82), [#83](https://github.com/duc150905/NovachatAI/pull/83), [#84](https://github.com/duc150905/NovachatAI/pull/84), [#85](https://github.com/duc150905/NovachatAI/pull/85), [#86](https://github.com/duc150905/NovachatAI/pull/86) |
+| 21/12 | Tự đóng gói Docker image, HTTPS cho Nginx, script cài máy chủ. Sửa robots.txt cho trang chia sẻ, màu thanh bên và nút. Tài liệu đường đi | [#87](https://github.com/duc150905/NovachatAI/pull/87), [#88](https://github.com/duc150905/NovachatAI/pull/88), [#89](https://github.com/duc150905/NovachatAI/pull/89), [#90](https://github.com/duc150905/NovachatAI/pull/90), [#91](https://github.com/duc150905/NovachatAI/pull/91), [#92](https://github.com/duc150905/NovachatAI/pull/92), [#93](https://github.com/duc150905/NovachatAI/pull/93), [#94](https://github.com/duc150905/NovachatAI/pull/94) |
+| 22/12 | Chống dò mật khẩu, tự deploy khi merge | [#95](https://github.com/duc150905/NovachatAI/pull/95), [#96](https://github.com/duc150905/NovachatAI/pull/96) |
+| 23/12 | Đếm token, nút Dừng dừng thật, xử lý GPU đứt giữa câu | [#97](https://github.com/duc150905/NovachatAI/pull/97), [#98](https://github.com/duc150905/NovachatAI/pull/98) |
+| 23/12 | Bộ chấm điểm model và RAG cho Nova | [#99](https://github.com/duc150905/NovachatAI/pull/99), [#100](https://github.com/duc150905/NovachatAI/pull/100), [#101](https://github.com/duc150905/NovachatAI/pull/101) |
+| 24/12 | Báo khi chưa đọc hết tệp, nêu đúng trang hơn. RAG cho Gemini | [#102](https://github.com/duc150905/NovachatAI/pull/102), [#103](https://github.com/duc150905/NovachatAI/pull/103) |
 
 Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duong-di.md](duong-di.md).
 
@@ -52,9 +59,12 @@ Các bước chạy lần lượt trong [api/chat/route.ts](../src/app/api/chat/
 9. Lưu tin nhắn của người dùng. Từ đây đóng tab cũng không mất câu hỏi.
 10. Nếu câu hỏi cần thông tin mới thì tìm web, 🆕 miễn là còn lượt tìm.
 11. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì chuyển sang bậc Nhanh.
-12. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được.
+12. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được. 🆕 Tệp dài thì tìm các đoạn hợp với
+    câu hỏi và chỉ gửi các đoạn đó (RAG, xem mục 5).
 13. Gọi AI, gửi chữ về trình duyệt từng đoạn. 🆕 Bấm Dừng hoặc đóng tab thì AI dừng thật.
 14. Lưu câu trả lời, đặt tiêu đề nếu đoạn chat chưa có tên. 🆕 Ghi số token đã tốn của từng lần gọi AI.
+15. 🆕 Với Gemini và tệp dài chỉ có chữ, chưa chuẩn bị: sau khi trả lời xong, app cắt tệp và tạo vector ngầm cho các
+    câu sau.
 
 ## 3. Tài khoản
 
@@ -100,6 +110,7 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 - Xem danh sách tệp của từng đoạn chat.
 - 🆕 Hỏi được mọi trang của tệp dài với Nova và Nova Code (RAG): app tìm 8 đoạn hợp với câu hỏi nhất
   rồi gửi kèm số trang. Câu "tóm tắt cả tệp" vẫn chỉ đọc phần đầu, và app tự ghi ở đầu câu trả lời là đã đọc tới trang mấy.
+  "Đoạn" dài khoảng 900 ký tự. App tìm bằng hai cách rồi gộp lại: gần nghĩa (vector) và trùng từ khoá.
 - 🆕 Với Gemini, câu đầu về một tệp dài đọc cả tệp, rồi app chuẩn bị ngầm vài phút. Các câu sau chỉ gửi
   các đoạn liên quan: nhanh hơn, ít token hơn, có số trang. Tệp có hình, câu hỏi về hình hay bảng, câu
   "tóm tắt" vẫn đọc cả tệp. Muốn chắc chắn thì viết thêm "đọc cả tệp" vào câu hỏi.
@@ -111,7 +122,9 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 Code: [attachments.ts](../src/lib/attachments.ts),
 [upload-attachment.ts](../src/lib/upload-attachment.ts),
 [attachment-bytes.ts](../src/lib/attachment-bytes.ts), [docx-text.ts](../src/lib/docx-text.ts),
-[pdf-text.ts](../src/lib/pdf-text.ts)
+[pdf-text.ts](../src/lib/pdf-text.ts). Phần RAG: [rag/turn.ts](../src/lib/rag/turn.ts) quyết định gửi gì,
+[rag/store.ts](../src/lib/rag/store.ts) lưu và tìm đoạn,
+[rag/background.ts](../src/lib/rag/background.ts) chuẩn bị ngầm cho Gemini
 
 ## 6. Quản lý, chia sẻ, xuất
 
@@ -176,6 +189,7 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 | 🆕 Chữ trong tệp gửi cho Nova | Khoảng 35.000 ký tự (10.000 token) cho tất cả tệp, bảng số thì ít hơn. Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay trước. Tệp dài hơn thì chỉ gửi các đoạn liên quan |
 | 🆕 Ảnh gửi cho Nova | Khoảng 1.150 token mỗi ảnh, gần như không phụ thuộc kích thước. Chỉ ảnh trong 2 lượt gần nhất, số ảnh tuỳ phần token còn lại sau chữ, luôn ít nhất 1. Ảnh lớn hơn 1.280 px được thu nhỏ để trả lời nhanh hơn, không bớt token |
 | 🆕 Trang PDF chụp thành ảnh cho Nova | Tối đa 4 trang, tính như ảnh |
+| 🆕 Khi nào tìm đoạn thay vì gửi cả tệp | Các tệp của lượt cộng lại quá 10.000 token (khoảng 16 trang chữ dày). Gửi 8 đoạn, mỗi tệp chuẩn bị tối đa 600 đoạn |
 | 🆕 Chuẩn bị tệp dài cho Gemini | 450 đoạn mỗi người mỗi ngày, cả app 900 (khoảng 3 đoạn mỗi trang chữ). Hết thì Gemini đọc cả tệp như thường |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
 | 🆕 Tệp cũ gửi lại cho AI | 4 MB riêng, không tính tệp của tin vừa gửi. Cũ + mới tối đa 15 MB |
@@ -185,7 +199,7 @@ tháng. Hết lượt thì AI vẫn trả lời, chỉ là không tra cứu.
 Mức 50 MB tính cuốn chiếu. Tệp cũ hơn 24 giờ không tính nữa nhưng vẫn được giữ nguyên.
 
 Các mức **MB** giới hạn dung lượng tải lên và tải về, áp dụng cho mọi model. Gemini nhận tệp gốc
-nên chỉ cần qua lớp này. Các mức **token** chỉ dành cho Nova và tính chung cho cả lượt, không tính
+(hoặc các đoạn liên quan) nên chỉ cần qua lớp này. Các mức **token** trong bảng, trừ hai dòng về tìm đoạn, chỉ dành cho Nova và tính chung cho cả lượt, không tính
 riêng từng tệp: chữ trong tệp dùng ngân sách 10.000 token, ảnh dùng phần token còn lại. Mã:
 [local-context.ts](../src/lib/local-context.ts).
 
@@ -212,7 +226,7 @@ Giới hạn của Nginx chỉ có tác dụng khi chạy app bằng Docker.
 
 ### Đổi các giới hạn ở đâu
 
-Số lượt và số lần tìm web đổi bằng biến môi trường, không cần sửa code. Danh sách nằm trong
+Số lượt, số lần tìm web và số đoạn chuẩn bị cho Gemini đổi bằng biến môi trường, không cần sửa code. Danh sách nằm trong
 [.env.example](../.env.example), phần `RATE_LIMIT_...`. Độ dài tin nhắn nằm trong
 [message-limits.ts](../src/lib/message-limits.ts). Mức 50 MB nằm trong
 [supabase-storage-setup.sql](supabase-storage-setup.sql), sửa xong phải chạy lại trên Supabase.
@@ -259,19 +273,18 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - 🆕 GPU mất kết nối giữa câu thì giữ phần chữ đã có, báo lỗi kèm nút Thử lại và ghi vào trang Lỗi.
   Câu sau app hỏi thăm GPU trước, GPU chết thì chuyển sang Gemini.
 - 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
-  Đếm cả 4 bậc và cả lượt đặt tiêu đề. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
+  Đếm cả 4 bậc, lượt đặt tiêu đề và lượt tạo vector cho RAG. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
   chưa giới hạn hay tính tiền theo token.
 - 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Nova
-  được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini
-  được 40/40 khi đọc cả tệp, 39/40 khi có RAG. Chi tiết:
+  được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini được 40/40 khi đọc cả tệp, 39/40 khi có RAG. Chi tiết:
   [danh-gia-rag.md](danh-gia-rag.md).
 - CI chạy lint, kiểm tra kiểu, test, build cho mỗi PR.
-- Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
+- 🆕 Merge vào `main` và CI xanh thì GitHub tự đóng gói Docker image cho cả chip ARM lẫn chip thường,
   chạy thử, rồi cất lên GHCR (kho image của GitHub). Máy chủ chỉ tải về chạy, không phải build.
 - Docker + Nginx cho web, Modal cho GPU.
-- Bản cho máy chủ có HTTPS: Nginx tự xin chứng chỉ Let's Encrypt và tự gia hạn, vào bằng http thì
+- 🆕 Bản cho máy chủ có HTTPS: Nginx tự xin chứng chỉ Let's Encrypt và tự gia hạn, vào bằng http thì
   chuyển sang https, gọi bằng IP hay tên miền lạ thì bị cắt. Chưa chạy trên máy chủ thật.
-- Script cài máy chủ mới, chạy một lệnh trên Ubuntu trống: cài Docker, tự vá lỗi bảo mật, thêm swap
+- 🆕 Script cài máy chủ mới, chạy một lệnh trên Ubuntu trống: cài Docker, tự vá lỗi bảo mật, thêm swap
   cho máy ít RAM, tạo người dùng `deploy`, SSH chỉ nhận khoá, tường lửa chỉ mở cổng 22, 80, 443.
 - 🆕 Tự deploy: merge vào `main` thì sau khi có image, GitHub báo máy chủ chạy bản mới. Bản mới hỏng
   (Nginx không trả lời đúng) thì tự quay về bản trước. Khoá GitHub dùng chỉ chạy được đúng script
@@ -298,8 +311,11 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 | `model_cooldowns` | Model nào đang tạm nghỉ, tới khi nào |
 | `error_log` | Lỗi của app |
 | 🆕 `token_usage` | Token đã tốn, mỗi lần gọi AI một hàng |
+| 🆕 `documents` | Tệp dài đã chuẩn bị xong cho RAG |
+| 🆕 `document_chunks` | Từng đoạn chữ của tệp, kèm số trang và vector |
 
-Bốn bảng cuối là bảng hệ thống: người dùng không đọc hay ghi trực tiếp được. Tệp đính kèm nằm trong
+Sáu bảng cuối là bảng hệ thống: người dùng không đọc hay ghi trực tiếp được. Hai bảng của RAG chỉ là bản
+lưu tạm, mất thì app tạo lại được từ tệp gốc. Tệp đính kèm nằm trong
 Supabase Storage, bảng `messages` chỉ giữ đường dẫn.
 
 Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
@@ -313,4 +329,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 - **Tách Supabase**: hiện dùng chung một project cho cả thử nghiệm lẫn chạy thật.
 - **Sao lưu database và cảnh báo khi app sập.**
 - **CSP chặn script lạ, xác thực 2 lớp**: để sau được.
+- **RAG có thể tìm sót đoạn**: khi đó AI nói không thấy dù tệp có. Với Gemini thì viết "đọc cả tệp". Biểu đồ
+  vẽ bằng nét (Excel xuất ra) không được nhận ra là hình.
+- **Hạn mức token miễn phí, credit, thanh toán thử**: là các bước tiếp theo, giờ mới chỉ đếm token.
 - **Mức 50 MB không tuyệt đối**: tệp cuối có thể vượt 5 MB, tải song song thì vượt thêm vài tệp.
