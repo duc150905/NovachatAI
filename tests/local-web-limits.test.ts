@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables } from "./helpers/db";
 import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeWebSearch } from "@/lib/rate-limit";
-import { formatRateLimited, parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
 
 /** Trần của GPU tự thuê và của credit Tavily — hai thứ không nằm trong hạn mức Google. */
 
@@ -33,18 +32,18 @@ describe("consumeLocalTurn", () => {
     expect((await consumeLocalTurn(USER_A, "local-code", false, NOW)).allowed).toBe(true);
     expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({
       allowed: false,
-      reason: "user-minute",
+      tier: "local",
+      blocked: { local: "user-minute" },
     });
     expect((await consumeLocalTurn(USER_A, "local", false, minutesLater(1))).allowed).toBe(true);
   });
 
   it("chạm trần ngày thì chặn và mời sang bậc Nhanh; người khác không bị ảnh hưởng", async () => {
     for (let i = 0; i < 4; i++) await consumeLocalTurn(USER_A, "local", false, minutesLater(i));
-    expect(await consumeLocalTurn(USER_A, "local", false, minutesLater(5))).toEqual({
+    expect(await consumeLocalTurn(USER_A, "local", false, minutesLater(5))).toMatchObject({
       allowed: false,
-      reason: "user-daily",
       tier: "local",
-      alternative: "fast",
+      blocked: { fast: null, smart: null, local: "user-daily" },
     });
     expect((await consumeLocalTurn(USER_B, "local", false, minutesLater(5))).allowed).toBe(true);
   });
@@ -53,9 +52,21 @@ describe("consumeLocalTurn", () => {
     vi.stubEnv("RATE_LIMIT_LOCAL_USER_DAILY", "0");
     vi.stubEnv("RATE_LIMIT_FAST_USER_DAILY", "1");
     await checkAndConsume(USER_A, "fast", false, NOW);
-    expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({ alternative: "smart" });
+    expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({
+      blocked: { fast: "user-daily", smart: null },
+    });
     vi.stubEnv("RATE_LIMIT_SMART_USER_DAILY", "0");
-    expect(await consumeLocalTurn(USER_A, "local", false, minutesLater(1))).toMatchObject({ alternative: null });
+    expect(await consumeLocalTurn(USER_A, "local", false, minutesLater(1))).toMatchObject({
+      blocked: { fast: "user-daily", smart: "user-daily" },
+    });
+  });
+
+  // Trần phút được trừ trước trần ngày, nên bấm dồn lúc đã hết ngày làm đầy cả hai.
+  it("đã hết lượt ngày mà còn bấm dồn thì vẫn báo hết ngày, không bảo chờ một phút", async () => {
+    vi.stubEnv("RATE_LIMIT_LOCAL_USER_DAILY", "0");
+    for (let i = 0; i < 4; i++) {
+      expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({ blocked: { local: "user-daily" } });
+    }
   });
 
   it("gửi dồn cùng lúc cũng không lọt quá trần", async () => {
@@ -98,23 +109,5 @@ describe("consumeEmbedding", () => {
     expect(await consumeEmbedding(USER_B, 200, NOW)).toBe(false);
     expect(await consumeEmbedding(USER_B, 150, NOW)).toBe(true);
     expect(await consumeEmbedding(USER_A, 300, minutesLater(24 * 60))).toBe(true);
-  });
-});
-
-describe("câu báo cho người dùng", () => {
-  it("đi hết đường dây với bậc tự host, và nói cả hai bậc vì chung một trần", () => {
-    const parsed = parseRateLimited(formatRateLimited("user-daily", "local-code", "fast"));
-    expect(parsed).toEqual({ reason: "user-daily", tier: "local-code", alternative: "fast" });
-    const text = rateLimitNotice("user-daily", "local-code", "fast");
-    expect(text).toContain("Nova và Nova Code");
-    expect(text).toContain("Nhanh");
-  });
-
-  it("trần phút thì bảo chờ, không hẹn ngày mai", () => {
-    const parsed = parseRateLimited(formatRateLimited("user-minute", "local", null));
-    expect(parsed?.reason).toBe("user-minute");
-    const text = rateLimitNotice("user-minute", "local", null);
-    expect(text).toContain("một phút");
-    expect(text).not.toContain("ngày mai");
   });
 });

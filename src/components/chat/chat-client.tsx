@@ -6,6 +6,7 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, isFileUIPart, type UIMessage } from "ai";
 import ChatMessages from "./chat-messages";
 import ChatInput from "./chat-input";
+import ChatNotice from "./chat-notice";
 import { useToast } from "@/components/ui/toast";
 import { takePendingAttachments } from "@/lib/pending-attachments";
 import { takePendingPrompt } from "@/lib/pending-prompt";
@@ -20,7 +21,7 @@ import {
 import { useModelTier, getModelTier } from "@/hooks/use-model-tier";
 import { isQuotaTier } from "@/lib/models";
 import { decideRetry } from "@/lib/chat-retry";
-import { parseRateLimited, rateLimitNotice } from "@/lib/rate-limit-notice";
+import { parseRateLimited } from "@/lib/rate-limit-notice";
 import { reportError } from "@/lib/report-error";
 import { truncateTarget } from "@/lib/truncate-target";
 
@@ -65,7 +66,7 @@ export default function ChatClient({
   // hợp xấu nhất là người dùng thấy một lỗi và bấm gửi lại thủ công.
   const modelRetriesRef = useRef(0);
   // Có một lượt tự động gửi lại đang chờ/đang chạy hay không — CHỈ dùng để
-  // chọn đúng câu chữ hiển thị (xem khối `{error && (...)}` bên dưới), không
+  // chọn đúng câu chữ hiển thị (xem chat-notice.tsx), không
   // tham gia quyết định có gửi lại hay không (đó là việc của modelRetriesRef
   // + decideRetry). Không có state này thì "Đang thử model khác…" sẽ hiện cả
   // sau khi đã chạm trần và không còn lượt tự động nào đang chờ nữa — một câu
@@ -136,7 +137,9 @@ export default function ChatClient({
     transport,
     messages: initialUIMessages,
     onError: (err) => {
-      reportError("chat/trả lời", err);
+      // Hết lượt là app chạy đúng, không phải hỏng: ghi vào trang Lỗi chỉ làm lấp
+      // mất lỗi thật.
+      if (!parseRateLimited(err.message)) reportError("chat/trả lời", err);
 
       // Quyết định gửi lại hay không nằm trong một hàm THUẦN (chat-retry.ts),
       // không viết if/else trực tiếp ở đây — lý do là để có test thật cho thứ
@@ -340,60 +343,9 @@ export default function ChatClient({
     />
   );
 
-  // Lượt bị chặn vì trần lượt gọi model. Phân tích một lần ở đây thay vì hai
-  // lần trong JSX bên dưới (một cho câu chữ, một cho việc ẩn nút "Thử lại").
-  const rateLimited = error ? parseRateLimited(error.message) : null;
-
   return (
     /* ĐỒNG BỘ: Ép layout cha của Client cũng phải tràn viền w-full h-full, không có padding bóp nghẹt input */
     <div className="flex-1 flex flex-col h-full w-full overflow-hidden relative">
-      {error && (
-        <div className="mx-4 mt-4 p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400 text-xs text-center z-50 flex items-center justify-center gap-3">
-          <span>
-            {rateLimited
-              ? rateLimitNotice(rateLimited.reason, rateLimited.tier, rateLimited.alternative)
-              : error.message.includes("ALL_MODELS_EXHAUSTED")
-              ? "Hôm nay đã hết lượt cho mức chất lượng này. Thử đổi sang mức khác, hoặc quay lại sau."
-              : error.message.includes("MODEL_EXHAUSTED")
-                ? // `isAutoRetrying` phân biệt hai tình huống trông giống hệt
-                  // nhau qua error.message nhưng khác hẳn về thực tế: đang
-                  // thật sự có một lượt tự động gửi lại chờ/chạy, hay đã
-                  // chạm trần và không còn lượt tự động nào nữa (chỉ còn
-                  // nút "Thử lại" thủ công bên dưới).
-                  isAutoRetrying
-                  ? "Model đang bận. Đang thử model khác…"
-                  : "Model đang bận và đã thử lại nhưng chưa được. Vui lòng thử lại."
-                : error.message.includes("ATTACHMENTS_TOO_LARGE")
-                  ? "Tệp đính kèm quá lớn."
-                  : error.message.includes("MESSAGE_TOO_LONG")
-                  ? "Tin nhắn quá dài. Hãy sửa cho ngắn lại hoặc gửi dạng tệp .txt."
-                  : // Chuỗi lỗi thô từ server (route.ts) là tiếng Anh nội bộ
-                    // ("Unauthorized", "Missing messages or chatId", ...) —
-                    // không phải thứ để chường ra cho người dùng đọc.
-                    "Có lỗi xảy ra khi kết nối với AI."}
-          </span>
-          {/* Gửi lại sẽ đẩy nguyên payload quá khổ lên lần nữa và chắc chắn nhận lại
-              cùng lỗi 413 — ẩn nút "Thử lại" ở nhánh này, người dùng cần tự bớt tệp trước.
-              ALL_MODELS_EXHAUSTED cũng ẩn nút: cả chuỗi đã cạn, bấm thử lại chỉ dẫn
-              thẳng tới đúng thông báo này lần nữa.
-              Chạm trần lượt cũng vậy — và ở đây nút còn tai hại hơn: mỗi lần bấm
-              là một request nữa đâm vào đúng cái trần đó. Việc cần làm là đổi bậc
-              hoặc quay lại sau, không phải bấm lại. */}
-          {/* Trần phút tự mở lại ngay, nên vẫn cho thử lại. */}
-          {(!rateLimited || rateLimited.reason === "user-minute") &&
-            !error.message.includes("ATTACHMENTS_TOO_LARGE") &&
-            !error.message.includes("MESSAGE_TOO_LONG") &&
-            !error.message.includes("ALL_MODELS_EXHAUSTED") && (
-            <button
-              onClick={() => regenerate({ body: { tier: getModelTier() } })}
-              className="underline font-medium hover:text-red-300 cursor-pointer"
-            >
-              Thử lại
-            </button>
-          )}
-        </div>
-      )}
-
       {/* TRUYỀN THÊM ô nhập liệu vào làm prop cho ChatMessages */}
       <ChatMessages
         messages={messages}
@@ -443,6 +395,14 @@ export default function ChatClient({
         // đẩy sang phải 44px trên màn hình 375px, tức 12% bề ngang, và nhìn ra
         // ngay là lệch khỏi giữa khung.
         <div className="w-full max-w-3xl mx-auto pl-11 max-sm:pl-0 flex-shrink-0">
+          {error && (
+            <ChatNotice
+              errorMessage={error.message}
+              isAutoRetrying={isAutoRetrying}
+              tier={tier}
+              onRetry={() => regenerate({ body: { tier: getModelTier() } })}
+            />
+          )}
           {renderChatInput}
         </div>
       )}

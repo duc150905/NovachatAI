@@ -7,7 +7,7 @@ import type { ModelTier, QuotaTier } from "./models";
  *
  * Tách khỏi `rate-limit.ts` vì file đó import `@/db` — kéo nó vào một component
  * `"use client"` là kéo cả Drizzle lẫn chuỗi kết nối database vào bundle trình
- * duyệt. File này thuần, không import gì ngoài bảng tên hai bậc.
+ * duyệt. File này thuần, không import gì ngoài bảng tên các bậc.
  *
  * Cả bên gửi (route.ts) lẫn bên đọc (chat-client.tsx) đều dùng chung hàm ở đây,
  * nên hai đầu không thể lệch định dạng — kiểu lỗi mà biểu hiện duy nhất là
@@ -17,84 +17,121 @@ import type { ModelTier, QuotaTier } from "./models";
 
 export type RateLimitReason = "user-daily" | "user-minute" | "app-daily" | "app-hourly";
 
-/** "none" chứ không phải chuỗi rỗng: chuỗi rỗng làm regex bên dưới mơ hồ. */
-type Alternative = QuotaTier | "none";
+/** Các quỹ lượt tách rời nhau. Nova và Nova Code chung một GPU nên chung quỹ `local`. */
+export type TurnPool = QuotaTier | "local";
 
-export function formatRateLimited(
-  reason: RateLimitReason,
-  tier: ModelTier,
-  alternative: QuotaTier | null
-): string {
-  const alt: Alternative = alternative ?? "none";
-  return `RATE_LIMITED:${reason}:${tier}:${alt}`;
+export function poolOf(tier: ModelTier): TurnPool {
+  return isQuotaTier(tier) ? tier : "local";
 }
 
-export function parseRateLimited(errorMessage: string): {
-  reason: RateLimitReason;
+export interface RateLimit {
+  /** Bậc người dùng đang chọn. */
   tier: ModelTier;
-  alternative: QuotaTier | null;
-} | null {
-  const match = errorMessage.match(
-    /RATE_LIMITED:(user-daily|user-minute|app-daily|app-hourly):(fast|smart|local|local-code):(fast|smart|none)/
-  );
-  if (!match) return null;
-  return {
-    reason: match[1] as RateLimitReason,
-    tier: match[2] as ModelTier,
-    alternative: match[3] === "none" ? null : (match[3] as QuotaTier),
-  };
+  /**
+   * Trạng thái của MỌI quỹ, null = quỹ đó nhận được đúng request này. Server kiểm
+   * bằng chính bộ đếm: đoán thì có lúc chỉ người dùng sang một cái tường khác, có
+   * lúc bảo họ về trong khi họ còn chat được.
+   */
+  blocked: Record<TurnPool, RateLimitReason | null>;
+  /** Lúc lượt theo ngày mở lại, epoch ms. */
+  reopensAt: number;
+  /** Chọn Nova, GPU không dậy được, và lượt dự phòng sang Nhanh cũng bị chặn. */
+  gpuDown: boolean;
+}
+
+const PREFIX = "RATE_LIMITED:";
+
+export function formatRateLimited({ tier, blocked, reopensAt, gpuDown }: RateLimit): string {
+  return PREFIX + JSON.stringify({ tier, blocked, reopensAt, gpuDown });
+}
+
+export function parseRateLimited(errorMessage: string): RateLimit | null {
+  if (!errorMessage.startsWith(PREFIX)) return null;
+  try {
+    const limit = JSON.parse(errorMessage.slice(PREFIX.length)) as RateLimit;
+    return limit.blocked && limit.tier in MODEL_TIERS ? limit : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Câu chữ hiện cho người dùng.
+ * Có nên hiện nút gửi lại không, với bậc ĐANG chọn (có thể đã đổi sau khi bị chặn).
  *
- * Nguyên tắc: nói rõ hết lượt của bậc nào, và chỉ mời đổi bậc khi bậc kia THẬT
- * SỰ nhận được request đó — `alternative` đã được server kiểm bằng chính bộ đếm,
- * không phải đoán.
- *
- * Vì sao không đoán được: hai quỹ hoàn toàn tách rời (Nhanh 1.000/ngày, Thông
- * minh 80/ngày). Cạn bên này không nói gì về bên kia. Bản đầu của file này mặc
- * định "hết Nhanh là hết tất cả" nên bảo người dùng hẹn ngày mai trong khi bậc
- * Thông minh còn nguyên — và ở chiều ngược lại thì mời đổi sang Nhanh mà không
- * kiểm, tức là có lúc chỉ thẳng người ta sang một cái tường khác.
+ * Trần ngày thì không: mỗi lần bấm là thêm một request đâm vào đúng cái tường đó.
+ * Trần phút và trần giờ tự mở lại sớm nên vẫn cho.
+ */
+export function canSendAgain({ blocked }: RateLimit, tier: ModelTier): boolean {
+  const reason = blocked[poolOf(tier)];
+  return reason !== "user-daily" && reason !== "app-daily";
+}
+
+/**
+ * Câu chữ hiện cho người dùng: hết cái gì, rồi làm gì tiếp.
  *
  * KHÔNG nêu con số trần. Người dùng không cần biết "90 lượt", và in ra thì mỗi
  * lần đổi env lại thành một câu chữ nói dối.
+ *
+ * `timeZone` chỉ để test; bỏ trống là múi giờ của trình duyệt.
  */
-export function rateLimitNotice(
-  reason: RateLimitReason,
-  tier: ModelTier,
-  alternative: QuotaTier | null
-): string {
-  // Lấy nhãn từ MODEL_TIERS để câu thông báo không tự khai lại tên bậc — đổi
-  // tên bậc trong menu mà quên chỗ này thì hai nơi gọi cùng một thứ bằng hai
-  // cái tên.
-  //
-  // Hai bậc tự host chung một trần, nên phải nêu cả hai: chỉ nói "hết Nova" là
-  // đẩy người ta sang Nova Code, vốn cũng đã hết.
-  const name = isQuotaTier(tier)
-    ? MODEL_TIERS[tier].label
-    : `${MODEL_TIERS.local.label} và ${MODEL_TIERS["local-code"].label}`;
+export function rateLimitNotice(limit: RateLimit, timeZone?: string): string {
+  return `${whatHappened(limit)} ${whatNext(limit, timeZone)}`;
+}
 
-  if (reason === "user-minute") {
-    return "Bạn gửi hơi nhanh. Chờ khoảng một phút rồi thử lại nhé.";
+// Nhãn luôn lấy từ MODEL_TIERS, để đổi tên bậc trong menu thì câu ở đây đổi theo.
+const labelOf = (pool: TurnPool) => MODEL_TIERS[pool].label;
+
+function whatHappened({ tier, blocked, gpuDown }: RateLimit): string {
+  const nova = labelOf("local");
+  const fast = labelOf("fast");
+
+  if (gpuDown) {
+    const start = `${nova} đang không khởi động được, và`;
+    if (blocked.fast === "app-daily") return `${start} mức ${fast} hôm nay cũng đã hết lượt chung của cả app.`;
+    if (blocked.fast === "app-hourly") return `${start} mức ${fast} cũng đang quá tải trong giờ này.`;
+    return `${start} lượt ${fast} của bạn hôm nay cũng đã hết.`;
   }
 
-  const hint = alternative
-    ? ` Đổi sang mức ${MODEL_TIERS[alternative].label} để trò chuyện tiếp.`
-    : " Hẹn gặp lại bạn vào ngày mai.";
+  const pool = poolOf(tier);
+  if (blocked[pool] === "user-minute") return `Bạn gửi cho ${nova} hơi nhanh.`;
+  if (blocked[pool] === "app-hourly") return `Mức ${labelOf(pool)} đang quá tải trong giờ này.`;
+  if (blocked[pool] === "app-daily") return `Hôm nay mức ${labelOf(pool)} đã hết lượt chung của cả app.`;
 
-  if (reason === "app-hourly") {
-    // Trần giờ tự mở lại sau chưa tới một tiếng, nên đừng hẹn ngày mai.
-    return alternative
-      ? `Mức ${name} đang quá tải trong giờ này.` +
-          ` Đổi sang mức ${MODEL_TIERS[alternative].label} để trò chuyện tiếp.`
-      : `Mức ${name} đang quá tải trong giờ này. Thử lại sau ít phút nhé.`;
+  // Chỉ gộp những quỹ mà CHÍNH người này đã dùng hết.
+  const geminiUsedUp = blocked.fast === "user-daily" && blocked.smart === "user-daily";
+  if (geminiUsedUp && blocked.local === "user-daily") return "Bạn đã dùng hết lượt của mọi mức hôm nay.";
+  if (pool === "local") {
+    return `Bạn đã dùng hết lượt ${nova} hôm nay (tính chung với ${MODEL_TIERS["local-code"].label}).`;
   }
+  if (geminiUsedUp) return `Bạn đã dùng hết lượt Gemini hôm nay (cả ${fast} và ${labelOf("smart")}).`;
+  return `Bạn đã dùng hết lượt ${labelOf(pool)} hôm nay.`;
+}
 
-  if (reason === "user-daily") {
-    return `Bạn đã dùng hết lượt mức ${name} hôm nay.` + hint;
-  }
+function whatNext({ tier, blocked, reopensAt, gpuDown }: RateLimit, timeZone?: string): string {
+  const nova = labelOf("local");
+  const pool = poolOf(tier);
 
-  return `Mức ${name} đã hết lượt cho hôm nay.` + hint;
+  if (!gpuDown && blocked[pool] === "user-minute") return "Chờ khoảng một phút rồi thử lại nhé.";
+
+  const open = (["fast", "smart", "local"] as const).filter(
+    (other) => blocked[other] === null && !(gpuDown && other === "local")
+  );
+  if (open.length > 0) return `Đổi sang ${open.map(labelOf).join(" hoặc ")} để chat tiếp.`;
+
+  if (gpuDown) return `Thử lại ${nova} sau ít phút nhé.`;
+  if (blocked[pool] === "app-hourly") return "Thử lại sau ít phút nhé.";
+  if (blocked.local === "user-minute") return `Chờ khoảng một phút rồi đổi sang ${nova} nhé.`;
+
+  // Kèm ngày: lượt mở lại lúc nửa đêm giờ Mỹ, nên tuỳ lúc đọc mà "15:00" là hôm
+  // nay hoặc ngày mai.
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    day: "numeric",
+    month: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(reopensAt);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  return `Lượt mới mở lại lúc ${part("hour")}:${part("minute")} ngày ${part("day")}/${part("month")}.`;
 }

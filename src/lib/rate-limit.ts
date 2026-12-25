@@ -2,8 +2,8 @@ import { inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usageCounters } from "@/db/schema";
 import { tryConsume } from "./usage-counter";
-import type { LocalTier, ModelTier, QuotaTier } from "./models";
-import type { RateLimitReason } from "./rate-limit-notice";
+import type { LocalTier, QuotaTier } from "./models";
+import type { RateLimit, RateLimitReason } from "./rate-limit-notice";
 import { isOwner } from "./owner";
 
 /**
@@ -103,6 +103,21 @@ function quotaDay(now: Date): string {
   }
 }
 
+/**
+ * Lúc trần ngày mở lại: thời điểm đầu tiên mà `quotaDay` đổi sang ngày khác.
+ *
+ * Dò từng 15 phút thay vì tính độ lệch múi giờ: ngày đổi giờ mùa dài 23 hoặc 25
+ * tiếng, và mọi múi giờ đều lệch UTC một bội số của 15 phút. Chỉ chạy khi một
+ * lượt bị chặn.
+ */
+function nextQuotaReset(now: Date): number {
+  const step = 15 * 60_000;
+  const today = quotaDay(now);
+  let at = (Math.floor(now.getTime() / step) + 1) * step;
+  while (quotaDay(new Date(at)) === today) at += step;
+  return at;
+}
+
 /** Cửa sổ giờ dùng UTC: nó chỉ để chặn một cú dồn, không cần khớp với ai. */
 function quotaHour(now: Date): string {
   return now.toISOString().slice(0, 13);
@@ -142,21 +157,7 @@ export type RateLimitDecision =
        */
       titleGranted: boolean;
     }
-  | {
-      allowed: false;
-      reason: RateLimitReason;
-      tier: ModelTier;
-      /**
-       * Bậc còn lại có nhận được ĐÚNG request này không — null nghĩa là không,
-       * đừng mời người dùng đổi sang.
-       *
-       * Có trường này vì hai quỹ hoàn toàn tách rời: cạn bậc Nhanh không nói gì
-       * về bậc Thông minh và ngược lại. Đoán một trong hai chiều đều dẫn tới nói
-       * dối — hoặc bảo người ta "hẹn ngày mai" trong khi họ còn chat được, hoặc
-       * chỉ họ sang một cái tường khác.
-       */
-      alternative: QuotaTier | null;
-    };
+  | ({ allowed: false } & RateLimit);
 
 /** Đọc bộ đếm của cả hai bậc Gemini, kèm phép thử một request — CHƯA cộng gì. */
 async function readQuota(userId: string, now: Date) {
@@ -195,9 +196,7 @@ async function readQuota(userId: string, now: Date) {
 
   // Đọc bộ đếm của CẢ HAI bậc trong một lượt, dù request chỉ tiêu một bậc: khi
   // bậc này chạm trần, câu thông báo cần biết bậc kia có thật sự còn chỗ hay
-  // không trước khi mời người dùng đổi sang. Sáu khoá thay vì ba trong cùng một
-  // câu SELECT rẻ hơn nhiều so với một vòng gọi database thứ hai — và rẻ hơn
-  // hẳn so với việc chỉ người dùng sang một cái tường khác.
+  // không trước khi mời người dùng đổi sang.
   const allKeys = (["fast", "smart"] as const).flatMap((t) => [
     keyFor.user(t),
     keyFor.appDay(t),
@@ -254,6 +253,57 @@ async function readQuota(userId: string, now: Date) {
   return { attempt, keysFor };
 }
 
+const localKeys = (userId: string, now: Date) => ({
+  day: `u:${userId}:local:${quotaDay(now)}`,
+  minute: `u:${userId}:local:m:${now.toISOString().slice(0, 16)}`, // YYYY-MM-DDTHH:MM
+});
+const localLimits = () => ({
+  day: envInt("RATE_LIMIT_LOCAL_USER_DAILY", DEFAULTS.localUserDaily),
+  minute: envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute),
+});
+
+/** Quỹ Nova có nhận thêm một lượt không — chỉ đọc, KHÔNG trừ. */
+async function localBlock(userId: string, now: Date): Promise<RateLimitReason | null> {
+  const keys = localKeys(userId, now);
+  const limit = localLimits();
+  const rows = await db
+    .select({ key: usageCounters.key, count: usageCounters.count })
+    .from(usageCounters)
+    .where(inArray(usageCounters.key, [keys.day, keys.minute]));
+  const used = (key: string) => rows.find((row) => row.key === key)?.count ?? 0;
+
+  // Trần ngày xét TRƯỚC: bấm dồn lúc đã hết ngày làm đầy cả trần phút, mà bảo
+  // người ta "chờ một phút" lúc đó là nói sai.
+  if (used(keys.day) >= limit.day) return "user-daily";
+  if (used(keys.minute) >= limit.minute) return "user-minute";
+  return null;
+}
+
+/**
+ * Lời từ chối, kèm trạng thái của MỌI quỹ để câu thông báo chỉ mời sang chỗ thật
+ * sự nhận được request này. Vì vậy hai bậc Gemini đi qua `attempt` (có thử hạ
+ * cấp, bỏ lượt đặt tên) chứ không chỉ hỏi "còn lượt không".
+ */
+async function refused(
+  userId: string,
+  tier: RateLimit["tier"],
+  willGenerateTitle: boolean,
+  { attempt }: Awaited<ReturnType<typeof readQuota>>,
+  now: Date
+): Promise<RateLimitDecision> {
+  const whyNot = (t: QuotaTier) => {
+    const result = attempt(t, willGenerateTitle);
+    return typeof result === "string" ? result : null;
+  };
+  return {
+    allowed: false,
+    tier,
+    blocked: { fast: whyNot("fast"), smart: whyNot("smart"), local: await localBlock(userId, now) },
+    reopensAt: nextQuotaReset(now),
+    gpuDown: false,
+  };
+}
+
 /**
  * Kiểm tra rồi cộng dồn. Trả về quyết định cho MỘT request.
  *
@@ -272,25 +322,16 @@ export async function checkAndConsume(
   willGenerateTitle: boolean,
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
-  const { attempt, keysFor } = await readQuota(userId, now);
-  const otherTier: QuotaTier = tier === "fast" ? "smart" : "fast";
-
-  const result = attempt(tier, willGenerateTitle);
-  if (typeof result === "string") {
-    // Chỉ mời đổi bậc khi bậc kia THẬT SỰ nhận được request này — kể cả sau khi
-    // đã hạ cấp. Đây là lý do phép thử chạy qua `attempt` chứ không phải chỉ
-    // hỏi "bậc kia còn lượt không".
-    const alternative = typeof attempt(otherTier, willGenerateTitle) === "string" ? null : otherTier;
-    const reason = result;
-    return { allowed: false, reason, tier, alternative };
-  }
+  const quota = await readQuota(userId, now);
+  const result = quota.attempt(tier, willGenerateTitle);
+  if (typeof result === "string") return refused(userId, tier, willGenerateTitle, quota, now);
 
   // Cộng đúng phương án đã được chấp nhận — có thể là bản đã hạ cấp, không kèm
   // lượt đặt tên.
   //
   // Một câu lệnh cho tất cả các khoá: mỗi lượt chat đã phải chờ vài vòng gọi DB
   // rồi, không đáng thêm ba vòng nữa chỉ để cộng ba con số.
-  const values = keysFor(result.cost).map(
+  const values = quota.keysFor(result.cost).map(
     (row) => sql`(${row.key}, ${row.amount}, now())`
   );
 
@@ -317,22 +358,13 @@ export async function consumeLocalTurn(
   willGenerateTitle: boolean,
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
-  const minute = now.toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
+  const keys = localKeys(userId, now);
+  const limit = localLimits();
   // Trần phút trước: lượt bị chặn vì gửi nhanh không được ăn vào trần ngày.
-  const minuteLimit = envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute);
-  if (!(await tryConsume(`u:${userId}:local:m:${minute}`, 1, minuteLimit))) {
-    return { allowed: false, reason: "user-minute", tier, alternative: null };
-  }
-
-  const dayLimit = envInt("RATE_LIMIT_LOCAL_USER_DAILY", DEFAULTS.localUserDaily);
-  if (await tryConsume(`u:${userId}:local:${quotaDay(now)}`, 1, dayLimit)) {
+  if ((await tryConsume(keys.minute, 1, limit.minute)) && (await tryConsume(keys.day, 1, limit.day))) {
     return { allowed: true, titleGranted: true };
   }
-
-  const { attempt } = await readQuota(userId, now);
-  const alternative =
-    (["fast", "smart"] as const).find((t) => typeof attempt(t, willGenerateTitle) !== "string") ?? null;
-  return { allowed: false, reason: "user-daily", tier, alternative };
+  return refused(userId, tier, willGenerateTitle, await readQuota(userId, now), now);
 }
 
 /**

@@ -276,12 +276,7 @@ export async function POST(req: Request) {
       ? await checkAndConsume(user.id, modelTier, willGenerateTitle)
       : await consumeLocalTurn(user.id, modelTier, willGenerateTitle);
     if (!rateLimit.allowed) {
-      return new Response(
-        formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
-        {
-          status: 429,
-        }
-      );
+      return new Response(formatRateLimited(rateLimit), { status: 429 });
     }
 
     // Chọn model SAU khi đã kiểm quyền sở hữu: chỉ tới đây mới chắc chắn request
@@ -429,10 +424,8 @@ export async function POST(req: Request) {
         // Gemini không giới hạn.
         rateLimit = await checkAndConsume(user.id, "fast", willGenerateTitle);
         if (!rateLimit.allowed) {
-          return new Response(
-            formatRateLimited(rateLimit.reason, rateLimit.tier, rateLimit.alternative),
-            { status: 429 }
-          );
+          // Bậc người dùng CHỌN, không phải bậc dự phòng: họ không hề chọn Nhanh.
+          return new Response(formatRateLimited({ ...rateLimit, tier: modelTier, gpuDown: true }), { status: 429 });
         }
         const fallback = await pickModel("fast");
         if (!fallback) return new Response("ALL_MODELS_EXHAUSTED", { status: 429 });
