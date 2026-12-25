@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { describeError } from "./error-message";
 
 /**
@@ -70,6 +71,20 @@ const OPAQUE_MESSAGE = /^script error\.?$/i;
  */
 const CRITICAL_TAGS = new Set(["SCRIPT", "LINK"]);
 
+/**
+ * Lỗi của một tiện ích trình duyệt, không phải của app: tiện ích chạy ngay trong
+ * trang nên `window` nhận luôn lỗi của nó. Đã có thật: một tiện ích VPN để lại 10
+ * hàng ngày 21/12/2026.
+ *
+ * MỌI dòng stack phải là của tiện ích. Tiện ích hay bọc `fetch`, nên lỗi mạng của
+ * chính app cũng có dòng đầu là của nó.
+ */
+function isFromExtension(error: unknown, where = ""): boolean {
+  const stack = error instanceof Error ? (error.stack ?? "") : "";
+  const files = (stack || where).match(/[\w-]+:\/\/[^\s)]+:\d+/g) ?? [];
+  return files.length > 0 && files.every((file) => /^[\w-]+-extension:/.test(file));
+}
+
 export function installUncaughtErrorReporting(
   listenTarget: Listenable,
   report: Reporter
@@ -91,10 +106,14 @@ export function installUncaughtErrorReporting(
     // của trình duyệt, nên ném ở đây là sinh ra đúng loại lỗi mà nó vừa được
     // lắp vào để bắt.
     try {
+      // Server action gọi `redirect()` thì Next luôn từ chối promise của nó, dù
+      // việc chuyển trang vẫn chạy đúng. Ném lại ở đây là rơi vào catch bên dưới.
+      unstable_rethrow(error);
+      if (isFromExtension(error, detail)) return;
       if (!shouldSend(describeError(error))) return;
       report(context, error, detail);
     } catch {
-      // Không còn đường nào để báo nữa. Im lặng là lựa chọn duy nhất.
+      // Lệnh chuyển trang của Next, hoặc chính việc báo lỗi hỏng: im lặng.
     }
   };
 

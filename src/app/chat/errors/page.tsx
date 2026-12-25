@@ -37,7 +37,7 @@ export default async function ErrorLogPage() {
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-2xl px-4 py-8 space-y-6">
+      <div className="mx-auto w-full max-w-2xl px-4 py-8 max-sm:pt-16 space-y-6">
         <div className="flex items-center gap-3">
           <Link
             href="/chat"
