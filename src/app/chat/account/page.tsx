@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AccountSettings from "@/components/account/account-settings";
 import { getCustomInstructions } from "@/app/chat/settings-actions";
+import { getNovaUsage } from "@/app/chat/nova-usage-actions";
 
 /**
  * Trang tài khoản.
@@ -38,13 +39,14 @@ export default async function AccountPage() {
 
   // Đọc ở server thay vì để client gọi sau khi mount: ô nhập có sẵn nội dung
   // ngay từ lần vẽ đầu, không nhấp nháy từ rỗng sang có chữ.
-  const customInstructions = await getCustomInstructions();
+  const [customInstructions, novaUsage] = await Promise.all([getCustomInstructions(), getNovaUsage()]);
 
   return (
     <AccountSettings
       email={user.email}
       hasPassword={hasPassword}
       initialCustomInstructions={customInstructions}
+      novaUsage={novaUsage}
     />
   );
 }

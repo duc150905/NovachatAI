@@ -199,6 +199,15 @@ export const MODEL_TIERS: Record<ModelTier, TierConfig> = {
 
 export const DEFAULT_TIER: ModelTier = "fast";
 
+/** Mọi model có thể trả lời ở bậc tự host, kể cả model nhìn ảnh và model đọc kết quả tìm web. */
+export const SELF_HOSTED_MODEL_IDS = [
+  ...new Set(
+    Object.values(MODEL_TIERS)
+      .flatMap((tier) => [...tier.chain, tier.visionModel, tier.webModel])
+      .flatMap((link) => (link?.provider === "ollama" ? [link.id] : []))
+  ),
+];
+
 /**
  * Đặt tiêu đề LUÔN dùng model này, không theo bậc người dùng chọn.
  *

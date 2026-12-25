@@ -369,6 +369,8 @@ export const tokenUsage = pgTable(
     /** Model THẬT SỰ chạy, không phải bậc người dùng chọn. */
     model: text("model").notNull(),
     inputTokens: integer("input_tokens").notNull(),
+    /** Phần của `input_tokens` model còn nhớ từ câu trước. Hạn mức Nova không tính phần này. */
+    cachedInputTokens: integer("cached_input_tokens").notNull().default(0),
     outputTokens: integer("output_tokens").notNull(),
     /**
      * `true` khi nhà cung cấp không kịp báo số: họ chỉ báo ở CUỐI luồng, nên bấm

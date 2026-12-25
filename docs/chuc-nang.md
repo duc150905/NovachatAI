@@ -161,12 +161,20 @@ Code: [chat-paging.ts](../src/lib/chat-paging.ts),
 | | Nhanh | Thông minh | 🆕 Nova + Nova Code |
 |---|---|---|---|
 | Mỗi người/phút | Không có | Không có | 6 |
-| Mỗi người/ngày | 90 | 5 | 60 |
-| Chủ app/ngày | 100 | 15 | 60 |
+| Mỗi người/ngày | 90 | 5 | 100.000 token quy đổi |
+| Chủ app/ngày | 100 | 15 | 100.000 token quy đổi |
 | Toàn app/giờ | 200 | 12 | Không có |
 | Toàn app/ngày | 800 | 20 | Không có |
 
 - Nova và Nova Code dùng chung một mức vì chạy trên cùng một GPU.
+- 🆕 Nova tính bằng token chứ không bằng lượt: **token đọc mới + 10 × token viết**, vì viết tốn GPU hơn
+  nhiều. Phần Nova còn nhớ từ câu trước thì không trừ. Được khoảng 20 tới 30 câu trở lên mỗi ngày.
+- 🆕 GPU tắt sau 5 phút không ai hỏi, lúc đó Nova quên và câu sau phải đọc lại cả tệp.
+- 🆕 Không trừ: đặt tên đoạn chat, tạo vector cho tệp, lượt đã chuyển sang Gemini. Câu đang trả lời
+  không bao giờ bị cắt vì hết token.
+- 🆕 Phần còn lại hiện trong bảng chọn model và trang Tài khoản, tính bằng phần trăm. Mã:
+  [nova-quota.ts](../src/lib/nova-quota.ts),
+  [nova-usage-bar.tsx](../src/components/nova-usage-bar.tsx)
 - Với Gemini, đặt tiêu đề cũng tốn 1 lượt Nhanh.
 - Một ngày tính theo giờ Thái Bình Dương, khớp với lúc Google reset hạn mức. Ở Việt Nam lượt mới mở
   lại lúc 15:00, mùa hè là 14:00.
@@ -260,7 +268,7 @@ Code: [rate-limit.ts](../src/lib/rate-limit.ts), [model-cooldown.ts](../src/lib/
 | Gửi dữ liệu nhỏ giọt để giữ kết nối | Nginx ngắt sau 15 giây không nhận thêm dữ liệu |
 | Lộ khoá trong log | Tự che khoá, token, mật khẩu |
 | Dò trang quản trị | Người lạ chỉ thấy 404 |
-| 🆕 Gửi dồn để vượt giới hạn Nova và tìm web | Kiểm tra và cộng trong một câu SQL |
+| 🆕 Gửi dồn để vượt giới hạn mỗi phút của Nova và tìm web | Kiểm tra và cộng trong một câu SQL |
 | 🆕 Giả IP | Nginx ghi đè bằng IP thật |
 | 🆕 Chuyển hướng ra trang lạ sau đăng nhập | Chỉ nhận đường dẫn nội bộ |
 | 🆕 Ghi đè tệp cũ để né mức 50 MB | Gỡ quyền ghi đè trong Supabase |
@@ -281,8 +289,8 @@ Code: [next.config.ts](../next.config.ts), [proxy.ts](../src/proxy.ts),
 - 🆕 GPU mất kết nối giữa câu thì giữ phần chữ đã có, báo lỗi kèm nút Thử lại và ghi vào trang Lỗi.
   Câu sau app hỏi thăm GPU trước, GPU chết thì chuyển sang Gemini.
 - 🆕 Chủ app có trang Token: số token đã tốn hôm nay, 7 ngày, 30 ngày, theo model và theo người dùng.
-  Đếm cả 4 bậc, lượt đặt tiêu đề và lượt tạo vector cho RAG. Câu bị dừng giữa chừng thì số token là ước tính. Mới chỉ đếm,
-  chưa giới hạn hay tính tiền theo token.
+  Đếm cả 4 bậc, lượt đặt tiêu đề và lượt tạo vector cho RAG. Câu bị dừng giữa chừng thì số token là ước tính. Hạn mức của Nova
+  cộng từ chính bảng này.
 - 🆕 Bộ chấm điểm model trên tài liệu dài: 50 câu hỏi, 4 tài liệu mẫu, chạy bằng tay. Nova
   được 22/40 khi chỉ đọc phần đầu tệp, 37/40 khi có RAG. Gemini được 40/40 khi đọc cả tệp, 39/40 khi có RAG. Chi tiết:
   [danh-gia-rag.md](danh-gia-rag.md).
@@ -339,5 +347,5 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 - **CSP chặn script lạ, xác thực 2 lớp**: để sau được.
 - **RAG có thể tìm sót đoạn**: khi đó AI nói không thấy dù tệp có. Với Gemini thì viết "đọc cả tệp". Biểu đồ
   vẽ bằng nét (Excel xuất ra) không được nhận ra là hình.
-- **Hạn mức token miễn phí, credit, thanh toán thử**: là các bước tiếp theo, giờ mới chỉ đếm token.
+- **Credit và thanh toán thử**: là các bước tiếp theo, giờ mới có hạn mức miễn phí cho Nova.
 - **Mức 50 MB không tuyệt đối**: tệp cuối có thể vượt 5 MB, tải song song thì vượt thêm vài tệp.

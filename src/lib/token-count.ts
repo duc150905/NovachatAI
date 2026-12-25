@@ -2,7 +2,16 @@ import { wrapLanguageModel } from "ai";
 import type { ChatModel } from "./model-provider";
 import { IMAGE_TOKENS, textTokens } from "./local-context";
 
-export type TokenCount = { inputTokens: number; outputTokens: number; estimated: boolean };
+export type TokenCount = {
+  inputTokens: number;
+  /**
+   * Phần của `inputTokens` mà model còn nhớ từ câu trước nên không phải đọc lại.
+   * 0 khi nhà cung cấp không báo, kể cả lúc bấm Dừng.
+   */
+  cachedInputTokens: number;
+  outputTokens: number;
+  estimated: boolean;
+};
 
 type Middleware = Parameters<typeof wrapLanguageModel>[0]["middleware"];
 type OneMiddleware = Exclude<Middleware, unknown[]>;
@@ -28,6 +37,7 @@ export function withTokenCount(model: ChatModel, onCount: (count: TokenCount) =>
     const out = usage?.outputTokens.total;
     onCount({
       inputTokens: input ?? promptTokens(params.prompt),
+      cachedInputTokens: usage?.inputTokens.cacheRead ?? 0,
       outputTokens: out ?? textTokens(output),
       estimated: input === undefined || out === undefined,
     });

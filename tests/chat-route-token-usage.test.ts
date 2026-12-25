@@ -36,8 +36,10 @@ vi.mock("@/lib/model-wakeup", () => ({
   forgetAwake: () => void state.forgotAwake++,
 }));
 
+/** Phần đầu vào model giả còn nhớ từ câu trước. */
+const CACHED = 30;
 const usage = (input: number, output: number) => ({
-  inputTokens: { total: input, noCache: input, cacheRead: 0, cacheWrite: 0 },
+  inputTokens: { total: input, noCache: input - CACHED, cacheRead: CACHED, cacheWrite: 0 },
   outputTokens: { total: output, text: output, reasoning: 0 },
 });
 
@@ -149,7 +151,7 @@ describe("POST /api/chat — đếm token", () => {
   ])("bậc %s: ghi đúng số model báo về", async (tier, model) => {
     await (await postChat(await seedChat(), tier)).text();
     expect(await rows()).toMatchObject([
-      { userId: USER, kind: "answer", model, inputTokens: 300, outputTokens: 20, estimated: false },
+      { userId: USER, kind: "answer", model, inputTokens: 300, cachedInputTokens: CACHED, outputTokens: 20, estimated: false },
     ]);
   });
 
