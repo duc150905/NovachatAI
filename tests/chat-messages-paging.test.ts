@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { chats, messages as dbMessages } from "@/db/schema";
+import { ChatNotFoundError } from "@/lib/action-errors";
 
 /**
  * Phân trang tin nhắn trong một đoạn chat.
@@ -54,6 +55,11 @@ beforeEach(async () => {
 afterAll(async () => { await closeTestDb(); });
 
 describe("getChatMessages — phân trang", () => {
+  it("link gõ sai hoặc không có thật thì báo không tìm thấy, không phải lỗi database", async () => {
+    await expect(load("abc")).rejects.toBeInstanceOf(ChatNotFoundError);
+    await expect(load("99999999-9999-4999-8999-999999999999")).rejects.toBeInstanceOf(ChatNotFoundError);
+  });
+
   it("trang đầu là những tin MỚI NHẤT, vẫn xếp cũ trước mới sau", async () => {
     const chatId = await seedChat(USER_A, 10);
 

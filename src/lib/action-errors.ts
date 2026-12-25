@@ -1,8 +1,7 @@
 /**
- * Hai loại "lỗi" mà server action ném ra nhưng KHÔNG được ghi vào bảng lỗi.
+ * Những loại "lỗi" mà server action ném ra nhưng KHÔNG được ghi vào bảng lỗi.
  *
- * Cả hai đều là luồng điều khiển bình thường, không phải app hỏng, và cả hai
- * đều do người ngoài kích được — server action là endpoint HTTP thật, gọi bằng
+ * Đều là luồng điều khiển bình thường, không phải app hỏng, và đều do người ngoài kích được — server action là endpoint HTTP thật, gọi bằng
  * curl. Ghi chúng lại nghĩa là ai cũng bơm được rác vào bảng cho tới khi nó vô
  * dụng, mà bảng log vô dụng thì đúng bằng không có.
  *
@@ -42,5 +41,16 @@ export class ForbiddenError extends Error {
   constructor() {
     super("Forbidden");
     this.name = "ForbiddenError";
+  }
+}
+
+/**
+ * "Không có đoạn chat này" — mở lại link của một đoạn chat đã xoá, hoặc link của
+ * người khác. Câu báo cố ý không nói là trường hợp nào.
+ */
+export class ChatNotFoundError extends Error {
+  constructor() {
+    super("Không tìm thấy cuộc trò chuyện hoặc không có quyền truy cập");
+    this.name = "ChatNotFoundError";
   }
 }

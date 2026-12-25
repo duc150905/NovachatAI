@@ -1,6 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { logError } from "./error-log";
-import { ForbiddenError, NotSignedInError } from "./action-errors";
+import { ChatNotFoundError, ForbiddenError, NotSignedInError } from "./action-errors";
 
 /**
  * Bọc thân một server action để lý do THẬT của lỗi được ghi lại ở phía máy chủ.
@@ -45,9 +45,9 @@ export async function loggedAction<T>(
     // trả về bình thường nếu không phải.
     unstable_rethrow(error);
 
-    // Chưa đăng nhập và không có quyền đều là luồng điều khiển bình thường, và
-    // cả hai đều do người ngoài kích được bằng curl. Xem `action-errors.ts`.
-    if (error instanceof NotSignedInError || error instanceof ForbiddenError) throw error;
+    // Luồng điều khiển bình thường, và đều do người ngoài kích được bằng curl.
+    // Xem `action-errors.ts`.
+    if ([NotSignedInError, ForbiddenError, ChatNotFoundError].some((kind) => error instanceof kind)) throw error;
 
     await logError(context, error, { userId: ctx.userId, detail: ctx.detail });
     throw error;

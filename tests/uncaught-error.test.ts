@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { redirect } from "next/navigation";
 import {
   installUncaughtErrorReporting,
   MAX_REPORTS_PER_PAGE,
@@ -95,6 +96,53 @@ describe("lỗi không ai bắt", () => {
 
     expect(reports[0].detail).toContain("app.js");
     expect(reports[0].detail).toContain("42");
+  });
+
+  it("KHÔNG báo lệnh chuyển trang của Next: server action gọi redirect() thì promise luôn bị từ chối", async () => {
+    const { win, reports } = setup();
+    let redirectError: unknown;
+    try {
+      redirect("/chat");
+    } catch (error) {
+      redirectError = error;
+    }
+
+    win.dispatch("unhandledrejection", { reason: redirectError });
+    win.dispatch("error", { message: "NEXT_REDIRECT", error: redirectError });
+
+    expect(reports).toHaveLength(0);
+  });
+
+  describe("lỗi của tiện ích trình duyệt chạy nhờ trong trang", () => {
+    const withStack = (stack: string) => Object.assign(new Error("hỏng"), { stack });
+    const EXT = "chrome-extension://abcdefgh/executors/200.js:1:761";
+    const APP = "http://localhost:3000/_next/static/chunks/app.js:10:5";
+
+    it.each([
+      ["Chrome", `Error: hỏng\n    at b (${EXT})\n    at new Promise (<anonymous>)\n    at T (${EXT})`],
+      ["Firefox", "b@moz-extension://1234-5678/content.js:1:2\nT@moz-extension://1234-5678/content.js:3:4"],
+    ])("%s: mọi dòng stack đều của tiện ích thì không báo", async (_, stack) => {
+      const { win, reports } = setup();
+      win.dispatch("unhandledrejection", { reason: withStack(stack) });
+      win.dispatch("error", { message: "hỏng", error: withStack(stack) });
+      expect(reports).toHaveLength(0);
+    });
+
+    it("không có stack thì xem tệp gây lỗi", async () => {
+      const { win, reports } = setup();
+      win.dispatch("error", { message: "hỏng", filename: "chrome-extension://abcdefgh/a.js", lineno: 1, colno: 2 });
+      expect(reports).toHaveLength(0);
+    });
+
+    // Tiện ích hay bọc `fetch`: lỗi mạng của CHÍNH APP khi đó có dòng đầu là của
+    // tiện ích, và giấu nó đi là mất một lỗi thật.
+    it("có dính dòng nào của app thì vẫn báo", async () => {
+      const { win, reports } = setup();
+      win.dispatch("unhandledrejection", {
+        reason: withStack(`TypeError: Failed to fetch\n    at fetch (${EXT})\n    at send (${APP})`),
+      });
+      expect(reports).toHaveLength(1);
+    });
   });
 
   it("báo cả promise bị từ chối mà không ai bắt", async () => {

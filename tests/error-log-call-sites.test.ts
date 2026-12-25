@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { chats, errorLog, messages } from "@/db/schema";
-import { NotSignedInError } from "@/lib/action-errors";
+import { ChatNotFoundError, NotSignedInError } from "@/lib/action-errors";
 
 /**
  * Lỗi ghi được thì mới sửa được — nhưng chỉ khi đường đi tới `logError` thật sự
@@ -157,6 +157,23 @@ describe("trang mở một đoạn chat", () => {
     const rows = await logged();
     expect(rows).toHaveLength(1);
     expect(rows[0].context).toBe("chat/mở đoạn chat");
+  });
+});
+
+describe("trang mở một đoạn chat không có, hoặc của người khác", () => {
+  it("KHÔNG ghi hàng nào, chỉ đưa về /chat", async () => {
+    getChatMessagesImpl = () => {
+      throw new ChatNotFoundError();
+    };
+    const { default: ChatPage } = await import("@/app/chat/[chatId]/page");
+
+    const loi = await ChatPage({ params: Promise.resolve({ chatId: "abc" }) }).then(
+      () => null,
+      (error: unknown) => error as { digest?: string }
+    );
+
+    expect(loi?.digest).toContain(";/chat;");
+    expect(await logged()).toHaveLength(0);
   });
 });
 

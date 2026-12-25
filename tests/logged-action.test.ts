@@ -3,7 +3,7 @@ import { redirect, notFound } from "next/navigation";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { errorLog } from "@/db/schema";
 import { loggedAction } from "@/lib/logged-action";
-import { ForbiddenError, NotSignedInError } from "@/lib/action-errors";
+import { ChatNotFoundError, ForbiddenError, NotSignedInError } from "@/lib/action-errors";
 
 /**
  * Bọc server action để lý do THẬT của một lỗi được ghi lại ở phía máy chủ.
@@ -104,6 +104,16 @@ describe("KHÔNG ghi việc chưa đăng nhập", () => {
         throw new ForbiddenError();
       })
     ).rejects.toThrow();
+
+    expect(await rows()).toHaveLength(0);
+  });
+
+  it("đoạn chat không có, hoặc của người khác, cũng không sinh hàng log nào", async () => {
+    await expect(
+      loggedAction("chat/danh sách tệp", async () => {
+        throw new ChatNotFoundError();
+      })
+    ).rejects.toBeInstanceOf(ChatNotFoundError);
 
     expect(await rows()).toHaveLength(0);
   });

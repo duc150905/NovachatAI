@@ -3,6 +3,7 @@
 import { db } from "@/db";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
 import { getRequiredUser } from "@/lib/require-user";
+import { ChatNotFoundError } from "@/lib/action-errors";
 import {
   chats,
   messages,
@@ -13,7 +14,7 @@ import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { snippetAround } from "@/lib/search-snippet";
-import { ATTACHMENTS_BUCKET } from "@/lib/storage-paths";
+import { ATTACHMENTS_BUCKET, UUID } from "@/lib/storage-paths";
 import {
   CHAT_MESSAGES_PAGE_SIZE,
   clampSessionLimit,
@@ -145,6 +146,9 @@ export async function getChatMessages(
 ) {
   const user = await getRequiredUser();
 
+  // Link gõ sai: Postgres ném lỗi ép kiểu uuid, trông như app hỏng.
+  if (!UUID.test(chatId)) throw new ChatNotFoundError();
+
   // Kiểm tra quyền sở hữu phiên chat trước khi lấy tin nhắn
   const chatSession = await db
     .select()
@@ -153,7 +157,7 @@ export async function getChatMessages(
     .limit(1);
 
   if (chatSession.length === 0) {
-    throw new Error("Không tìm thấy cuộc trò chuyện hoặc không có quyền truy cập");
+    throw new ChatNotFoundError();
   }
 
   const limit = options?.limit ?? CHAT_MESSAGES_PAGE_SIZE;
@@ -206,7 +210,7 @@ export async function getChatAttachments(chatId: string): Promise<MessageAttachm
       .limit(1);
 
     if (chatSession.length === 0) {
-      throw new Error("Không tìm thấy cuộc trò chuyện hoặc không có quyền truy cập");
+      throw new ChatNotFoundError();
     }
 
     const rows = await db
