@@ -1,22 +1,18 @@
 import NovaLogo from "@/components/nova-logo";
 
 /**
- * Màn hình chờ khi vào khu vực chat.
+ * Màn hình chờ khi mở một trang trong khu vực chat (Tài khoản, Phản hồi, Lỗi...).
  *
- * `chat/layout.tsx` là server component và nó `await getChatSessions()` trước
- * khi trả về bất cứ thứ gì — cho tới lúc đó trình duyệt không có gì để vẽ.
- * Trên mạng chậm hoặc lúc kết nối tới Supabase ì, người dùng nhìn một trang
- * trống và không biết app còn sống hay không.
+ * Next đặt nó BÊN TRONG `chat/layout.tsx`, tức là trong <main>, cạnh thanh bên.
+ * Nên nó chỉ được chiếm phần còn lại: từng để rộng bằng cả màn hình và logo lệch
+ * sang phải đúng nửa bề ngang thanh bên (150px).
  *
- * Cố ý KHÔNG dựng khung xương giả (skeleton) của cả bố cục: thanh bên có ba
- * tầng bố cục khác nhau tuỳ bề ngang màn hình (xem AGENTS.md), nên một khung
- * xương muốn khớp phải chép lại cả ba — và sẽ lệch ngay lần đầu ai đó sửa bố
- * cục thật mà quên chỗ này. Một dấu hiệu "đang tải" ở giữa màn hình thì không
- * bao giờ lệch.
+ * Cố ý KHÔNG dựng khung xương giả (skeleton): mỗi trang một bố cục, khung xương
+ * sẽ lệch ngay lần đầu ai đó sửa trang thật mà quên chỗ này.
  */
 export default function ChatLoading() {
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-nc-outer">
+    <div className="flex flex-1 items-center justify-center">
       <div className="flex flex-col items-center gap-4">
         <NovaLogo size={44} className="rounded-[25%] animate-pulse" />
         <p className="text-[13px]" style={{ color: "var(--nc-sb-muted)" }}>

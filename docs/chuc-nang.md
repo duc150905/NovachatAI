@@ -13,6 +13,7 @@ Dấu 🆕 là phần mới thêm từ ngày 16/12/2026. Tất cả đã merge v
 | 23/12 | Đếm token, nút Dừng dừng thật, xử lý GPU đứt giữa câu | [#97](https://github.com/duc150905/NovachatAI/pull/97), [#98](https://github.com/duc150905/NovachatAI/pull/98) |
 | 23/12 | Bộ chấm điểm model và RAG cho Nova | [#99](https://github.com/duc150905/NovachatAI/pull/99), [#100](https://github.com/duc150905/NovachatAI/pull/100), [#101](https://github.com/duc150905/NovachatAI/pull/101) |
 | 24/12 | Báo khi chưa đọc hết tệp, nêu đúng trang hơn. RAG cho Gemini | [#102](https://github.com/duc150905/NovachatAI/pull/102), [#103](https://github.com/duc150905/NovachatAI/pull/103) |
+| 25/12 | Thông báo hết lượt nói đủ các mức, nằm ngay trên ô nhập | [#105](https://github.com/duc150905/NovachatAI/pull/105) |
 
 Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duong-di.md](duong-di.md).
 
@@ -167,7 +168,14 @@ Code: [chat-paging.ts](../src/lib/chat-paging.ts),
 
 - Nova và Nova Code dùng chung một mức vì chạy trên cùng một GPU.
 - Với Gemini, đặt tiêu đề cũng tốn 1 lượt Nhanh.
-- Một ngày tính theo giờ Thái Bình Dương, khớp với lúc Google reset hạn mức.
+- Một ngày tính theo giờ Thái Bình Dương, khớp với lúc Google reset hạn mức. Ở Việt Nam lượt mới mở
+  lại lúc 15:00, mùa hè là 14:00.
+- 🆕 Hết lượt thì thông báo hiện ngay trên ô nhập, nêu đủ những mức đã hết và chỉ mời sang mức còn
+  lượt. Đổi mức xong bấm **Thử lại** là gửi lại đúng câu vừa bị chặn. Hết tất cả thì ghi rõ giờ mở lại.
+- 🆕 Chọn Nova mà GPU không khởi động được, lượt Nhanh cũng hết, thì thông báo nói cả hai chuyện.
+- 🆕 Hết lượt không tính là lỗi nên không ghi vào trang Lỗi. Mã:
+  [rate-limit-notice.ts](../src/lib/rate-limit-notice.ts),
+  [chat-notice.tsx](../src/components/chat/chat-notice.tsx)
 
 ### Tìm web (tính chung cả 4 bậc)
 
