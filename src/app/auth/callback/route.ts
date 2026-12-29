@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import type { LoginLinkError } from "@/lib/auth-errors";
 import { resolveRequestOrigin, safeNextPath } from "@/lib/request-origin";
 import { SITE_URL } from "@/lib/site";
 
-// Route GET này tiếp nhận callback từ Google OAuth, xác nhận email và link đặt lại mật khẩu
+// Nơi Google trả người dùng về. Link trong email đi đường `/auth/confirm`; hai loại
+// `signup` và `recovery` còn xử lý ở đây cho mẫu email cũ, dùng `{{ .ConfirmationURL }}`.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   // Địa chỉ trình duyệt thật sự đã gọi tới, KHÔNG phải địa chỉ server tự nghĩ
@@ -54,6 +56,7 @@ export async function GET(request: Request) {
     }
   }
 
-  // Chuyển hướng về trang đăng nhập kèm thông báo lỗi nếu thất bại
-  return NextResponse.redirect(`${origin}/login?error=Đăng nhập liên kết thất bại.`);
+  // Chỉ gửi mã lý do, câu chữ do trang đăng nhập chọn (`loginLinkErrorMessage`).
+  const reason: LoginLinkError = type === "signup" || type === "recovery" ? "link" : "oauth";
+  return NextResponse.redirect(`${origin}/login?error=${reason}`);
 }

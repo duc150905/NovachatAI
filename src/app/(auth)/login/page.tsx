@@ -9,7 +9,9 @@ import CornerMarks from "@/components/ui/corner-marks";
 import CheckInboxScreen from "@/components/auth/check-inbox-screen";
 import EmailStep from "@/components/auth/email-step";
 import PasswordStep from "@/components/auth/password-step";
+import { useSearchParam } from "@/hooks/use-search-param";
 import { useVerificationChannel } from "@/hooks/use-verification-channel";
+import { loginLinkErrorMessage } from "@/lib/auth-errors";
 import { X } from "lucide-react";
 import { reportError } from "@/lib/report-error";
 
@@ -27,6 +29,8 @@ export default function LoginPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPendingAction, startTransition] = useTransition();
+  // Bị đưa về đây vì một link hỏng: nói lý do ở bước đầu, tới khi có lỗi mới hơn.
+  const linkError = loginLinkErrorMessage(useSearchParam("error"));
 
   // TAB A: show "Đăng ký thành công!" modal after email verified in another tab
   const [showRegisteredModal, setShowRegisteredModal] = useState(false);
@@ -180,7 +184,7 @@ export default function LoginPage() {
               email={email}
               onEmailChange={setEmail}
               onSubmit={handleEmailSubmit}
-              error={error}
+              error={error ?? linkError}
               onGoogleLogin={() => handleOAuthLogin("google")}
             />
           </div>

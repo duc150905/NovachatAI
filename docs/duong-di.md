@@ -53,9 +53,13 @@ await signInWithOAuthAction(provider, window.location.origin);       // Google
 
 Vào [(auth)/actions.ts](<../src/app/(auth)/actions.ts>): gọi Supabase Auth, đặt cookie phiên.
 
-**Bấm link trong email hoặc quay về từ Google**: đường A. Giao diện không gọi, trình duyệt tự mở địa
-chỉ đó. Vào [auth/callback/route.ts](../src/app/auth/callback/route.ts): đổi mã lấy phiên, đặt
-cookie, chuyển vào app.
+**Quay về từ Google**: đường A. Giao diện không gọi, trình duyệt tự mở địa chỉ đó. Vào
+[auth/callback/route.ts](../src/app/auth/callback/route.ts): đổi `code` lấy phiên, đặt cookie, chuyển
+vào app. Chỉ trình duyệt đã bấm nút mới đổi được `code` (PKCE).
+
+**Bấm link trong email**: cũng đường A, vào
+[auth/confirm/route.ts](../src/app/auth/confirm/route.ts): kiểm `token_hash`, đặt cookie, chuyển vào
+app. Trình duyệt nào mở cũng được.
 
 **Đặt mật khẩu mới**: đường B, [reset-password/page.tsx](<../src/app/(auth)/reset-password/page.tsx#L37>)
 

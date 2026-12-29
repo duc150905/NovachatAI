@@ -156,13 +156,15 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 
 - Đăng ký, đăng nhập bằng email hoặc Google. Mật khẩu tối thiểu 6 ký tự.
 - Đăng ký bằng email thì có thư xác nhận. Bấm link trong thư, tab đang chờ cũng tự vào chat.
+- Link trong thư mở ở máy nào cũng được. Link hỏng thì trang đăng nhập nói lý do.
 - Quên mật khẩu, đặt lại qua email. Đổi mật khẩu phải nhập đúng mật khẩu cũ.
 - Lời dặn riêng cho AI, tối đa 2.000 ký tự, áp dụng cho mọi đoạn chat.
 - Xem hạn mức Nova còn lại trong trang Tài khoản.
 - Đăng xuất, xoá toàn bộ đoạn chat, xoá tài khoản.
 
 Code: [(auth)/actions.ts](<../src/app/(auth)/actions.ts>),
-[auth/callback/route.ts](../src/app/auth/callback/route.ts),
+[auth/callback/route.ts](../src/app/auth/callback/route.ts) (Google),
+[auth/confirm/route.ts](../src/app/auth/confirm/route.ts) (link trong thư),
 [account-settings.tsx](../src/components/account/account-settings.tsx)
 
 ## 6. Chat với AI
