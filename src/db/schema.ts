@@ -342,8 +342,11 @@ export const errorLog = pgTable(
   ]
 );
 
-/** Model được gọi để làm gì: trả lời, đặt tên đoạn chat, hay đổi chữ thành vector (RAG). */
-export type TokenUsageKind = "answer" | "title" | "embed";
+/**
+ * Model được gọi để làm gì: trả lời, đặt tên đoạn chat, đổi chữ thành vector (RAG),
+ * hay viết lại câu hỏi nối tiếp thành câu tìm web.
+ */
+export type TokenUsageKind = "answer" | "title" | "embed" | "search";
 
 /**
  * Số token đã tốn, MỖI LẦN GỌI MODEL MỘT HÀNG.

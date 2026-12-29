@@ -115,7 +115,8 @@ Các bước chạy lần lượt trong [api/chat/route.ts](../src/app/api/chat/
 7. Loại tệp có địa chỉ lạ, kiểm tra tổng dung lượng.
 8. Nếu là sửa tin hoặc tạo lại câu trả lời thì xoá các tin phía sau.
 9. Lưu tin nhắn của người dùng. Từ đây đóng tab cũng không mất câu hỏi.
-10. Nếu câu hỏi cần thông tin mới và còn lượt tìm thì bắt đầu tìm web, chạy song song với bước 11.
+10. Nếu câu hỏi cần thông tin mới và còn lượt tìm thì bắt đầu tìm web, chạy song song với bước 11. Câu
+    nối tiếp thì được viết lại cho đủ nghĩa trước khi tìm.
 11. Nếu dùng Nova thì chờ GPU khởi động. GPU không dậy được thì cả lượt chuyển sang bậc Nhanh.
 12. Cắt bớt lịch sử, tải nội dung tệp, chuyển sang dạng AI đọc được. Tệp dài thì có thể chỉ gửi các
     đoạn hợp với câu hỏi (mục 9).
@@ -203,12 +204,16 @@ Code: [models.ts](../src/lib/models.ts), [model-provider.ts](../src/lib/model-pr
 
 - Dùng được ở cả 4 bậc. App tự nhận ra câu cần tra cứu bằng từ khoá (giá, tin tức, thời tiết...).
 - Chỉ tìm khi câu hỏi dài tối đa 300 ký tự và không kèm tệp.
+- Hiểu câu hỏi nối tiếp: vừa hỏi giá vàng hôm nay mà nhắn "còn hôm qua?" thì Gemini viết lại thành
+  "giá vàng hôm qua" rồi mới tìm. Chỉ áp dụng cho câu tối đa 150 ký tự, khi 2 câu trả lời gần nhất có
+  tìm web. Cả 4 bậc đều nhờ Gemini, nên đoạn trò chuyện gần đó được gửi cho Google kể cả khi dùng Nova.
 - **Server tìm rồi đưa kết quả cho AI đọc**, AI không tự lên mạng được. Tối đa 5 kết quả mỗi câu.
 - Câu cần tin trong ngày được tìm hai lần rồi gộp lại, ưu tiên bài mới.
 - Nguồn hiện dưới câu trả lời, có cả ở trang chia sẻ và tệp xuất.
 - Hết lượt tìm hoặc Tavily lỗi thì AI vẫn trả lời, và được dặn nói rõ là không tra cứu được.
 
-Code: [web-search.ts](../src/lib/web-search.ts), [needs-web-search.ts](../src/lib/needs-web-search.ts)
+Code: [web-search.ts](../src/lib/web-search.ts), [needs-web-search.ts](../src/lib/needs-web-search.ts),
+[search-rewrite.ts](../src/lib/search-rewrite.ts)
 
 ## 8. Tệp đính kèm
 
@@ -359,6 +364,7 @@ Code: [error-log.ts](../src/lib/error-log.ts), [token-count.ts](../src/lib/token
 | Giới hạn | Mỗi người/ngày | Toàn app/ngày |
 |---|---|---|
 | Tìm web | 30 lần | 100 credit |
+| Viết lại câu hỏi nối tiếp | 60 lần | Tính chung vào lượt Nhanh của app |
 | Chuẩn bị tệp dài cho Gemini | 450 đoạn | 900 đoạn |
 
 - Câu thường tốn 1 credit, câu cần tin trong ngày tốn 2. Tavily miễn phí 1.000 credit mỗi tháng.
@@ -458,6 +464,7 @@ Code: [next.config.ts](../next.config.ts), [request-origin.ts](../src/lib/reques
 | GPU không khởi động được trong 75 giây | Chuyển cả lượt sang bậc Nhanh |
 | GPU mất kết nối giữa câu | Giữ phần chữ đã có, hiện nút Thử lại. Câu sau kiểm tra lại GPU trước |
 | Tavily lỗi hoặc hết credit | Trả lời không có nguồn web |
+| Viết lại câu tìm bị lỗi hoặc quá 3 giây | Tìm bằng câu gốc |
 | Tạo vector lỗi | Nova tìm bằng từ khoá, Gemini đọc cả tệp |
 | Mất mạng, đóng tab | Câu hỏi và phần trả lời đã gửi về vẫn được lưu |
 | Supabase Auth lỗi | Trang công khai vẫn mở được, trang chat thì về màn hình đăng nhập |

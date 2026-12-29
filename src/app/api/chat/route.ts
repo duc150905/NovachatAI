@@ -22,7 +22,7 @@ import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models
 import { hasDocument, languageModelFor, localModelMessages, pickActiveModel, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
-import { checkAndConsume, consumeLocalTurn, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
+import { checkAndConsume, consumeLocalTurn, consumeSearchRewrite, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
@@ -35,6 +35,7 @@ import { geminiEmbedder, novaEmbedder } from "@/lib/rag/embed";
 import { indexInBackground } from "@/lib/rag/background";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
+import { isFollowUpToSearch, rewriteSearchQuery } from "@/lib/search-rewrite";
 import { attachWebResults, searchCredits, searchWeb, withWebSources } from "@/lib/web-search";
 import { logError } from "@/lib/error-log";
 import { withTokenCount, type TokenCount } from "@/lib/token-count";
@@ -385,21 +386,39 @@ export async function POST(req: Request) {
 
     // Câu hỏi này có cần thông tin thay đổi theo thời gian không.
     //
-    // Chỉ nhìn tin nhắn CUỐI của người dùng, không nhìn cả lịch sử: hỏi "giá
-    // vàng hôm nay" rồi hỏi tiếp "viết hàm sắp xếp" thì lượt sau không còn cần
-    // tra cứu nữa. Có tệp đính kèm thì câu hỏi là về tệp đó, không phải về web.
+    // Từ khoá chỉ xét tin nhắn CUỐI của người dùng: hỏi "giá vàng hôm nay" rồi hỏi
+    // tiếp "viết hàm sắp xếp" thì lượt sau không còn cần tra cứu nữa. Có tệp đính
+    // kèm thì câu hỏi là về tệp đó, không phải về web.
     const lastUserMessageText = getMessageText(incoming);
-    const canTraCuu =
-      needsWebSearch(lastUserMessageText) && !incoming?.parts.some((part) => isFileUIPart(part));
+    const hasFiles = incoming?.parts.some((part) => isFileUIPart(part)) ?? false;
     const now = new Date();
+    // Câu đem đi tìm, null là không cần tìm. Ba việc bên dưới (xét có tìm không,
+    // tính credit, gọi Tavily) phải dùng CHUNG câu này, không thì đếm sai credit.
+    let searchQuestion = !hasFiles && needsWebSearch(lastUserMessageText) ? lastUserMessageText : null;
+    // Câu nối tiếp một lượt đã tìm web ("còn hôm qua?") thì nhờ Gemini viết lại cho
+    // đủ nghĩa: Tavily không đọc được lịch sử trò chuyện.
+    const earlier = incoming ? sanitizedMessages.slice(0, sanitizedMessages.lastIndexOf(incoming)) : [];
+    if (
+      !hasFiles &&
+      isFollowUpToSearch(earlier, lastUserMessageText) &&
+      (await consumeSearchRewrite(user.id, now))
+    ) {
+      searchQuestion = await rewriteSearchQuery({
+        history: earlier,
+        question: lastUserMessageText,
+        fallback: searchQuestion,
+        userId: user.id,
+        signal: req.signal,
+      });
+    }
     // Hết lượt tìm thì coi như tìm không ra: vẫn trả lời, và model được dặn nói
     // rõ là không tra cứu được.
     const canSearch =
-      canTraCuu && (await consumeWebSearch(user.id, searchCredits(lastUserMessageText), now));
+      searchQuestion !== null && (await consumeWebSearch(user.id, searchCredits(searchQuestion), now));
     // Bắt đầu tìm NGAY, chạy song song với lúc chờ GPU bên dưới. Không cần
     // `.catch`: searchWeb không bao giờ ném lỗi.
-    const searchPromise = canSearch
-      ? searchWeb(lastUserMessageText, { now, signal: req.signal, userId: user.id })
+    const searchPromise = searchQuestion !== null && canSearch
+      ? searchWeb(searchQuestion, { now, signal: req.signal, userId: user.id })
       : Promise.resolve([]);
 
     // Bậc tự host: chờ GPU dậy, không dậy được thì cả lượt này chuyển sang bậc
@@ -516,7 +535,7 @@ export async function POST(req: Request) {
     // Dựng TRƯỚC khi lọc tin nhắn: với model tự host, độ dài của nó ăn vào cùng
     // ngân sách ngữ cảnh mà ảnh cần.
     const systemPrompt = buildSystemPrompt(chatSession.customInstructions, {
-      web: canTraCuu ? { found: webResults.length > 0, now } : undefined,
+      web: searchQuestion !== null ? { found: webResults.length > 0, now } : undefined,
     });
 
     // Model tự host: thứ nó không đọc được (ảnh với model chữ, ảnh cũ, PDF
