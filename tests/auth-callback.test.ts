@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { safeNextPath } from "@/lib/request-origin";
 
+const exchange = vi.hoisted(() => ({ error: null as { code: string } | null }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: () => {} }) }));
 vi.mock("@supabase/ssr", () => ({
-  createServerClient: () => ({ auth: { exchangeCodeForSession: async () => ({ error: null }) } }),
+  createServerClient: () => ({ auth: { exchangeCodeForSession: async () => ({ error: exchange.error }) } }),
 }));
 
 /** Gọi callback với mã đăng nhập hợp lệ, trả về nơi nó chuyển hướng tới. */
@@ -15,7 +16,10 @@ async function redirectFor(query: string): Promise<URL> {
   return new URL(res.headers.get("location")!);
 }
 
-beforeEach(() => vi.resetModules());
+beforeEach(() => {
+  vi.resetModules();
+  exchange.error = null;
+});
 
 const OUTSIDE = ["@evil.com", ".evil.com", "//evil.com", "/\\evil.com", "/\t/evil.com", "https://evil.com", "evil.com", "//["];
 
@@ -35,5 +39,15 @@ describe("callback đăng nhập chuyển hướng đi đâu", () => {
   it("đăng nhập Google không gửi next thì về /chat", async () => {
     expect((await redirectFor("")).pathname).toBe("/chat");
     expect(safeNextPath(null)).toBe("/chat");
+  });
+
+  it.each([
+    ["&type=signup", "link"],
+    ["&type=recovery&next=/reset-password", "link"],
+    ["", "oauth"],
+  ])("đổi mã thất bại (%j) thì về đăng nhập với lý do %s", async (query, reason) => {
+    exchange.error = { code: "bad_code_verifier" };
+    const target = await redirectFor(query);
+    expect(target.pathname + target.search).toBe(`/login?error=${reason}`);
   });
 });

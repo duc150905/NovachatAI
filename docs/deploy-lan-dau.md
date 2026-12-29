@@ -73,6 +73,15 @@ Vào Supabase Dashboard → Authentication:
   gọi là máy chủ của app, nên cả app chung một giới hạn (mặc định 30 lượt mỗi 5 phút).
   App đã có giới hạn riêng cho từng IP và từng email (`src/lib/auth-attempt-gate.ts`), nên
   nâng giới hạn của Supabase lên không mở toang cửa.
+- **Emails → Templates**: hai mẫu dưới đây phải dùng `token_hash`, để mở link ở máy nào cũng
+  được. Mỗi mẫu chỉ đổi phần `href`, chữ giữ nguyên. Chỉ đổi khi app đang chạy đã có route
+  `/auth/confirm`, nếu không link trong thư sẽ hỏng.
+  - **Confirm sign up**:
+    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`
+  - **Reset password**:
+    `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=recovery`
+
+  Link lấy địa chỉ từ **Site URL**, nên Site URL sai là link trong thư sai theo.
 
 Không cần sửa gì bên Google Cloud: Google trả người dùng về Supabase, không về app.
 

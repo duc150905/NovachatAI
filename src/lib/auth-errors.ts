@@ -57,3 +57,23 @@ export function authErrorMessage(error: SupabaseAuthLikeError): string {
   console.error("Lỗi xác thực chưa có bản dịch:", { code, message: error?.message });
   return FALLBACK;
 }
+
+/**
+ * Lý do một link đưa người dùng về trang đăng nhập (`/login?error=<mã>`).
+ *
+ * URL chỉ mang MÃ, câu chữ nằm ở đây. In thẳng chữ từ URL ra thì ai cũng gửi được
+ * một link vào đúng trang đăng nhập thật kèm lời nhắn của họ.
+ */
+const LOGIN_LINK_ERRORS = {
+  link: "Link này không dùng được, có thể đã hết hạn hoặc đã được mở trước đó. Nếu bạn vừa đăng ký, hãy thử đăng nhập. Nếu quên mật khẩu, hãy yêu cầu link mới.",
+  oauth: "Đăng nhập bằng Google chưa hoàn tất. Hãy thử lại.",
+  "too-many": "Bạn đã thử quá nhiều lần. Hãy đợi khoảng 15 phút rồi mở lại link.",
+} as const;
+
+export type LoginLinkError = keyof typeof LOGIN_LINK_ERRORS;
+
+export function loginLinkErrorMessage(reason: string | null): string | null {
+  return reason && Object.hasOwn(LOGIN_LINK_ERRORS, reason)
+    ? LOGIN_LINK_ERRORS[reason as LoginLinkError]
+    : null;
+}
