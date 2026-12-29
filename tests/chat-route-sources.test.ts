@@ -33,8 +33,23 @@ vi.mock("@/lib/model-wakeup", () => ({
 /** Thứ model nhận được trong lượt gọi cuối. */
 let received: { prompt: string; tools: number } = { prompt: "", tools: 0 };
 
+/** Câu tìm mà Gemini viết lại, và số lần nó được nhờ viết. */
+const rewriter = { reply: "", calls: 0 };
+
 function fakeModel() {
   return new MockLanguageModelV3({
+    doGenerate: async () => {
+      rewriter.calls++;
+      return {
+        content: [{ type: "text", text: rewriter.reply }],
+        finishReason: { unified: "stop", raw: undefined },
+        usage: {
+          inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 1, text: 1, reasoning: 0 },
+        },
+        warnings: [],
+      };
+    },
     doStream: async ({ prompt, tools }) => {
       received = { prompt: JSON.stringify(prompt), tools: tools?.length ?? 0 };
       const chunks: LanguageModelV3StreamPart[] = [
@@ -67,6 +82,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetTables();
   received = { prompt: "", tools: 0 };
+  Object.assign(rewriter, { reply: "", calls: 0 });
   tavily.mockReset();
   tavily.mockImplementation(async () =>
     Response.json({
@@ -87,7 +103,7 @@ afterAll(async () => {
 const SEARCH_QUESTION = "giá vàng hôm nay?";
 const CODE_QUESTION = "Viết thuật toán quicksort bằng C++";
 
-async function chat(tier: ModelTier, question: string, extraParts: unknown[] = []) {
+async function chat(tier: ModelTier, question: string, extraParts: unknown[] = [], history: unknown[] = []) {
   // Tiêu đề KHÁC mặc định, để không kéo thêm lượt đặt tên bằng AI.
   const [row] = await testDb.insert(chats).values({ userId: USER, title: "Đoạn chat thử" }).returning();
   const { POST } = await import("@/app/api/chat/route");
@@ -98,7 +114,7 @@ async function chat(tier: ModelTier, question: string, extraParts: unknown[] = [
       body: JSON.stringify({
         chatId: row.id,
         tier,
-        messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: question }, ...extraParts] }],
+        messages: [...history, { id: "u1", role: "user", parts: [{ type: "text", text: question }, ...extraParts] }],
       }),
     })
   );
@@ -198,5 +214,57 @@ describe("câu hỏi không cần tìm web", () => {
       { type: "file", mediaType: "image/png", filename: "a.png", url: "data:image/png;base64,AAAA" },
     ]);
     expect(tavily).not.toHaveBeenCalled();
+  });
+});
+
+describe("câu hỏi nối tiếp một lượt đã tìm web", () => {
+  const GOLD = [
+    { id: "u0", role: "user", parts: [{ type: "text", text: "giá vàng hôm nay" }] },
+    {
+      id: "a0",
+      role: "assistant",
+      parts: [
+        { type: "text", text: "Vàng SJC 135 triệu." },
+        { type: "source-url", sourceId: "web-1", url: "https://sjc.com.vn", title: "sjc.com.vn" },
+      ],
+    },
+  ];
+  const queries = () => tavily.mock.calls.map(([, init]) => JSON.parse(init.body).query as string);
+
+  it.each(["fast", "local"] as const)("bậc %s: tìm bằng câu đã viết lại, model vẫn nhận câu gốc", async (tier) => {
+    rewriter.reply = "giá vàng hôm qua";
+    const { answer, user } = await chat(tier, "còn hôm qua?", [], GOLD);
+
+    expect(queries()).toEqual(["giá vàng hôm qua", "giá vàng hôm qua"]);
+    expect(received.prompt).toContain("còn hôm qua?");
+    expect(received.prompt).not.toContain("giá vàng hôm qua");
+    expect(user?.content).toBe("còn hôm qua?");
+    expect(answer?.sources).toHaveLength(1);
+  });
+
+  it("câu không có từ khoá nào cũng tìm được", async () => {
+    rewriter.reply = "giá vàng SJC tăng bao nhiêu";
+    const { answer } = await chat("fast", "nó tăng bao nhiêu?", [], GOLD);
+    expect(tavily).toHaveBeenCalled();
+    expect(answer?.sources).toHaveLength(1);
+  });
+
+  it("câu cảm ơn thì không tìm, không trừ lượt tìm", async () => {
+    vi.stubEnv("RATE_LIMIT_WEB_USER_DAILY", "1");
+    rewriter.reply = "KHONG";
+    await chat("fast", "cảm ơn nha", [], GOLD);
+    expect(tavily).not.toHaveBeenCalled();
+    expect(received.prompt).not.toContain("KHÔNG tra cứu web được");
+
+    await chat("fast", SEARCH_QUESTION);
+    expect(tavily).toHaveBeenCalled();
+  });
+
+  it("câu mở đầu và câu có tệp thì không nhờ Gemini viết lại", async () => {
+    await chat("fast", SEARCH_QUESTION);
+    await chat("fast", "trong ảnh là gì", [
+      { type: "file", mediaType: "image/png", filename: "a.png", url: "data:image/png;base64,AAAA" },
+    ], GOLD);
+    expect(rewriter.calls).toBe(0);
   });
 });

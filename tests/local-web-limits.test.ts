@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { tokenUsage, usageCounters } from "@/db/schema";
 import { novaUsage, remainingPercent } from "@/lib/nova-quota";
-import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeWebSearch } from "@/lib/rate-limit";
+import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeSearchRewrite, consumeWebSearch } from "@/lib/rate-limit";
 
 /** Trần của GPU tự thuê và của credit Tavily — hai thứ không nằm trong hạn mức Google. */
 
@@ -196,5 +196,29 @@ describe("consumeEmbedding", () => {
     expect(await consumeEmbedding(USER_B, 200, NOW)).toBe(false);
     expect(await consumeEmbedding(USER_B, 150, NOW)).toBe(true);
     expect(await consumeEmbedding(USER_A, 300, minutesLater(24 * 60))).toBe(true);
+  });
+});
+
+describe("consumeSearchRewrite", () => {
+  it("trần mỗi người", async () => {
+    vi.stubEnv("RATE_LIMIT_REWRITE_USER_DAILY", "2");
+    expect(await consumeSearchRewrite(USER_A, NOW)).toBe(true);
+    expect(await consumeSearchRewrite(USER_A, NOW)).toBe(true);
+    expect(await consumeSearchRewrite(USER_A, NOW)).toBe(false);
+    expect(await consumeSearchRewrite(USER_B, NOW)).toBe(true);
+  });
+
+  it("trừ vào quỹ Nhanh của cả app, không trừ vào lượt Nhanh của người dùng", async () => {
+    vi.stubEnv("RATE_LIMIT_FAST_APP_DAILY", "2");
+    vi.stubEnv("RATE_LIMIT_FAST_USER_DAILY", "1");
+    expect(await consumeSearchRewrite(USER_A, NOW)).toBe(true);
+    expect((await checkAndConsume(USER_A, "fast", false, NOW)).allowed).toBe(true);
+    expect(await consumeSearchRewrite(USER_B, NOW)).toBe(false);
+  });
+
+  it("hết lượt tìm web thì khỏi viết lại câu tìm", async () => {
+    for (let i = 0; i < 3; i++) await consumeWebSearch(USER_A, 1, NOW);
+    expect(await consumeSearchRewrite(USER_A, NOW)).toBe(false);
+    expect(await consumeSearchRewrite(USER_B, NOW)).toBe(true);
   });
 });

@@ -46,6 +46,8 @@ const DEFAULTS = {
   // trần toàn app tính theo CREDIT (một lần tìm tốn 1 hoặc 2).
   webUserDaily: 30,
   webAppDaily: 100,
+  // Mỗi câu nối tiếp tốn một lượt Gemini, kể cả khi rốt cuộc không cần tìm.
+  rewriteUserDaily: 60,
   // Gemini Embedding 2, gói miễn phí: 1.000 đoạn mỗi ngày cho cả app, câu hỏi cũng
   // tốn một. Chừa 100 cho câu hỏi. Một tệp 94 trang là 298 đoạn.
   embedUserDaily: 450,
@@ -318,6 +320,35 @@ export async function consumeWebSearch(
   const userLimit = envInt("RATE_LIMIT_WEB_USER_DAILY", DEFAULTS.webUserDaily);
   if (!(await tryConsume(`u:${userId}:web:${day}`, 1, userLimit))) return false;
   return tryConsume(`a:web:${day}`, credits, envInt("RATE_LIMIT_WEB_APP_DAILY", DEFAULTS.webAppDaily));
+}
+
+/**
+ * Có được nhờ Gemini viết lại câu tìm không. false thì tìm bằng câu gốc.
+ *
+ * Lượt gọi này trừ vào quỹ Nhanh của CẢ APP vì nó tiêu cùng hạn mức Google, nhưng
+ * không trừ vào lượt Nhanh của người dùng: họ không chọn gọi nó. Trần riêng mỗi
+ * người chặn một script vét quỹ chung. Hết lượt tìm web thì viết lại cũng vô ích.
+ */
+export async function consumeSearchRewrite(userId: string, now: Date = new Date()): Promise<boolean> {
+  const day = quotaDay(now);
+  const webKeys = { user: `u:${userId}:web:${day}`, app: `a:web:${day}` };
+  const rows = await db
+    .select({ key: usageCounters.key, count: usageCounters.count })
+    .from(usageCounters)
+    .where(inArray(usageCounters.key, [webKeys.user, webKeys.app]));
+  const used = (key: string) => rows.find((row) => row.key === key)?.count ?? 0;
+  if (used(webKeys.user) >= envInt("RATE_LIMIT_WEB_USER_DAILY", DEFAULTS.webUserDaily)) return false;
+  if (used(webKeys.app) >= envInt("RATE_LIMIT_WEB_APP_DAILY", DEFAULTS.webAppDaily)) return false;
+
+  const userLimit = envInt("RATE_LIMIT_REWRITE_USER_DAILY", DEFAULTS.rewriteUserDaily);
+  if (!(await tryConsume(`u:${userId}:rewrite:${day}`, 1, userLimit))) return false;
+  // Chủ app không đụng tới quỹ chung, giống `checkAndConsume`.
+  if (isOwner(userId)) return true;
+  const { appDay, appHour } = limits("fast");
+  return (
+    (await tryConsume(`a:fast:${day}`, 1, appDay)) &&
+    (await tryConsume(`a:fast:h:${quotaHour(now)}`, 1, appHour))
+  );
 }
 
 /**
