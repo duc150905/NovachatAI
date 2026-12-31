@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -8,6 +8,37 @@ import rehypeKatex from "rehype-katex";
 import { Check, Copy } from "lucide-react";
 import { tokenizeCode, type TokenKind } from "@/lib/markdown/highlight-code";
 import { copyText } from "@/lib/copy-text";
+
+const InsideLink = createContext(false);
+
+function ExternalLink({ href, children }: { href?: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="underline decoration-current/40 underline-offset-2 font-medium hover:decoration-current"
+      style={{ color: "var(--nc-msg-text)" }}
+    >
+      {children}
+    </a>
+  );
+}
+
+/**
+ * Ảnh trong markdown hiện thành link, KHÔNG BAO GIỜ thành `<img>`.
+ *
+ * Trình duyệt tự tải `<img>` mà không hỏi ai, nên địa chỉ ảnh do model viết ra
+ * có thể mang nội dung trò chuyện tới một trang lạ. Link thì người dùng phải bấm.
+ * Ảnh người dùng đính kèm không đi qua đây (xem AttachmentPreview).
+ */
+function ImageLink({ src, alt }: { src: string; alt: string }) {
+  const isInsideLink = useContext(InsideLink);
+  const label = alt ? `Ảnh: ${alt}` : "Ảnh";
+  if (!src || isInsideLink) return label;
+  const host = URL.canParse(src) ? new URL(src).host : src;
+  return <ExternalLink href={src}>{`${label} (${host})`}</ExternalLink>;
+}
 
 // Định nghĩa ở phạm vi module, không phải object literal trong JSX: react-markdown
 // dùng các hàm này làm KIỂU element (element type). Nếu khai inline thì mỗi lần
@@ -105,16 +136,11 @@ const MARKDOWN_COMPONENTS: Components = {
   // bị cắt, người dùng thấy "l0." "l1." "l2.". 32px chứa thoải mái tới "99.".
   ol: ({ children }) => <ol className="list-decimal pl-8 mb-3 space-y-1">{children}</ol>,
   a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="underline decoration-current/40 underline-offset-2 font-medium hover:decoration-current"
-      style={{ color: "var(--nc-msg-text)" }}
-    >
-      {children}
-    </a>
+    <InsideLink value={true}>
+      <ExternalLink href={href}>{children}</ExternalLink>
+    </InsideLink>
   ),
+  img: ({ src, alt }) => <ImageLink src={typeof src === "string" ? src : ""} alt={alt ?? ""} />,
   table: ({ children }) => (
     <div
       className="overflow-x-auto my-4 rounded-xl"
