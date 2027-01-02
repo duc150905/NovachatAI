@@ -1,7 +1,7 @@
 # NovaChat: chức năng và kiến trúc
 
-Cập nhật ngày 29/12/2026, viết từ code. Tài liệu này mô tả những gì hệ thống **đang có**, không kể lịch
-sử thay đổi. Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duong-di.md](duong-di.md).
+Cập nhật ngày 02/01/2027, viết từ code. Tài liệu này mô tả những gì hệ thống **đang có**, không kể lịch
+sử thay đổi. Riêng mục 19 viết để học: giải thích kỹ năm phần mới nhất. Muốn biết mỗi nút bấm gọi vào route hay server action nào, xem [duong-di.md](duong-di.md).
 
 ## Mục lục
 
@@ -31,6 +31,7 @@ sử thay đổi. Muốn biết mỗi nút bấm gọi vào route hay server act
 16. [Kiểm thử, đóng gói, deploy](#16-kiểm-thử-đóng-gói-deploy)
 17. [Những chỗ còn thiếu](#17-những-chỗ-còn-thiếu)
 18. [Nên đọc code theo thứ tự nào](#18-nên-đọc-code-theo-thứ-tự-nào)
+19. [Nghiên cứu sâu: năm phần làm ngày 02/01/2027](#19-nghiên-cứu-sâu-năm-phần-làm-ngày-02012027)
 
 ---
 
@@ -369,7 +370,7 @@ Code: [error-log.ts](../src/lib/error-log.ts), [token-count.ts](../src/lib/token
 | Giới hạn | Mỗi người/ngày | Toàn app/ngày |
 |---|---|---|
 | Tìm web | 30 lần | 100 credit |
-| Viết lại câu hỏi nối tiếp | 60 lần | Tính chung vào lượt Nhanh của app |
+| Viết lại câu hỏi (nối tiếp khi tìm web, và khi Nova tìm trong tệp) | 60 lần | Tính chung vào lượt Nhanh của app |
 | Chuẩn bị tệp dài cho Gemini | 450 đoạn | 900 đoạn |
 
 - Câu thường tốn 1 credit, câu cần tin trong ngày tốn 2. Tavily miễn phí 1.000 credit mỗi tháng.
@@ -546,3 +547,232 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 
 Muốn biết một phần code phải làm đúng những gì, cách nhanh nhất là đọc tên các bài test trong
 [tests](../tests).
+
+## 19. Nghiên cứu sâu: năm phần làm ngày 02/01/2027
+
+Mục này viết để học, nên nói cả **vì sao** chứ không chỉ **có gì**. Mỗi phần đi theo cùng một thứ tự: vấn đề,
+ý tưởng, code chạy ra sao, chỗ dễ sai, rồi cách tự thử. Xem toàn bộ thay đổi trên GitHub:
+[PR #114](https://github.com/duc150905/NovachatAI/pull/114) (phần 19.1 tới 19.4) và
+[PR #115](https://github.com/duc150905/NovachatAI/pull/115) (phần 19.5).
+
+| Phần | Học được gì | Độ khó |
+|---|---|---|
+| [19.1 CSP](#191-csp-chặn-script-lạ) | Trình duyệt chặn script lạ nhờ mã dùng một lần | Vừa |
+| [19.2 Xác thực 2 lớp](#192-xác-thực-2-lớp) | Đăng nhập nhiều bước, và vì sao phải chặn ở nhiều nơi | Khó |
+| [19.3 Mức 50 MB](#193-mức-50-mb-tính-cả-tệp-đang-tới) | Đặt giới hạn ở chỗ người dùng không đi vòng được | Vừa |
+| [19.4 Tìm trong tệp](#194-tìm-trong-tệp-tốt-hơn) | Gộp nhiều cách tìm, nhận ra biểu đồ trong PDF | Khó |
+| [19.5 Giữ tệp khi hỏi tiếp](#195-giữ-tệp-khi-hỏi-tiếp) | Chia một phần chỗ có hạn theo thứ tự ưu tiên | Dễ, nên đọc đầu tiên |
+
+### 19.1. CSP chặn script lạ
+
+**Vấn đề.** XSS là khi kẻ xấu chèn được một đoạn script vào trang, script đó chạy với quyền của người đang
+đăng nhập. App đã không hiển thị HTML thô từ AI, nhưng chỉ cần sót một chỗ là thủng. CSP là lớp chặn cuối:
+script có lọt vào trang thì trình duyệt cũng không chạy.
+
+**Ý tưởng.** Mỗi lượt tải trang, server sinh một mã ngẫu nhiên gọi là **nonce**. Script của app mang mã đó,
+script bị chèn thì không, vì kẻ chèn không đoán được mã.
+
+```
+Trình duyệt xin trang
+   → proxy.ts sinh nonce, ghép thành chuỗi CSP
+       ├─ gắn vào header của REQUEST  → Next đọc ra nonce, gắn vào các thẻ <script> của nó
+       └─ gắn vào header của RESPONSE → trình duyệt đọc và thi hành
+```
+
+**Vài dòng đáng chú ý** trong [csp.ts](../src/lib/csp.ts):
+
+- `'nonce-…'`: chỉ script mang đúng mã mới chạy.
+- `'strict-dynamic'`: script đã được tin thì được tải tiếp script khác. Next cần nó để tải từng phần của app.
+- `style-src … 'unsafe-inline'`: CSS viết thẳng trong thẻ thì vẫn cho, vì app và công thức toán dùng khắp nơi.
+  CSS không chạy được lệnh nên rủi ro thấp hơn nhiều.
+- `frame-ancestors 'none'`: không trang nào khác nhúng được app vào khung.
+
+**Chỗ dễ sai.**
+
+- Trang dựng sẵn lúc build thì không có nonce, mọi script của nó bị chặn và trang trắng. Vì vậy
+  [layout.tsx](../src/app/layout.tsx) đọc header ở mỗi request, việc đó buộc Next dựng trang theo từng request.
+- Thêm dịch vụ ngoài (font, ảnh, script) mà quên khai trong `buildCsp` thì trình duyệt chặn. Mở Console của
+  trình duyệt sẽ thấy dòng báo "Content Security Policy".
+
+**Tự thử.** Mở app, bấm F12, vào tab Network, chọn dòng đầu tiên, xem header `content-security-policy`. Tải lại
+trang thì mã nonce đổi. Test: [csp.test.ts](../tests/csp.test.ts), [proxy.test.ts](../tests/proxy.test.ts).
+
+### 19.2. Xác thực 2 lớp
+
+**Vấn đề.** Lộ mật khẩu là mất tài khoản. Lớp thứ hai đòi thêm một thứ người dùng **đang cầm**: điện thoại.
+
+**Mã 6 số từ đâu ra (TOTP).** Lúc bật, server và điện thoại cùng giữ một mã bí mật (nằm trong mã QR). Sau đó hai
+bên tự tính: mã bí mật cộng giờ hiện tại ra 6 số, cứ 30 giây đổi một lần. Điện thoại không cần mạng, và server
+không gửi gì cho nó.
+
+**Chỗ quan trọng nhất.** Supabase cho đăng nhập **ngay sau lớp đầu**, và chỉ ghi vào token một chữ:
+
+- `aal1`: phiên này mới qua một lớp.
+- `aal2`: đã qua đủ hai lớp.
+
+Chặn phiên `aal1` của người đã bật 2 lớp là việc của app. Quên chặn thì màn hình nhập mã chỉ để trang trí.
+
+```
+Mật khẩu đúng (hoặc Google) → phiên aal1
+   → proxy thấy người này đã bật 2 lớp → chuyển sang /verify-code
+       → nhập mã đúng → Supabase đổi phiên thành aal2 → vào chat
+```
+
+**Chặn ở ba nơi**, vì có ba đường tới dữ liệu:
+
+| Đường vào | Ai chặn |
+|---|---|
+| Mở trang, gọi API, bấm nút trong app | `getSignedInUser` trong [two-factor.ts](../src/lib/two-factor.ts) |
+| Gọi thẳng database của Supabase bằng khoá công khai | RLS, [0028_two_factor_rls.sql](../supabase/migrations/0028_two_factor_rls.sql) |
+| Gọi thẳng kho tệp | Policy trong [supabase-storage-setup.sql](supabase-storage-setup.sql) |
+
+**RLS loại `RESTRICTIVE`.** Các policy thường được nối bằng "hoặc": thoả một cái là qua. Policy `RESTRICTIVE` được
+nối bằng "và": phải thoả **thêm** nó. Nhờ vậy chỉ cần thêm một policy mỗi bảng, không phải sửa các policy cũ.
+
+**Chỗ dễ sai.**
+
+- Supabase có sẵn hàm `getAuthenticatorAssuranceLevel()`, nhưng nó đọc danh sách thiết bị từ cookie. Cookie thì
+  người gửi sửa được, xoá danh sách đi là qua. App lấy danh sách từ `getUser()`, tức là hỏi máy chủ Supabase.
+- Đổi mật khẩu phải đăng nhập lại để kiểm mật khẩu cũ, việc đó kéo phiên từ `aal2` xuống `aal1`. Nên form có thêm
+  ô mã 6 số, và gõ sai mã thì app trả lại phiên cũ.
+- Mã chỉ có một triệu khả năng, nên đoán mã cũng bị giới hạn số lần như đoán mật khẩu.
+- Tắt 2 lớp cũng cần mã, để người ngồi vào máy đang mở sẵn không gỡ được.
+
+**Đọc theo thứ tự.** [two-factor.ts](../src/lib/two-factor.ts) → [session.ts](../src/lib/supabase/session.ts)
+(chỗ chuyển hướng) → [two-factor-actions.ts](<../src/app/(auth)/two-factor-actions.ts>) (bật, tắt, nhập mã) →
+migration 0028. Test: [two-factor.test.ts](../tests/two-factor.test.ts) và
+[two-factor-rls.test.ts](../tests/two-factor-rls.test.ts), tệp sau hỏi thẳng database như một kẻ bỏ qua app.
+
+### 19.3. Mức 50 MB tính cả tệp đang tới
+
+**Vấn đề.** Trước đây chỉ cộng các tệp **đã có**. Đang dùng 49 MB thì vẫn "chưa tới 50", nên tệp 5 MB vẫn qua,
+thành 54 MB.
+
+**Vì sao giới hạn nằm trong database.** Trình duyệt tải tệp thẳng lên Supabase, không qua server của app. Kiểm
+trong code của app thì ai gọi thẳng Supabase là né được. Policy của kho tệp thì không né được.
+
+**Cách chạy.** Với mỗi tệp, Storage hỏi policy hai lần:
+
+1. **Trước khi nhận tệp:** chưa biết tệp nặng bao nhiêu, nên tính là 1 byte. Hết sạch chỗ thì từ chối luôn, khỏi
+   tải.
+2. **Lúc ghi vào bảng:** đã biết số byte thật sự nhận được, không phải số người gửi khai. Lần này mới quyết định.
+
+```sql
+select coalesce(sum((metadata->>'size')::bigint), 0) + coalesce(new_size, 1) <= 52428800
+```
+
+`coalesce(x, y)` nghĩa là "x, nếu x trống thì lấy y". Số 52428800 là 50 × 1024 × 1024.
+
+**Chỗ dễ sai.**
+
+- Ghi đè tệp cũ cũng là một cách né: tải nhiều tệp tí hon, chờ qua 24 giờ rồi ghi đè thành tệp 5 MB. Vì vậy kho
+  tệp không có quyền UPDATE.
+- Nhiều tệp xong đúng cùng vài mili giây vẫn có thể lọt thêm một chút, vì chưa tệp nào thấy tệp kia. Chấp nhận
+  được, vì chặn hẳn thì phải khoá, và khoá làm mọi lượt tải lên phải chờ nhau.
+
+**Tự thử.** Đọc [storage-upload-quota.test.ts](../tests/storage-upload-quota.test.ts), nó chạy đúng tệp SQL thật.
+
+### 19.4. Tìm trong tệp tốt hơn
+
+Đọc mục 9 trước. Phần này có hai việc riêng.
+
+**a) Viết lại câu hỏi.** Người dùng hỏi "ô sin", còn bộ luật viết "người giúp việc gia đình". Tìm theo từ khoá thì
+không trùng chữ nào. Tìm theo nghĩa cũng hụt, vì model vector không biết hai từ đó là một. Nên Nova nhờ Gemini viết
+lại câu hỏi, rồi tìm bằng **cả hai** câu.
+
+```
+câu gốc       → xếp hạng theo nghĩa, xếp hạng theo từ khoá  ┐
+câu viết lại  → xếp hạng theo nghĩa, xếp hạng theo từ khoá  ┴→ gộp 4 bảng xếp hạng → 8 đoạn
+```
+
+**Gộp bằng thứ hạng, không bằng điểm.** Điểm của hai cách tìm khác thang đo, cộng vào nhau là vô nghĩa. Nên mỗi
+bảng chỉ góp `1 / (60 + thứ hạng)`, đếm từ 0. Ví dụ:
+
+- Đoạn A đứng đầu ở 2 bảng, không có trong 2 bảng kia: 1/60 + 1/60 = **0,033**.
+- Đoạn B đứng thứ ba ở cả 4 bảng: 4 × 1/62 = **0,065**.
+
+B thắng: được nhiều cách tìm đồng ý thì đáng tin hơn là đứng đầu ở vài cách.
+
+**Vì sao giữ câu gốc.** Chỉ dùng câu viết lại thì vài câu khác bị đẩy xuống. Dùng cả hai thì trên 26 câu hỏi kiểu
+nói thường, số câu tìm trúng đoạn từ 23 lên 25, không mất câu nào.
+
+**Hỏng thì sao.** Quá 3 giây, hết lượt hay lỗi mạng thì hàm trả về `null` và chỉ tìm bằng câu gốc như trước. Bước
+làm thêm cho tốt hơn thì không được phép làm hỏng câu trả lời.
+
+Code: [quick-text.ts](../src/lib/quick-text.ts) → [rephrase.ts](../src/lib/rag/rephrase.ts) → `searchDocuments`
+trong [store.ts](../src/lib/rag/store.ts) → `fuseRanks` trong [rank.ts](../src/lib/rag/rank.ts).
+
+**b) Nhận ra biểu đồ vẽ bằng nét.** Ảnh chụp trong PDF là một tấm ảnh, đếm được. Nhưng nhiều biểu đồ chỉ là hàng
+loạt lệnh "kẻ từ đây tới kia", nên trang đó trông như chỉ có chữ. Khó ở chỗ bảng và khung cũng vẽ bằng nét.
+[pdf-drawings.ts](../src/lib/pdf-drawings.ts) dựa vào hai dấu hiệu:
+
+- **Nét chéo hoặc cong:** đường biểu diễn, miếng bánh, mũi tên. Bảng chỉ có nét ngang và dọc.
+- **Từ 3 cột trở lên**, cùng bề rộng, chung một vạch đáy, mà **cao khác nhau**. Ô của bảng trong cùng một hàng thì
+  cao bằng nhau.
+
+Hình phải phủ ít nhất 3% trang, nhỏ hơn thường là logo. Biểu đồ chỉ toàn chấm rời thì chưa nhận ra: chấm quá nhỏ,
+mà hạ ngưỡng xuống thì chữ vẽ bằng nét cũng bị tính là hình.
+
+### 19.5. Giữ tệp khi hỏi tiếp
+
+**Vấn đề.** AI không tự nhớ gì, mỗi câu hỏi app phải gửi lại cả lịch sử kèm tệp. Để khỏi gửi quá nhiều, tệp cũ từng
+chung nhau trần 4 MB. Hậu quả: gửi PDF 4,5 MB, câu đầu AI đọc được, câu sau tệp thành "cũ", vượt 4 MB nên bị bỏ.
+Trên màn hình tệp vẫn hiện, nên rất khó nhận ra.
+
+**Cách sửa.** Đi từ tin mới về tin cũ, chia chỗ theo ba mức:
+
+| Mức | Tệp của | Được bao nhiêu |
+|---|---|---|
+| 1 | Tin vừa gửi | Luôn đủ |
+| 2 | Tin gần nhất trước đó có tệp | Đủ, miễn cộng với mức 1 không quá 15 MB |
+| 3 | Các tin cũ hơn nữa | Chung 4 MB, trong phần còn lại của 15 MB |
+
+Mấu chốt chỉ là một dòng trong `windowAttachments` của [history-window.ts](../src/lib/history-window.ts):
+
+```ts
+const room = isMostRecent ? totalLeft : Math.min(olderLeft, totalLeft);
+```
+
+`totalLeft` là phần còn lại của 15 MB, `olderLeft` là phần còn lại của 4 MB.
+
+**Chỗ dễ sai.**
+
+- Một tin không vừa thì bỏ luôn tệp của mọi tin cũ hơn, dù chúng nhẹ. Nhặt tiếp cái nào vừa thì AI sẽ còn tệp cũ mà
+  mất tệp mới hơn, rất khó hiểu.
+- Bỏ tệp thì phải để lại một dòng ghi chú cho AI. Không thì AI thấy câu "cái này là gì?" mà không thấy gì kèm theo,
+  và dễ bịa.
+- Vẫn mất tệp nếu tin trước và tin mới cộng lại quá 15 MB.
+
+### Cách học nhanh nhất: sửa hỏng rồi xem test nào đỏ
+
+Chạy một test trước để thấy nó xanh, sửa một dòng, chạy lại, đọc tên bài test bị đỏ. Tên bài test nói đúng điều
+dòng đó đang giữ. Xong thì bấm Ctrl + Z để trả lại như cũ. Test có dấu * cần Docker đang chạy.
+
+| Sửa thử | Chạy |
+|---|---|
+| `csp.ts`: xoá `'nonce-${nonce}'` | `npx vitest run tests/csp.test.ts` |
+| `two-factor.ts`: đổi `!== "aal2"` thành `=== "aal2"` | `npx vitest run tests/two-factor.test.ts` * |
+| `supabase-storage-setup.sql`: xoá `+ coalesce(new_size, 1)` | `npx vitest run tests/storage-upload-quota.test.ts` * |
+| `store.ts`: xoá `options.alsoSearch` khỏi `[query, options.alsoSearch]` | `npx vitest run tests/rag-turn.test.ts` * |
+| `history-window.ts`: đổi dòng `const room` thành `const room = Math.min(olderLeft, totalLeft);` | `npx vitest run tests/history-window.test.ts` |
+
+Chỉ sửa trên máy để học. Đừng chạy tệp SQL đã sửa hỏng lên Supabase thật.
+
+### Câu hỏi tự kiểm
+
+1. Vì sao nonce phải đổi ở mỗi lượt tải trang, không dùng một mã cố định?
+2. Nếu chỉ chặn ở app mà không có migration 0028, kẻ biết mật khẩu vào được bằng đường nào?
+3. Vì sao mức 50 MB không đặt trong code của app?
+4. Vì sao gộp kết quả tìm bằng thứ hạng chứ không cộng điểm?
+5. Gửi 3 tệp tổng 14 MB, rồi gửi tiếp một ảnh 2 MB. AI còn thấy 3 tệp kia không?
+
+<details>
+<summary>Đáp án</summary>
+
+1. Mã cố định thì kẻ xấu chỉ cần mở trang, đọc mã, rồi gắn vào script của mình.
+2. Gọi thẳng Supabase bằng mật khẩu và khoá công khai, không mở app. Ở đó chỉ có RLS chặn.
+3. Trình duyệt tải tệp thẳng lên Supabase, code của app không thấy tệp đi qua.
+4. Hai cách tìm chấm theo hai thang khác nhau, nên điểm không so được, còn thứ hạng thì so được.
+5. Không. 14 + 2 = 16 MB, quá 15 MB. Ảnh thuộc tin vừa gửi nên được giữ, 3 tệp kia bị bỏ.
+
+</details>
