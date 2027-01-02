@@ -35,11 +35,11 @@ import { pathFromAttachmentHref } from "./attachment-source";
 export const MAX_HISTORY_MESSAGES = 30;
 
 /**
- * Trần tổng dung lượng tệp đính kèm CŨ được gửi lại — của RIÊNG tệp cũ.
+ * Trần tổng dung lượng tệp đính kèm của các tin CŨ HƠN tin gần nhất có tệp.
  *
- * Tệp của tin vừa gửi KHÔNG tiêu vào trần này: nó có trần riêng là
- * `MAX_TOTAL_BYTES` (15MB) ở route. Đặt thấp hơn hẳn vì tệp cũ bị gửi lại ở mỗi
- * lượt. Cả hai cộng lại vẫn không vượt `MAX_TOTAL_BYTES` — xem
+ * Tệp của tin vừa gửi và của tin gần nhất có tệp KHÔNG tiêu vào trần này, chúng
+ * chỉ chịu `MAX_TOTAL_BYTES` (15MB). Đặt thấp hơn hẳn vì tệp cũ bị gửi lại ở mỗi
+ * lượt. Tất cả cộng lại vẫn không vượt `MAX_TOTAL_BYTES` — xem
  * `windowAttachments`.
  */
 export const MAX_HISTORY_ATTACHMENT_BYTES = 4 * 1024 * 1024;
@@ -55,7 +55,7 @@ export type HistoryWindowOptions = {
   maxTextChars?: number;
   maxMessages?: number;
   maxAttachmentBytes?: number;
-  /** Trần tệp cũ + tệp mới của một lượt. Mặc định `MAX_TOTAL_BYTES`. */
+  /** Trần của MỌI tệp trong một lượt, cũ lẫn mới. Mặc định `MAX_TOTAL_BYTES`. */
   maxTotalBytes?: number;
   /**
    * Dung lượng THẬT của các object trên Storage, theo đường dẫn.
@@ -125,14 +125,6 @@ function stripAttachments(message: UIMessage, dropped: number): UIMessage {
 }
 
 /**
- * Duyệt từ MỚI VỀ CŨ, giữ tệp tới khi hết trần rồi bỏ tất cả phần còn lại.
- *
- * "Bỏ tất cả phần còn lại" chứ không phải "tiếp tục nhặt cái nào vừa": nhặt
- * tiếp sẽ cho ra những cuộc trò chuyện mà một ảnh CŨ còn nguyên trong khi một
- * ảnh MỚI hơn đã bị bỏ, chỉ vì cái cũ nhẹ hơn. Nhìn từ phía người dùng thì đó
- * là lỗi, và nhìn từ phía model thì thứ tự trước sau không còn đáng tin.
- */
-/**
  * Dung lượng của một tệp đính kèm trong lịch sử.
  *
  * Dạng Storage tra từ bảng `storage.objects` (chỗ gọi truyền vào); dạng data
@@ -145,6 +137,28 @@ function partBytes(url: string, sizes: Map<string, number>): number {
   return attachmentUrlBytes(url);
 }
 
+/**
+ * Duyệt từ MỚI VỀ CŨ, giữ tệp tới khi hết trần rồi bỏ tất cả phần còn lại.
+ *
+ * "Bỏ tất cả phần còn lại" chứ không phải "tiếp tục nhặt cái nào vừa": nhặt
+ * tiếp sẽ cho ra những cuộc trò chuyện mà một ảnh CŨ còn nguyên trong khi một
+ * ảnh MỚI hơn đã bị bỏ, chỉ vì cái cũ nhẹ hơn. Nhìn từ phía người dùng thì đó
+ * là lỗi, và nhìn từ phía model thì thứ tự trước sau không còn đáng tin.
+ *
+ * Ba mức, từ mới về cũ:
+ *   1. Tin vừa gửi: luôn giữ đủ. Nó đã qua trần 15MB ở route, và bỏ tệp của nó là
+ *      phá đúng việc người dùng vừa yêu cầu.
+ *   2. Tin gần nhất trước đó có tệp: giữ đủ nếu cộng với tin vừa gửi không quá
+ *      `maxTotalBytes`. Câu hỏi tiếp theo thường là về chính những tệp này.
+ *   3. Các tin cũ hơn nữa: chung `maxAttachmentBytes`, và chỉ trong phần còn lại
+ *      dưới `maxTotalBytes`.
+ *
+ * Trước đây mức 2 cũng chịu trần của mức 3, nên một PDF 4,5MB chỉ đọc được ở câu
+ * hỏi đầu tiên: câu thứ hai model đã mất nó, trong khi màn hình vẫn hiện.
+ *
+ * `maxTotalBytes` là mức `inlineStoredFileParts` tải về, và đã đo là cả bốn model
+ * Gemini nhận.
+ */
 function windowAttachments(
   messages: UIMessage[],
   maxAttachmentBytes: number,
@@ -155,17 +169,12 @@ function windowAttachments(
   const last = messages.length - 1;
   if (last < 0) return out;
 
-  // Tin nhắn mới nhất được miễn trừ: nó là lượt người dùng VỪA gửi, đã qua trần
-  // 15MB ở route, và bỏ tệp của nó là phá đúng việc họ vừa yêu cầu.
-  //
-  // Nó KHÔNG tiêu vào trần tệp cũ. Trước đây có, và "gửi thêm một ảnh 1MB rồi
-  // hỏi tiếp về PDF 3,5MB lúc nãy" làm mất PDF lúc nãy. Nó chỉ bớt đi phần còn
-  // lại dưới trần tổng, để cũ + mới không bao giờ vượt `maxTotalBytes` — mức
-  // mà `inlineStoredFileParts` tải về, và đã đo là cả bốn model Gemini nhận.
   const newestBytes = messages[last].parts
     .filter(isFileUIPart)
     .reduce((sum, part) => sum + partBytes(part.url, sizes), 0);
-  let remaining = Math.max(0, Math.min(maxAttachmentBytes, maxTotalBytes - newestBytes));
+  let totalLeft = Math.max(0, maxTotalBytes - newestBytes);
+  let olderLeft = maxAttachmentBytes;
+  let isMostRecent = true;
   let exhausted = false;
 
   for (let i = last - 1; i >= 0; i--) {
@@ -175,8 +184,11 @@ function windowAttachments(
 
     const bytes = fileParts.reduce((sum, part) => sum + partBytes(part.url, sizes), 0);
 
-    if (!exhausted && bytes <= remaining) {
-      remaining -= bytes;
+    const room = isMostRecent ? totalLeft : Math.min(olderLeft, totalLeft);
+    if (!exhausted && bytes <= room) {
+      totalLeft -= bytes;
+      if (!isMostRecent) olderLeft -= bytes;
+      isMostRecent = false;
       continue;
     }
 

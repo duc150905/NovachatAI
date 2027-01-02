@@ -144,7 +144,8 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
     const chatId = await seedChat(USER_A);
     currentUserId = USER_A;
 
-    // 5MB — một mình đã vượt trần 4MB của lịch sử, nên phải bị bỏ.
+    // 5MB — một mình đã vượt trần 4MB của các tin cũ, nên phải bị bỏ. Ở giữa là một
+    // tin có ảnh khác, vì tin gần nhất có tệp thì được giữ.
     const messages = [
       {
         id: "u0",
@@ -160,7 +161,16 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
         role: "user",
         parts: [
           { type: "text", text: "còn ảnh này" },
-          { type: "file", mediaType: "image/png", url: dataUrl(1024) },
+          { type: "file", mediaType: "image/png", url: dataUrl(1023) },
+        ],
+      },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "một con chó" }] },
+      {
+        id: "u2",
+        role: "user",
+        parts: [
+          { type: "text", text: "so với ảnh này" },
+          { type: "file", mediaType: "image/png", url: dataUrl(1026) },
         ],
       },
     ];
@@ -168,8 +178,8 @@ describe("POST /api/chat — cửa sổ lịch sử", () => {
     const res = await postChat(chatId, messages);
     expect(res.status).toBe(200);
 
-    // Đúng MỘT tệp đi lên model: của lượt vừa gửi. Ảnh 5MB của lượt cũ đã rụng.
-    expect(countFileParts(captured.modelMessages!)).toBe(1);
+    // Ảnh vừa gửi và ảnh ngay trước nó đi lên model, ảnh 5MB đầu tiên đã rụng.
+    expect(countFileParts(captured.modelMessages!)).toBe(2);
   });
 
   /**
@@ -605,17 +615,19 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
    * Biểu hiện với người dùng: đính tệp mới, hỏi "tóm tắt file này", model trả
    * lời về một tệp cũ hoàn toàn khác.
    */
-  it("tệp cũ vượt trần bị bỏ, chỉ tệp vừa gửi tới được model", async () => {
+  it("tệp cũ vượt trần bị bỏ, tệp gần đây và tệp vừa gửi tới được model", async () => {
     const chatId = await seedChat(USER_A);
     currentUserId = USER_A;
 
     const oldPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-0000-4000-8000-000000000001.pdf`;
     const newPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-0000-4000-8000-000000000002.pdf`;
+    const recentPath = `${USER_A}/${CHAT_UUID}/aaaaaaaa-0000-4000-8000-000000000003.pdf`;
 
-    // Tệp cũ 4,5MB — một mình đã vượt trần lịch sử 4MB, nên nó phải rụng. Tệp
-    // mới thì nhỏ và được miễn trừ vì là lượt vừa gửi.
+    // Cả hai tệp trước đều 4,5MB, vượt trần 4MB của các tin cũ. Tệp ở tin gần nhất
+    // có tệp vẫn được giữ, tệp cũ hơn nó phải rụng.
     for (const [path, size, body] of [
       [oldPath, 4_500_000, "PDF-CU"],
+      [recentPath, 4_500_000, "PDF-GAN-DAY"],
       [newPath, 20, "PDF-MOI"],
     ] as const) {
       await testDb.execute(
@@ -635,11 +647,14 @@ describe("POST /api/chat — đính kèm trên Storage", () => {
     await postChat(chatId, [
       { id: "u-old", role: "user", parts: [{ type: "text", text: "tệp cũ" }, filePart(oldPath, "cu.pdf")] },
       { id: "a-old", role: "assistant", parts: [{ type: "text", text: "ok" }] },
+      { id: "u-recent", role: "user", parts: [{ type: "text", text: "tệp gần đây" }, filePart(recentPath, "gan.pdf")] },
+      { id: "a-recent", role: "assistant", parts: [{ type: "text", text: "ok" }] },
       { id: "u-new", role: "user", parts: [{ type: "text", text: "tệp mới" }, filePart(newPath, "moi.pdf")] },
     ]);
 
     const serialized = JSON.stringify(captured.modelMessages);
     expect(serialized).toContain(Buffer.from("PDF-MOI").toString("base64"));
+    expect(serialized).toContain(Buffer.from("PDF-GAN-DAY").toString("base64"));
     expect(serialized).not.toContain(Buffer.from("PDF-CU").toString("base64"));
   });
 

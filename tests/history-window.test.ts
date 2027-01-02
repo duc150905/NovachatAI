@@ -107,12 +107,15 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
       assistantText("a0", "trả lời 0"),
       userWithImage("u1", "ảnh giữa", 600),
       assistantText("a1", "trả lời 1"),
-      userWithImage("u2", "ảnh mới", 600),
+      userWithImage("u2", "ảnh gần đây", 600),
+      assistantText("a2", "trả lời 2"),
+      userWithImage("u3", "ảnh mới", 600),
     ];
-    // Trần tệp cũ chỉ đủ cho MỘT ảnh cũ — ảnh vừa gửi không tính vào đó.
+    // Trần tệp cũ chỉ đủ cho MỘT ảnh. Ảnh vừa gửi và ảnh ngay trước nó không tính vào đó.
     const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 600 });
 
-    expect(fileCount(windowed[4])).toBe(1); // mới nhất — giữ
+    expect(fileCount(windowed[6])).toBe(1); // mới nhất — giữ
+    expect(fileCount(windowed[4])).toBe(1); // tin gần nhất có tệp — giữ
     expect(fileCount(windowed[2])).toBe(1); // vừa đủ trần — giữ
     expect(fileCount(windowed[0])).toBe(0); // cũ nhất — bỏ
   });
@@ -152,6 +155,67 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
     expect(fileCount(windowed[0])).toBe(1);
   });
 
+  /**
+   * Trần 4MB từng áp cho cả tin vừa xong: gửi 15MB tệp, hỏi được một câu, câu thứ
+   * hai model mất hết tệp dù màn hình vẫn hiện chúng.
+   */
+  it("hỏi tiếp không kèm tệp: tin gần nhất có tệp giữ đủ tệp, dù vượt trần tệp cũ", () => {
+    const messages = [
+      userWithImage("u0", "ảnh nhẹ lúc đầu", 900),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "pdf nặng", 4500),
+      assistantText("a1", "trả lời 1"),
+      userText("u2", "trang 3 nói gì"),
+      assistantText("a2", "trả lời 2"),
+      userText("u3", "còn trang 4"),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 15_000 });
+
+    expect(fileCount(windowed[2])).toBe(1);
+    // Tệp nặng không tiêu vào trần của các tin cũ hơn nó.
+    expect(fileCount(windowed[0])).toBe(1);
+  });
+
+  it("gửi thêm tệp mới: tin có tệp ngay trước vẫn đủ tệp khi cả hai vừa trần một lượt", () => {
+    const messages = [
+      userWithImage("u0", "pdf nặng", 4500),
+      assistantText("a0", "trả lời"),
+      userWithImage("u1", "so với ảnh này", 10_500),
+    ];
+    const limits = { maxAttachmentBytes: 1000, maxTotalBytes: 15_000 };
+    expect(fileCount(applyHistoryWindow(messages, limits)[0])).toBe(1);
+
+    messages[2] = userWithImage("u1", "so với ảnh này", 10_503);
+    expect(fileCount(applyHistoryWindow(messages, limits)[0])).toBe(0);
+  });
+
+  it("tin có tệp gần nhất chiếm gần hết trần một lượt thì các tin cũ hơn chỉ còn phần thừa", () => {
+    const messages = [
+      userWithImage("u0", "ảnh cũ", 900),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "pdf nặng", 14_400),
+      assistantText("a1", "trả lời 1"),
+      userText("u2", "hỏi tiếp"),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 15_000 });
+
+    expect(fileCount(windowed[2])).toBe(1);
+    expect(fileCount(windowed[0])).toBe(0);
+  });
+
+  it("tin gần nhất có tệp không vừa thì các tin cũ hơn cũng bỏ, dù nhẹ", () => {
+    const messages = [
+      userWithImage("u0", "ảnh nhẹ", 300),
+      assistantText("a0", "trả lời 0"),
+      userWithImage("u1", "pdf nặng", 9000),
+      assistantText("a1", "trả lời 1"),
+      userWithImage("u2", "tệp mới", 9000),
+    ];
+    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 1000, maxTotalBytes: 15_000 });
+
+    expect(windowed.map(fileCount)).toEqual([0, 0, 0, 0, 1]);
+  });
+
   it("tổng cũ + mới không vượt trần một lượt, kể cả khi trần tệp cũ còn chỗ", () => {
     const messages = [
       userWithImage("u0", "ảnh cũ nặng", 900),
@@ -168,17 +232,23 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
     expect(fileCount(windowed[0])).toBe(0);
   });
 
-  it("mặc định: tệp cũ có 4MB riêng, tổng không quá 15MB", () => {
+  it("mặc định: tin gần nhất có tệp giữ tới 15MB, các tin cũ hơn có 4MB riêng", () => {
     const MB = 1024 * 1024;
-    const messages = [
-      userWithImage("u0", "pdf lúc nãy", 3.5 * MB),
-      assistantText("a0", "trả lời 0"),
-      userWithImage("u1", "ảnh mới 1MB", 1 * MB),
-    ];
-    expect(fileCount(applyHistoryWindow(messages)[0])).toBe(1);
+    const counts = (older: number, recent: number) =>
+      applyHistoryWindow([
+        userWithImage("u0", "tệp cũ", older * MB),
+        assistantText("a0", "trả lời 0"),
+        userWithImage("u1", "tệp gần nhất", recent * MB),
+        assistantText("a1", "trả lời 1"),
+        userText("u2", "hỏi tiếp"),
+      ])
+        .map(fileCount)
+        .filter((_, i) => i % 2 === 0);
 
-    messages[2] = userWithImage("u1", "ảnh mới 12MB", 12 * MB);
-    expect(fileCount(applyHistoryWindow(messages)[0])).toBe(0);
+    expect(counts(3.75, 11.25)).toEqual([1, 1, 0]);
+    expect(counts(3.75, 12)).toEqual([0, 1, 0]);
+    expect(counts(4.5, 4.5)).toEqual([0, 1, 0]);
+    expect(counts(3, 15.75)).toEqual([0, 0, 0]);
   });
 
   /**
@@ -192,7 +262,7 @@ describe("applyHistoryWindow — trần dung lượng đính kèm", () => {
       assistantText("a0", "trả lời"),
       userText("u1", "câu hỏi mới"),
     ] as UIMessage[];
-    const windowed = applyHistoryWindow(messages, { maxAttachmentBytes: 100 });
+    const windowed = applyHistoryWindow(messages, { maxTotalBytes: 100 });
 
     expect(fileCount(windowed[0])).toBe(0);
     expect(windowed[0].parts.length).toBeGreaterThan(0);
@@ -256,12 +326,15 @@ describe("applyHistoryWindow — đính kèm trên Storage", () => {
       assistantText("a0", "xong"),
       storedImage("u1", pathFor(1)),
       assistantText("a1", "xong"),
-      userText("u2", "câu hỏi mới, không kèm gì"),
+      storedImage("u2", pathFor(2)),
+      assistantText("a2", "xong"),
+      userText("u3", "câu hỏi mới, không kèm gì"),
     ];
 
     const sizes = new Map([
       [pathFor(0), 3_000_000],
       [pathFor(1), 3_000_000],
+      [pathFor(2), 3_000_000],
     ]);
 
     const windowed = applyHistoryWindow(messages, {
@@ -269,7 +342,9 @@ describe("applyHistoryWindow — đính kèm trên Storage", () => {
       attachmentSizes: sizes,
     });
 
-    // Hai tệp 3MB không thể cùng nằm dưới trần 4MB — một cái phải rụng.
+    // Tệp gần nhất được giữ riêng. Hai tệp 3MB còn lại không thể cùng nằm dưới trần
+    // 4MB — một cái phải rụng.
+    expect(fileCount(windowed[4])).toBe(1);
     expect(fileCount(windowed[2])).toBe(1);
     expect(fileCount(windowed[0])).toBe(0);
   });
