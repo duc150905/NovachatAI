@@ -530,8 +530,6 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 
 - **Máy chủ thật**: cấu hình đã viết và diễn tập, chưa có VPS để chạy.
 - **Credit và thanh toán thử**: là các bước tiếp theo, giờ mới có hạn mức miễn phí cho Nova.
-- **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được giới hạn
-  mỗi người.
 - **Tách Supabase**: hiện dùng chung một project cho cả thử nghiệm lẫn chạy thật.
 - **Sao lưu database và cảnh báo khi app sập.**
 
