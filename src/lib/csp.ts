@@ -28,6 +28,8 @@ export function buildCsp(
     `img-src 'self' blob: data: ${supabase}`,
     // Trình duyệt gọi thẳng Supabase để đăng nhập và nạp tệp.
     `connect-src 'self' ${supabase}${isDev ? " ws:" : ""}`,
+    // Ô CAPTCHA của Cloudflare chạy trong một khung riêng (`components/auth/captcha.tsx`).
+    "frame-src https://challenges.cloudflare.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -156,6 +156,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 ## 5. Tài khoản
 
 - Đăng ký, đăng nhập bằng email hoặc Google. Mật khẩu tối thiểu 6 ký tự.
+- CAPTCHA (Cloudflare Turnstile) ở đăng nhập, đăng ký, quên và đổi mật khẩu. Chỉ có khi đã đặt khoá.
 - Đăng ký bằng email thì có thư xác nhận. Bấm link trong thư, tab đang chờ cũng tự vào chat.
 - Link trong thư mở ở máy nào cũng được. Link hỏng thì trang đăng nhập nói lý do.
 - Xác thực 2 lớp, tự bật ở trang tài khoản: sau mật khẩu hoặc Google phải nhập thêm mã 6 số trên điện thoại.
@@ -168,6 +169,7 @@ Code: [(auth)/actions.ts](<../src/app/(auth)/actions.ts>),
 [auth/callback/route.ts](../src/app/auth/callback/route.ts) (Google),
 [auth/confirm/route.ts](../src/app/auth/confirm/route.ts) (link trong thư),
 [two-factor.ts](../src/lib/two-factor.ts) (xác thực 2 lớp),
+[captcha.tsx](../src/components/auth/captcha.tsx) (CAPTCHA),
 [account-settings.tsx](../src/components/account/account-settings.tsx)
 
 ## 6. Chat với AI
@@ -448,6 +450,7 @@ quyền cao hơn RLS, nên lớp kiểm tra trong code là bắt buộc. Riêng 
 | Lệnh độc cài trong trang web | Đánh dấu là không đáng tin, AI không có công cụ để bị lợi dụng |
 | Dò email qua quên mật khẩu | Luôn trả cùng một câu |
 | Dò mật khẩu | Giới hạn số lần theo IP và theo email |
+| Tạo tài khoản hàng loạt | CAPTCHA: trình duyệt xin mã của Cloudflare, Supabase kiểm mã. Cách bật: [deploy-lan-dau.md](deploy-lan-dau.md) |
 | Gửi dồn để vượt giới hạn mỗi phút | Kiểm tra và cộng trong một câu SQL |
 | Gửi dữ liệu nhỏ giọt để giữ kết nối | Nginx ngắt sau 15 giây không nhận thêm dữ liệu |
 | Giả IP | Nginx ghi đè bằng IP thật |

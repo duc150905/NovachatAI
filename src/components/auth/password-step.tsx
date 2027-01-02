@@ -24,6 +24,7 @@ interface PasswordStepProps {
   isPending: boolean;
   /** Vừa đăng ký xong và đang chờ người dùng bấm link trong email. */
   awaitingEmailVerification: boolean;
+  captcha: React.ReactNode;
   onPasswordChange: (value: string) => void;
   onConfirmPasswordChange: (value: string) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -41,6 +42,7 @@ export default function PasswordStep({
   successMessage,
   isPending,
   awaitingEmailVerification,
+  captcha,
   onPasswordChange,
   onConfirmPasswordChange,
   onSubmit,
@@ -141,6 +143,8 @@ export default function PasswordStep({
             </div>
           </div>
         </div>
+
+        {captcha}
 
         {error && (
           <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-400 text-center">

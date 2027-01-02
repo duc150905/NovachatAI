@@ -33,9 +33,12 @@ ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
 # Có giá trị mặc định vì `src/lib/site.ts` dùng `??`: một chuỗi RỖNG không bị
 # coi là "chưa đặt", và địa chỉ rỗng làm hỏng toàn bộ thẻ Open Graph.
 ARG NEXT_PUBLIC_SITE_URL=http://localhost:8080
+# Rỗng là không có ô CAPTCHA.
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL \
     NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY \
     NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
+    NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY \
     NEXT_TELEMETRY_DISABLED=1
 
 # `src/db/index.ts` ném lỗi ngay khi thiếu DATABASE_URL, và `next build` có nạp

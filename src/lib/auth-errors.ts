@@ -36,6 +36,7 @@ const MESSAGES: Record<string, string> = {
   mfa_factor_not_found: "Mã QR này không còn dùng được. Hãy bấm bật lại để lấy mã mới.",
   insufficient_aal: "Hãy nhập mã xác thực 2 lớp trước.",
   email_address_invalid: "Địa chỉ email không hợp lệ.",
+  captcha_failed: "Chưa xác nhận được bạn là người thật. Hãy tải lại trang rồi thử lại.",
 };
 
 /**

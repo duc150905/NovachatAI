@@ -85,6 +85,26 @@ Vào Supabase Dashboard → Authentication:
 
 Không cần sửa gì bên Google Cloud: Google trả người dùng về Supabase, không về app.
 
+### Bật CAPTCHA
+
+Phải làm **đúng thứ tự**. Bật ở Supabase là mọi nơi đang dùng project này đều bị đòi mã ngay,
+kể cả `localhost`. Nơi nào chưa có site key thì không đăng nhập bằng mật khẩu được.
+
+1. **Cloudflare Dashboard → Turnstile → Add widget**. Chế độ **Managed**. Hostname thêm đủ
+   `novachat-ai.tech` và `localhost`. Tạo xong có hai khoá: **Site Key** (công khai) và
+   **Secret Key** (bí mật).
+2. **Đặt Site Key ở mọi nơi build app**, với tên `NEXT_PUBLIC_TURNSTILE_SITE_KEY`:
+   - Máy mình: thêm vào `.env.local`, rồi chạy lại dev server.
+   - GitHub: **Settings → Secrets and variables → Actions → Variables**. Khoá nằm trong image,
+     nên phải có image mới và deploy lại.
+3. **Mở trang đăng nhập ở từng nơi**, tới bước mật khẩu, thấy ô Cloudflare hiện dấu tích.
+4. **Supabase → Authentication → Bot and Abuse Protection → Enable CAPTCHA protection**: chọn Turnstile,
+   dán Secret Key, lưu. Secret Key chỉ nằm ở đây, không vào `.env` hay GitHub.
+5. **Giữ nguyên trang Supabase đó**, mở cửa sổ ẩn danh rồi thử đăng nhập. Không được thì tắt công
+   tắc vừa bật, mọi thứ trở lại như cũ.
+
+Đăng nhập Google không đi qua CAPTCHA. Muốn bỏ CAPTCHA thì tắt ở Supabase **trước**, gỡ site key sau.
+
 ## 5. Tạo tệp khoá trên máy chủ
 
 Đăng nhập bằng `ssh deploy@<IP>`, rồi:
