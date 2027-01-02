@@ -10,6 +10,7 @@ import {
   type UIMessage,
 } from "ai";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { MAX_MESSAGE_CHARS } from "@/lib/message-limits";
 import { db } from "@/db";
 import { chats, messages as dbMessages, userSettings } from "@/db/schema";
@@ -223,12 +224,8 @@ export async function POST(req: Request) {
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const user = await getSignedInUser(supabase);
+    if (!user) {
       return new Response("Unauthorized", { status: 401 });
     }
     userId = user.id;

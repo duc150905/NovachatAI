@@ -31,6 +31,10 @@ const MESSAGES: Record<string, string> = {
   validation_failed: "Thông tin nhập vào chưa hợp lệ. Hãy kiểm tra lại email và mật khẩu.",
   user_not_found: "Không tìm thấy tài khoản nào với email này.",
   signup_disabled: "Hiện chưa mở đăng ký tài khoản mới.",
+  mfa_verification_failed: "Mã không đúng. Hãy thử lại với mã mới nhất trong ứng dụng.",
+  mfa_challenge_expired: "Mã đã hết hạn. Hãy nhập mã mới nhất trong ứng dụng.",
+  mfa_factor_not_found: "Mã QR này không còn dùng được. Hãy bấm bật lại để lấy mã mới.",
+  insufficient_aal: "Hãy nhập mã xác thực 2 lớp trước.",
   email_address_invalid: "Địa chỉ email không hợp lệ.",
 };
 

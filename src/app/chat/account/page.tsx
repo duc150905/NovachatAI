@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser, verifiedFactor } from "@/lib/two-factor";
 import AccountSettings from "@/components/account/account-settings";
 import { getCustomInstructions } from "@/app/chat/settings-actions";
 import { getNovaUsage } from "@/app/chat/nova-usage-actions";
@@ -21,9 +22,7 @@ import { getNovaUsage } from "@/app/chat/nova-usage-actions";
  */
 export default async function AccountPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
 
   // Guard ở session.ts đã chặn rồi; nhánh này là lưới đỡ cho trường hợp phiên
   // hết hạn đúng giữa lúc tải trang, và để TypeScript biết user khác null.
@@ -45,6 +44,7 @@ export default async function AccountPage() {
     <AccountSettings
       email={user.email}
       hasPassword={hasPassword}
+      twoFactorEnabled={verifiedFactor(user) !== null}
       initialCustomInstructions={customInstructions}
       novaUsage={novaUsage}
     />

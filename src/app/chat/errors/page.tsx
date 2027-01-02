@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { isOwner } from "@/lib/owner";
 import { getErrorLogEntries, markErrorsSeen } from "../error-log-actions";
 
@@ -21,9 +22,7 @@ const formatTime = (date: Date) =>
 
 export default async function ErrorLogPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
 
   if (!isOwner(user?.id)) notFound();
 

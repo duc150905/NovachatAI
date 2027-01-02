@@ -5,10 +5,10 @@ import { attachmentHref } from "./attachment-source";
 import { ATTACHMENTS_BUCKET, buildAttachmentPath } from "./storage-paths";
 import { reportError } from "./report-error";
 
-/** Hết mức 50 MB trong 24 giờ. Lớp riêng vì đây là chuyện bình thường, không phải lỗi cần ghi. */
+/** Tệp này làm vượt mức 50 MB trong 24 giờ. Lớp riêng vì đây là chuyện bình thường, không phải lỗi cần ghi. */
 export class UploadQuotaError extends Error {
   constructor() {
-    super("Bạn đã tải lên tối đa 50 MB trong 24 giờ qua. Hãy thử lại sau.");
+    super("Tệp này làm bạn vượt mức 50 MB trong 24 giờ. Hãy thử tệp nhỏ hơn, hoặc thử lại sau.");
   }
 }
 
