@@ -22,6 +22,11 @@ async function attemptBlocked(email: string | null): Promise<string | null> {
   return decision.allowed ? null : authAttemptBlockedMessage(decision.retryAfterMinutes);
 }
 
+/** Mã của ô kiểm tra người thật. App chỉ chuyển đi, Supabase mới là bên kiểm. */
+function captchaTokenOf(formData: FormData): string | undefined {
+  return (formData.get("captchaToken") as string | null) ?? undefined;
+}
+
 // Đăng nhập bằng Email/Password.
 // KHÔNG nhận tham số `prevState`: project không dùng `useActionState`, hai chỗ
 // gọi đều truyền `null` cứng và thân hàm chưa bao giờ đọc tới nó.
@@ -41,6 +46,7 @@ export async function login(formData: FormData) {
   const { error } = await supabase.auth.signInWithPassword({
     email,
     password,
+    options: { captchaToken: captchaTokenOf(formData) },
   });
 
   if (error) {
@@ -86,6 +92,7 @@ export async function signup(formData: FormData) {
     options: {
       // Chuyển hướng người dùng về trang callback của ứng dụng Next.js để xử lý session
       emailRedirectTo: `${origin}/auth/callback?type=signup`,
+      captchaToken: captchaTokenOf(formData),
     },
   });
 
@@ -146,7 +153,7 @@ export async function signInWithOAuthAction(provider: "google", origin: string) 
 }
 
 // Gửi email đặt lại mật khẩu
-export async function requestPasswordReset(email: string, origin: string) {
+export async function requestPasswordReset(email: string, origin: string, captchaToken?: string) {
   // Báo bị chặn KHÔNG làm lộ email có tồn tại hay không: rổ đếm theo IP và theo
   // chuỗi email người gửi gõ vào, có tài khoản hay không đều như nhau.
   const blocked = await attemptBlocked(email);
@@ -157,7 +164,11 @@ export async function requestPasswordReset(email: string, origin: string) {
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     // `type=recovery` để callback biết đưa về trang đặt mật khẩu mới thay vì /chat.
     redirectTo: `${origin}/auth/callback?type=recovery&next=/reset-password`,
+    captchaToken,
   });
+
+  // Supabase kiểm CAPTCHA trước khi xem tới email, nên câu này không lộ gì.
+  if (error?.code === "captcha_failed") return { error: authErrorMessage(error) };
 
   // CỐ TÌNH không phân biệt email có tồn tại hay không, kể cả khi Supabase báo
   // lỗi: trả lời khác nhau sẽ biến ô này thành công cụ dò xem ai đã đăng ký tài
@@ -188,7 +199,12 @@ export async function requestPasswordReset(email: string, origin: string) {
  * Người bật xác thực 2 lớp phải nhập thêm `code`: phiên mới đó chỉ qua một lớp, và
  * Supabase không cho phiên như vậy đổi mật khẩu.
  */
-export async function changePassword(currentPassword: string, newPassword: string, code?: string) {
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  code?: string,
+  captchaToken?: string
+) {
   return loggedAction("auth/đổi mật khẩu", async () => {
     if (newPassword.length < 6) {
       return { error: "Mật khẩu mới phải có ít nhất 6 ký tự." };
@@ -212,10 +228,13 @@ export async function changePassword(currentPassword: string, newPassword: strin
     const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
       email: user.email,
       password: currentPassword,
+      options: { captchaToken },
     });
 
     if (wrongCurrent) {
-      return { error: "Mật khẩu hiện tại không đúng." };
+      return {
+        error: wrongCurrent.code === "captcha_failed" ? authErrorMessage(wrongCurrent) : "Mật khẩu hiện tại không đúng.",
+      };
     }
 
     if (factor) {

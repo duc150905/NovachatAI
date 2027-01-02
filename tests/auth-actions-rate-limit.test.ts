@@ -101,3 +101,36 @@ describe("trần lượt thử của phần đăng nhập", () => {
     expect(await login(form({ email: "an@vi.du", password: "dung" }))).toEqual({ success: true });
   });
 });
+
+/** Supabase là bên kiểm mã CAPTCHA, app chỉ chuyển mã đi. */
+describe("mã CAPTCHA", () => {
+  const withToken = expect.objectContaining({ options: expect.objectContaining({ captchaToken: "ma-1" }) });
+
+  it("được chuyển tới Supabase ở cả bốn thao tác", async () => {
+    const { login, signup, requestPasswordReset, changePassword } = await actions();
+    await login(form({ email: "an@vi.du", password: "x", captchaToken: "ma-1" }));
+    expect(auth.signInWithPassword).toHaveBeenLastCalledWith(withToken);
+
+    await signup(form({ email: "an@vi.du", password: "matkhau", confirmPassword: "matkhau", captchaToken: "ma-1" }));
+    expect(auth.signUp).toHaveBeenLastCalledWith(withToken);
+
+    await requestPasswordReset("an@vi.du", "http://localhost:3000", "ma-1");
+    expect(auth.resetPasswordForEmail).toHaveBeenLastCalledWith("an@vi.du", expect.objectContaining({ captchaToken: "ma-1" }));
+
+    auth.signInWithPassword.mockClear();
+    await changePassword("cu", "matkhaumoi", undefined, "ma-1");
+    expect(auth.signInWithPassword).toHaveBeenLastCalledWith(withToken);
+  });
+
+  it("bị từ chối thì nói đúng lý do, không nói sai mật khẩu hay đã gửi thư", async () => {
+    const error = { code: "captcha_failed", message: "captcha protection: request disallowed" };
+    auth.signInWithPassword.mockResolvedValue({ error });
+    auth.resetPasswordForEmail.mockResolvedValue({ error });
+    const { login, requestPasswordReset, changePassword } = await actions();
+
+    const refused = { error: expect.stringContaining("người thật") };
+    expect(await login(form({ email: "an@vi.du", password: "x" }))).toEqual(refused);
+    expect(await changePassword("cu", "matkhaumoi")).toEqual(refused);
+    expect(await requestPasswordReset("an@vi.du", "http://localhost:3000")).toEqual(refused);
+  });
+});

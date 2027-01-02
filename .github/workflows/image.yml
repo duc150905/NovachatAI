@@ -51,12 +51,13 @@ jobs:
       packages: write
     env:
       TAG: ${{ github.sha }}-${{ matrix.arch }}
-      # Ba giá trị này được Next dán vào mã chạy trên trình duyệt, nên vốn công
+      # Các giá trị này được Next dán vào mã chạy trên trình duyệt, nên vốn công
       # khai và phải có ngay lúc build. Khoá bí mật KHÔNG đi qua đây: chúng chỉ
       # nằm trong tệp env trên máy chủ.
       SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
       SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
       SITE_URL: https://novachat-ai.tech
+      TURNSTILE_SITE_KEY: ${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
 
     steps:
       - uses: actions/checkout@v4
@@ -76,6 +77,7 @@ jobs:
             --build-arg NEXT_PUBLIC_SUPABASE_URL="${SUPABASE_URL:-http://localhost:54321}" \
             --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-ci-placeholder-anon-key}" \
             --build-arg NEXT_PUBLIC_SITE_URL="$SITE_URL" \
+            --build-arg NEXT_PUBLIC_TURNSTILE_SITE_KEY="$TURNSTILE_SITE_KEY" \
             --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
             -t "$IMAGE:$TAG" .

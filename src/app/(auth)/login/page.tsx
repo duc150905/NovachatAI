@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { login, signup, signInWithOAuthAction, requestPasswordReset } from "../actions";
+import Captcha, { type CaptchaHandle } from "@/components/auth/captcha";
 import AuthStatusCard from "@/components/auth/auth-status-card";
 import AuthBackdrop, { AUTH_CARD } from "@/components/auth/auth-backdrop";
 import CornerMarks from "@/components/ui/corner-marks";
@@ -29,6 +30,7 @@ export default function LoginPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isPendingAction, startTransition] = useTransition();
+  const captchaRef = useRef<CaptchaHandle>(null);
   // Bị đưa về đây vì một link hỏng: nói lý do ở bước đầu, tới khi có lỗi mới hơn.
   const linkError = loginLinkErrorMessage(useSearchParam("error"));
 
@@ -64,19 +66,27 @@ export default function LoginPage() {
       return;
     }
 
+    if (isRegistering && password !== confirmPassword) {
+      setError("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+    const captcha = captchaRef.current?.check();
+    if (captcha?.problem) {
+      setError(captcha.problem);
+      return;
+    }
+
     const formData = new FormData();
     formData.append("email", email);
     formData.append("password", password);
+    if (captcha?.token) formData.append("captchaToken", captcha.token);
 
     startTransition(async () => {
       if (isRegistering) {
-        if (password !== confirmPassword) {
-          setError("Mật khẩu xác nhận không khớp.");
-          return;
-        }
         formData.append("confirmPassword", confirmPassword);
 
         const res = await signup(formData);
+        captchaRef.current?.reset();
         if (res?.error) {
           setError(res.error);
           setSuccessMessage(null);
@@ -93,6 +103,7 @@ export default function LoginPage() {
         }
       } else {
         const res = await login(formData);
+        captchaRef.current?.reset();
         if (res?.error) {
           setError(res.error);
         } else if (res?.success) {
@@ -105,11 +116,17 @@ export default function LoginPage() {
 
   // Gửi email đặt lại mật khẩu. Email đã nhập ở bước trước nên không hỏi lại.
   const handleForgotPassword = () => {
+    const captcha = captchaRef.current?.check();
+    if (captcha?.problem) {
+      setError(captcha.problem);
+      return;
+    }
     setError(null);
     startTransition(async () => {
-      const res = await requestPasswordReset(email, window.location.origin);
-      // Lỗi duy nhất server trả về là "thử quá nhiều lần". Còn lại luôn coi như
-      // thành công — xem ghi chú chống dò email trong actions.ts.
+      const res = await requestPasswordReset(email, window.location.origin, captcha?.token);
+      captchaRef.current?.reset();
+      // Server chỉ báo lỗi khi thử quá nhiều lần hoặc không qua CAPTCHA. Còn lại luôn
+      // coi như thành công — xem ghi chú chống dò email trong actions.ts.
       if (res.error) {
         setError(res.error);
         return;
@@ -204,6 +221,8 @@ export default function LoginPage() {
               successMessage={successMessage}
               isPending={isPendingAction}
               awaitingEmailVerification={awaitingEmailVerification}
+              // Bước này luôn có trong DOM, nên phải đợi tới lượt nó mới tải CAPTCHA.
+              captcha={step === "password" && <Captcha ref={captchaRef} theme="dark" />}
               onPasswordChange={setPassword}
               onConfirmPasswordChange={setConfirmPassword}
               onSubmit={handlePasswordSubmit}

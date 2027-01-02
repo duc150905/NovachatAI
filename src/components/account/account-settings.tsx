@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { ArrowLeft, Gauge, KeyRound, Link2, Loader2, Sparkles, Trash2, UserX } from "lucide-react";
 import { changePassword } from "@/app/(auth)/actions";
@@ -9,6 +9,7 @@ import { saveCustomInstructions } from "@/app/chat/settings-actions";
 import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/system-prompt";
 import type { NovaUsageView } from "@/app/chat/nova-usage-actions";
 import TwoFactorSection from "@/components/account/two-factor-section";
+import Captcha, { type CaptchaHandle } from "@/components/auth/captcha";
 import NovaUsageBar from "@/components/nova-usage-bar";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
@@ -51,6 +52,7 @@ export default function AccountSettings({
   const [newPassword, setNewPassword] = useState("");
   const [code, setCode] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
+  const captchaRef = useRef<CaptchaHandle>(null);
 
   // Bản đã LƯU, giữ riêng khỏi nội dung đang gõ. Không có nó thì không biết
   // được người dùng có thay đổi gì chưa, và nút Lưu sẽ luôn sáng — mời bấm một
@@ -66,9 +68,20 @@ export default function AccountSettings({
 
   const handleChangePassword = (e: React.FormEvent) => {
     e.preventDefault();
+    const captcha = captchaRef.current?.check();
+    if (captcha?.problem) {
+      setPasswordError(captcha.problem);
+      return;
+    }
     setPasswordError(null);
     startPasswordTransition(async () => {
-      const result = await changePassword(currentPassword, newPassword, twoFactorEnabled ? code : undefined);
+      const result = await changePassword(
+        currentPassword,
+        newPassword,
+        twoFactorEnabled ? code : undefined,
+        captcha?.token
+      );
+      captchaRef.current?.reset();
       if (result.error) {
         setPasswordError(result.error);
         setCode("");
@@ -207,6 +220,10 @@ export default function AccountSettings({
                   style={inputStyle}
                 />
               )}
+
+              {/* Supabase đòi CAPTCHA ở đây vì app kiểm mật khẩu cũ bằng cách đăng nhập lại.
+                  Chỉ tải khi thật sự đổi mật khẩu, không phải mỗi lần mở trang. */}
+              {currentPassword && <Captcha ref={captchaRef} />}
 
               {passwordError && (
                 <p className="text-[13px] text-red-400">{passwordError}</p>

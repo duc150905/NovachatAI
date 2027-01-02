@@ -164,6 +164,15 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - `changePassword` checks the old password by signing in again, which drops the session to `aal1`, and Supabase refuses a password change there. Hence the code field in that form, and `setSession` to put the old session back after a wrong code.
 - Codes pass `consumeAuthAttempt`. There are no recovery codes: the setup screen tells people to keep the secret key, which works on a new phone. Someone who lost both needs the owner to remove the factor in the dashboard.
 
+# CAPTCHA (Cloudflare Turnstile)
+
+- `src/components/auth/captcha.tsx` only fetches a token; **Supabase verifies it** (secret key lives in its dashboard, never in this repo or its env files). Verifying in the app would protect nothing, because anyone can call Supabase directly with the anon key. No `NEXT_PUBLIC_TURNSTILE_SITE_KEY` means no widget and the forms work as before.
+- Supabase demands the token on sign-up, password sign-in and recovery (read in its source, v2.201.0), not on Google sign-in, MFA, token refresh or `/auth/confirm`. `changePassword` needs it too, because it checks the old password by signing in. A new call to `signInWithPassword`, `signUp`, `signInWithOtp`, `resend` or `resetPasswordForEmail` must pass `captchaToken`, or it breaks the day the switch is on, with no test or type noticing.
+- A token works once: every submit must be followed by `reset()`, failed ones included.
+- The switch in the dashboard hits every copy of the app that uses the project, `localhost` included. Site key first everywhere, switch last: `docs/deploy-lan-dau.md`, section 4.
+- Switched on in Supabase on 2027-01-02, and password sign-in works on `localhost` with the real keys. Still unproven on a server: Supabase sends Cloudflare the IP of its caller, which there is the app's server and not the visitor (on `localhost` they are the same), and Cloudflare's docs do not say what a mismatch does. Try sign-in right after the first deploy.
+- So every branch without this code can no longer sign in with a password, and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is needed in `.env.local` and in the GitHub Actions variables.
+
 # Content-Security-Policy
 
 - `src/proxy.ts` sends the full CSP (`src/lib/csp.ts`) with a new nonce per request, on the REQUEST headers too, which is where Next reads the nonce for its own scripts. API and static paths keep the short one in `next.config.ts`.

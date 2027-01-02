@@ -30,6 +30,10 @@ describe("CSP của bản chạy thật", () => {
     expect(production["default-src"]).toEqual(["'self'"]);
   });
 
+  it("chỉ nhúng được khung của Cloudflare, nơi ô CAPTCHA chạy", () => {
+    expect(production["frame-src"]).toEqual(["https://challenges.cloudflare.com"]);
+  });
+
   it("giữ các chốt đã có từ trước", () => {
     expect(production["frame-ancestors"]).toEqual(["'none'"]);
     expect(production["base-uri"]).toEqual(["'self'"]);
