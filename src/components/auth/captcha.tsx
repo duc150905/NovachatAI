@@ -44,6 +44,10 @@ function loadTurnstile(): Promise<Turnstile> {
   return loading;
 }
 
+/** Ô ngang của Cloudflare không hẹp hơn 300px được, mà form trên điện thoại hẹp hơn thế. */
+const MIN_WIDTH = 300;
+const HEIGHT = 65;
+
 const WAITING = "Hãy đợi ô kiểm tra người thật hiện dấu tích rồi bấm lại.";
 const BROKEN =
   "Không chạy được ô kiểm tra người thật. Hãy tắt phần mềm chặn quảng cáo cho trang này rồi tải lại trang.";
@@ -67,11 +71,17 @@ export default function Captcha({ ref, theme }: { ref: Ref<CaptchaHandle>; theme
     let isGone = false;
     loadTurnstile().then(
       (turnstile) => {
-        if (isGone || !boxRef.current) return;
-        const id = turnstile.render(boxRef.current, {
+        const box = boxRef.current;
+        if (isGone || !box) return;
+        if (box.clientWidth > 0 && box.clientWidth < MIN_WIDTH) {
+          // Thu nhỏ cả ô cho vừa. Cỡ "compact" cũng vừa nhưng là một ô vuông lạc lõng.
+          const scale = box.clientWidth / MIN_WIDTH;
+          box.style.transform = `scale(${scale})`;
+          box.style.marginBottom = `${HEIGHT * (scale - 1)}px`;
+        }
+        const id = turnstile.render(box, {
           sitekey: siteKey,
-          // Cỡ co giãn không hẹp hơn 300px được, mà form trên điện thoại hẹp hơn thế.
-          size: boxRef.current.clientWidth < 300 ? "compact" : "flexible",
+          size: "flexible",
           language: "vi",
           // Màu của app do class trên <html> quyết định, không theo máy như "auto".
           theme: theme ?? (document.documentElement.classList.contains("dark") ? "dark" : "light"),
@@ -123,7 +133,7 @@ export default function Captcha({ ref, theme }: { ref: Ref<CaptchaHandle>; theme
   return (
     <div>
       {/* Giữ sẵn chỗ bằng chiều cao của ô, để form không giật khi ô hiện ra. */}
-      <div ref={boxRef} className="min-h-[65px]" />
+      <div ref={boxRef} className="origin-top-left" style={{ minHeight: HEIGHT }} />
       {isBroken && <p className="mt-1 text-xs text-red-400">{BROKEN}</p>}
     </div>
   );

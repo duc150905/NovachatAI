@@ -116,6 +116,16 @@ describe("trang đăng nhập khi có CAPTCHA", () => {
     expect((actions.signup.mock.lastCall![0] as FormData).get("captchaToken")).toBe("ma-2");
   });
 
+  it("form hẹp hơn 300px thì thu nhỏ ô cho vừa, không đổi sang ô vuông", async () => {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(270);
+    openPasswordStep();
+    await waitFor(() => expect(turnstile.render).toHaveBeenCalled());
+    width.mockRestore();
+    const [box, options] = turnstile.render.mock.lastCall!;
+    expect(options.size).toBe("flexible");
+    expect(box.style.transform).toBe("scale(0.9)");
+  });
+
   it("không đặt khoá thì không có ô kiểm tra, và đăng nhập như cũ", async () => {
     vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "");
     const { submit } = openPasswordStep();
