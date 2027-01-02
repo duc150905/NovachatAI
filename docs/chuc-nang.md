@@ -160,6 +160,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 - Đăng ký bằng email thì có thư xác nhận. Bấm link trong thư, tab đang chờ cũng tự vào chat.
 - Link trong thư mở ở máy nào cũng được. Link hỏng thì trang đăng nhập nói lý do.
 - Xác thực 2 lớp, tự bật ở trang tài khoản: sau mật khẩu hoặc Google phải nhập thêm mã 6 số trên điện thoại.
+  Mất cả điện thoại lẫn mã khoá thì nhờ chủ app gỡ trong Supabase dashboard.
 - Quên mật khẩu, đặt lại qua email. Đổi mật khẩu phải nhập đúng mật khẩu cũ.
 - Lời dặn riêng cho AI, tối đa 2.000 ký tự, áp dụng cho mọi đoạn chat.
 - Xem hạn mức Nova còn lại trong trang Tài khoản.
@@ -268,6 +269,7 @@ các đoạn đó cho AI:
   còn Gemini đọc hết.
 - Với Gemini, tệp có hình và câu hỏi về hình hay bảng vẫn đọc cả tệp. Muốn chắc chắn thì viết thêm "đọc
   cả tệp" vào câu hỏi.
+- Đôi khi vẫn tìm sót đoạn, AI nói không thấy dù tệp có. Hỏi lại bằng từ giống trong tệp, hoặc nêu số trang.
 - Kết quả chấm trên 40 câu hỏi: Nova từ 22 lên 37 câu đúng khi có RAG. Gemini được 40 khi đọc cả tệp, 39
   khi dùng RAG nhưng nhanh hơn nhiều. Chi tiết: [danh-gia-rag.md](danh-gia-rag.md).
 
@@ -526,12 +528,8 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 - **Credit và thanh toán thử**: là các bước tiếp theo, giờ mới có hạn mức miễn phí cho Nova.
 - **CAPTCHA và mức toàn app cho Nova**: cần khi mở cho người lạ, vì tạo nhiều tài khoản là né được giới hạn
   mỗi người.
-- **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.
 - **Tách Supabase**: hiện dùng chung một project cho cả thử nghiệm lẫn chạy thật.
 - **Sao lưu database và cảnh báo khi app sập.**
-- **RAG vẫn có thể tìm sót đoạn**, tuy ít hơn: khi đó AI nói không thấy dù tệp có. Biểu đồ chỉ toàn chấm rời
-  chưa được nhận ra là hình.
-- **Mất cả điện thoại lẫn mã khoá của xác thực 2 lớp** thì phải nhờ chủ app gỡ trong Supabase dashboard.
 
 ## 18. Nên đọc code theo thứ tự nào
 
