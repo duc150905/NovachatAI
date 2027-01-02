@@ -38,6 +38,12 @@ describe("câu báo hết lượt", () => {
     );
   });
 
+  it.each(["local", "local-code"] as const)("cả app hết mức Nova, đang chọn %s: không nói là người này dùng hết", (tier) => {
+    expect(notice(tier, { local: "app-daily", smart: "user-daily" })).toBe(
+      "Hôm nay cả app đã dùng hết mức Nova (tính chung với Nova Code). Đổi sang Nhanh để chat tiếp."
+    );
+  });
+
   it.each(["fast", "smart", "local", "local-code"] as const)("hết tất cả, đang chọn %s: hẹn đúng giờ mở lại", (tier) => {
     expect(notice(tier, { fast: "user-daily", smart: "user-daily", local: "user-daily" })).toBe(
       "Bạn đã dùng hết lượt của mọi mức hôm nay. Lượt mới mở lại lúc 15:00 ngày 26/12."
@@ -124,6 +130,7 @@ describe("có cho gửi lại không", () => {
     const l = limit("fast", { fast: "user-daily", smart: "app-daily" });
     expect(canSendAgain(l, "fast")).toBe(false);
     expect(canSendAgain(l, "smart")).toBe(false);
+    expect(canSendAgain(limit("local", { local: "app-daily" }), "local-code")).toBe(false);
     expect(canSendAgain(l, "local")).toBe(true);
     expect(canSendAgain(l, "local-code")).toBe(true);
   });

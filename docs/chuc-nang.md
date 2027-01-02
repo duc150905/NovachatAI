@@ -354,13 +354,14 @@ Code: [error-log.ts](../src/lib/error-log.ts), [token-count.ts](../src/lib/token
 | Mỗi người/ngày | 90 lượt | 5 lượt | 100.000 token quy đổi |
 | Chủ app/ngày | 100 lượt | 15 lượt | 100.000 token quy đổi |
 | Toàn app/giờ | 200 lượt | 12 lượt | Không có |
-| Toàn app/ngày | 800 lượt | 20 lượt | Không có |
+| Toàn app/ngày | 800 lượt | 20 lượt | 1.000.000 token quy đổi |
 
 - **Gemini tính theo lượt** vì Google giới hạn số lượt miễn phí của cả app. Đặt tiêu đề cũng tốn 1 lượt
   Nhanh.
 - **Nova tính theo token** vì tốn tiền thuê GPU. Công thức: **token đọc mới + 10 × token viết**, viết tốn
   GPU hơn đọc nhiều. Phần Nova còn nhớ từ câu trước thì không trừ. GPU tắt thì Nova quên, câu sau phải đọc
   lại cả tệp.
+- **Mức toàn app** không tính chủ app. Với Nova, mức này giữ tiền thuê GPU khi có người lập nhiều tài khoản.
 - Nova không trừ: đặt tiêu đề, tạo vector, lượt đã chuyển sang Gemini. Câu đang trả lời không bao giờ bị
   cắt vì hết token.
 - Một ngày tính theo giờ Thái Bình Dương, khớp với Google. Ở Việt Nam mở lại lúc 15:00, mùa hè là 14:00.
