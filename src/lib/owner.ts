@@ -11,7 +11,10 @@
  * quyền cho người lạ.
  */
 export function isOwner(userId: string | null | undefined): boolean {
-  const owner = process.env.RATE_LIMIT_OWNER_USER_ID?.trim();
-  if (!owner || !userId) return false;
-  return owner === userId;
+  return !!userId && userId === ownerId();
+}
+
+/** `null` khi bản triển khai này không có chủ. */
+export function ownerId(): string | null {
+  return process.env.RATE_LIMIT_OWNER_USER_ID?.trim() || null;
 }
