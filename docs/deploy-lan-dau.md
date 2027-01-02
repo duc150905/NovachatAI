@@ -98,7 +98,7 @@ kể cả `localhost`. Nơi nào chưa có site key thì không đăng nhập b�
    - GitHub: **Settings → Secrets and variables → Actions → Variables**. Khoá nằm trong image,
      nên phải có image mới và deploy lại.
 3. **Mở trang đăng nhập ở từng nơi**, tới bước mật khẩu, thấy ô Cloudflare hiện dấu tích.
-4. **Supabase → Authentication → Bot and Abuse Protection → Enable CAPTCHA protection**: chọn Turnstile,
+4. **Supabase → Authentication → Attack Protection → Enable Captcha protection**: chọn Turnstile,
    dán Secret Key, lưu. Secret Key chỉ nằm ở đây, không vào `.env` hay GitHub.
 5. **Giữ nguyên trang Supabase đó**, mở cửa sổ ẩn danh rồi thử đăng nhập. Không được thì tắt công
    tắc vừa bật, mọi thứ trở lại như cũ.
