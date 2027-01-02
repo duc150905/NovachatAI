@@ -493,8 +493,8 @@ export async function POST(req: Request) {
             // prompt mà không báo gì.
             maxTextChars: selectedModel.provider === "ollama" ? MAX_LOCAL_HISTORY_CHARS : undefined,
           }),
-          // Trần của TIN VỪA GỬI, không phải 4MB của tệp cũ: tệp cũ đã được
-          // applyHistoryWindow cắt ở trên, nên ở đây chỉ còn thứ phải tới model.
+          // Trần của CẢ LƯỢT, không phải 4MB của các tin cũ: applyHistoryWindow đã
+          // cắt ở trên, nên ở đây chỉ còn thứ phải tới model.
           MAX_TOTAL_BYTES,
           // Model tự host: Word và PDF được chuẩn bị riêng (chữ có trần, ảnh
           // đánh số, trang PDF có hình được chụp lại), và tệp quá dài thì chỉ gửi

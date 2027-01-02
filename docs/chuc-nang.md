@@ -386,7 +386,7 @@ Code: [error-log.ts](../src/lib/error-log.ts), [token-count.ts](../src/lib/token
 | Tệp mỗi người | 50 MB trong 24 giờ gần nhất, tính cuốn chiếu |
 | Số tin lịch sử gửi cho AI | Khoảng 30 tin gần nhất |
 | Tổng chữ lịch sử gửi cho AI | 120.000 ký tự, với Nova là 20.000 |
-| Tệp cũ gửi lại cho AI | 4 MB, cộng tệp mới tối đa 15 MB |
+| Tệp cũ gửi lại cho AI | Tin gần nhất có tệp: đủ tệp. Các tin cũ hơn: 4 MB. Cộng tệp mới tối đa 15 MB |
 
 ### Ngữ cảnh của Nova
 
