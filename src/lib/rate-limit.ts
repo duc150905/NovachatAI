@@ -339,7 +339,12 @@ export async function consumeSearchRewrite(userId: string, now: Date = new Date(
   const used = (key: string) => rows.find((row) => row.key === key)?.count ?? 0;
   if (used(webKeys.user) >= envInt("RATE_LIMIT_WEB_USER_DAILY", DEFAULTS.webUserDaily)) return false;
   if (used(webKeys.app) >= envInt("RATE_LIMIT_WEB_APP_DAILY", DEFAULTS.webAppDaily)) return false;
+  return consumeRewrite(userId, now);
+}
 
+/** Như trên, cho câu tìm trong tệp (`rag/rephrase.ts`). Hai loại dùng chung một trần. */
+export async function consumeRewrite(userId: string, now: Date = new Date()): Promise<boolean> {
+  const day = quotaDay(now);
   const userLimit = envInt("RATE_LIMIT_REWRITE_USER_DAILY", DEFAULTS.rewriteUserDaily);
   if (!(await tryConsume(`u:${userId}:rewrite:${day}`, 1, userLimit))) return false;
   // Chủ app không đụng tới quỹ chung, giống `checkAndConsume`.

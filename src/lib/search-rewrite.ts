@@ -1,8 +1,5 @@
-import { google } from "@ai-sdk/google";
-import { generateText, type UIMessage } from "ai";
-import { logError } from "./error-log";
-import { withTokenCount } from "./token-count";
-import { recordTokenUsage } from "./token-usage";
+import type { UIMessage } from "ai";
+import { quickText } from "./quick-text";
 
 /**
  * Câu hỏi nối tiếp ("còn hôm qua?", "nó tăng bao nhiêu?") chỉ có nghĩa khi đọc
@@ -13,12 +10,6 @@ import { recordTokenUsage } from "./token-usage";
  * Chỉ gọi khi lượt gần đây có tìm web, nên trò chuyện bình thường không chậm đi.
  */
 
-/**
- * KHÔNG dùng chung `TITLE_MODEL` (gemini-3.1-flash-lite): đo ngày 29/12/2026, model đó
- * có 10 trên 39 lượt quá 3 giây, model này 1 trên 32.
- */
-const REWRITE_MODEL = "gemini-3.5-flash-lite";
-const REWRITE_TIMEOUT_MS = 3_000;
 /** Câu dài hơn mức này thường tự đủ nghĩa. */
 const MAX_FOLLOW_UP_CHARS = 150;
 /** Lượt tìm web gần nhất được cách câu này tối đa bấy nhiêu câu trả lời. */
@@ -58,22 +49,13 @@ export async function rewriteSearchQuery({
   userId: string;
   signal?: AbortSignal;
 }): Promise<string | null> {
-  const timeout = AbortSignal.timeout(REWRITE_TIMEOUT_MS);
   const context = history
     .slice(-CONTEXT_MESSAGES)
     .map((m) => `${m.role === "user" ? "Người dùng" : "Trợ lý"}: ${textOf(m).slice(0, MAX_CONTEXT_CHARS)}`)
     .join("\n");
 
-  try {
-    let tokenWrite: Promise<void> | undefined;
-    const { text } = await generateText({
-      model: withTokenCount(google(REWRITE_MODEL), (count) => {
-        tokenWrite = recordTokenUsage({ userId, kind: "search", model: REWRITE_MODEL, ...count });
-      }),
-      maxRetries: 0,
-      temperature: 0,
-      abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      prompt: `Đọc cuộc trò chuyện rồi viết CÂU MỚI thành một câu tìm kiếm web.
+  const query = await quickText(
+    `Đọc cuộc trò chuyện rồi viết CÂU MỚI thành một câu tìm kiếm web.
 
 YÊU CẦU:
 - Câu tìm kiếm phải tự đủ nghĩa: thay "nó", "cái đó", "còn ... thì sao" bằng đúng thứ đang nói tới.
@@ -90,15 +72,8 @@ ${context}
 </tro_chuyen>
 
 CÂU MỚI: ${question.trim()}`,
-    });
-    await tokenWrite;
-
-    const query = text.trim().split("\n")[0].replace(/^["'“”]+|["'“”]+$/g, "").trim();
-    if (query.replace(/[.!]$/, "") === NO_SEARCH) return null;
-    return query && query.length <= MAX_QUERY_CHARS ? query : fallback;
-  } catch (error) {
-    // Người dùng bấm Dừng thì không phải lỗi.
-    if (!signal?.aborted) await logError("api/chat/search-rewrite", error, { userId });
-    return fallback;
-  }
+    { context: "api/chat/search-rewrite", userId, signal }
+  );
+  if (query?.replace(/[.!]$/, "") === NO_SEARCH) return null;
+  return query && query.length <= MAX_QUERY_CHARS ? query : fallback;
 }

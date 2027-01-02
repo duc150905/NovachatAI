@@ -46,6 +46,8 @@ export type DocumentSearch = {
   /** Câu hỏi ngay trước của người dùng. */
   previousQuestion?: string;
   signal?: AbortSignal;
+  /** Viết câu hỏi bằng từ khác để tìm thêm (`rephrase.ts`). Chỉ gọi khi thật sự đi tìm. */
+  rephrase?: (query: string) => Promise<string | null>;
   /**
    * Có hàm này nghĩa là model đọc được cả tệp (Gemini): chỉ dùng đoạn trích khi mọi
    * thứ đã sẵn, thiếu gì cũng gửi nguyên tệp. Hàm nhận những tệp của lượt để nạp
@@ -253,7 +255,9 @@ export async function excerptsForTurn(
     if (!ready || ready.files.length === 0) return out;
     const { files: searched, documents: indexed } = ready;
 
-    const passages = await searchDocuments(scope, indexed, searchQuery(question, search.previousQuestion), embedder, {
+    const query = searchQuery(question, search.previousQuestion);
+    const passages = await searchDocuments(scope, indexed, query, embedder, {
+      alsoSearch: await search.rephrase?.(query),
       ensured: searched.filter((file) => file.latest).map((file) => file.path),
       requireVectors: canReadWhole,
       signal,

@@ -34,6 +34,8 @@ vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
   after: () => {},
 }));
+const rephrase = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("@/lib/rag/rephrase", () => ({ rephraseForDocument: rephrase }));
 vi.mock("@/lib/rag/embed", () => ({
   geminiEmbedder: { model: "gemini-embedding-2", embed: async () => { throw new Error("không được gọi ở đây"); } },
   novaEmbedder: {
@@ -155,6 +157,20 @@ describe("POST /api/chat — tệp dài", () => {
     expect((await ask("local", [question("u1", "Phần đệm số 55 nói gì?", true)])).shown).toBe("Đây là câu trả lời.");
     await resetTables();
     expect((await ask("fast", [question("u2", "tóm tắt file này", true)])).shown).toBe("Đây là câu trả lời.");
+  });
+
+  it("viết lại câu hỏi để tìm thêm: chỉ khi Nova đi tìm trong tệp, và có trần mỗi ngày", async () => {
+    rephrase.mockClear();
+    await ask("local", [question("u1", "tóm tắt file này", true)]);
+    await ask("fast", [question("u2", "Phần đệm số 55 nói gì?", true)]);
+    expect(rephrase).not.toHaveBeenCalled();
+    await ask("local", [question("u3", "Phần đệm số 55 nói gì?", true)]);
+    expect(rephrase).toHaveBeenCalledOnce();
+
+    vi.stubEnv("RATE_LIMIT_REWRITE_USER_DAILY", "1");
+    await ask("local", [question("u4", "Phần đệm số 56 nói gì?", true)]);
+    vi.unstubAllEnvs();
+    expect(rephrase).toHaveBeenCalledOnce();
   });
 
   it.each(["local", "fast"])("bậc %s: dòng báo của câu trước không gửi lại cho model, kẻo nó bắt chước", async (tier) => {

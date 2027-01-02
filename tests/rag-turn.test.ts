@@ -106,6 +106,31 @@ describe("excerptsForTurn: câu hỏi", () => {
     expect(doc.text).toContain(SECRET);
   });
 
+  it("tìm thêm bằng câu viết lại: câu gốc không trùng chữ nào vẫn ra đúng đoạn", async () => {
+    embed.mockRejectedValue(new Error("chỉ xét từ khoá"));
+    const question = "Cún mèo đi dạo cần gì?";
+    const without = await excerptsForTurn([pdf(longPdf)], search(question));
+    expect(without.get("u/dai.pdf")?.text ?? "").not.toContain(SECRET);
+
+    const rephrase = vi.fn(async () => "Thú cưng đeo vòng cổ");
+    const doc = (await excerptsForTurn([pdf(longPdf)], search(question, { rephrase }))).get("u/dai.pdf")!;
+    expect(rephrase).toHaveBeenCalledExactlyOnceWith(question);
+    expect(doc.text).toContain(SECRET);
+  });
+
+  it("không viết lại được thì vẫn tìm bằng câu gốc", async () => {
+    const rephrase = async () => null;
+    const doc = (await excerptsForTurn([pdf(longPdf)], search("Thú cưng đeo gì?", { rephrase }))).get("u/dai.pdf")!;
+    expect(doc.text).toContain(SECRET);
+  });
+
+  it("không phải đi tìm thì không viết lại", async () => {
+    const rephrase = vi.fn(async () => null);
+    await excerptsForTurn([txt("a.txt", filler(1))], search("Phần đệm nói gì?", { rephrase }));
+    await excerptsForTurn([pdf(longPdf)], search("Tóm tắt file này", { rephrase }));
+    expect(rephrase).not.toHaveBeenCalled();
+  });
+
   it("câu trước là 'tóm tắt' thì không ghép, câu dài cũng không ghép", async () => {
     await excerptsForTurn([pdf(longPdf)], search("Vòng cổ màu gì?", { previousQuestion: "Tóm tắt file này" }));
     expect(embed.mock.lastCall![0]).toEqual(["Vòng cổ màu gì?"]);
