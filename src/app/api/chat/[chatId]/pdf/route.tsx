@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { chats, messages as dbMessages } from "@/db/schema";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { registerPdfFonts } from "@/lib/pdf/fonts";
 import { ChatDocument, PDF_TIMEZONE } from "@/lib/pdf/chat-document";
 import {
@@ -77,12 +78,8 @@ export async function GET(
   try {
     const { chatId } = await params;
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const user = await getSignedInUser(supabase);
+    if (!user) {
       return new Response("Unauthorized", { status: 401 });
     }
     userId = user.id;

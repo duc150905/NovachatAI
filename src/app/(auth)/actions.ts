@@ -9,6 +9,7 @@ import { logError } from "@/lib/error-log";
 import { loggedAction } from "@/lib/logged-action";
 import { authAttemptBlockedMessage, consumeAuthAttempt } from "@/lib/auth-attempt-gate";
 import { clientIp } from "@/lib/client-ip";
+import { getSignedInUser, verifiedFactor } from "@/lib/two-factor";
 
 /**
  * Ghi một lượt thử trước khi gọi Supabase; hết lượt thì trả câu báo lỗi.
@@ -183,26 +184,31 @@ export async function requestPasswordReset(email: string, origin: string) {
  * Kiểm bằng cách đăng nhập lại với mật khẩu cũ. Việc đó tạo một phiên mới cho
  * chính người đó — vô hại, và là cách duy nhất xác minh được mật khẩu qua API
  * công khai của Supabase.
+ *
+ * Người bật xác thực 2 lớp phải nhập thêm `code`: phiên mới đó chỉ qua một lớp, và
+ * Supabase không cho phiên như vậy đổi mật khẩu.
  */
-export async function changePassword(currentPassword: string, newPassword: string) {
+export async function changePassword(currentPassword: string, newPassword: string, code?: string) {
   return loggedAction("auth/đổi mật khẩu", async () => {
     if (newPassword.length < 6) {
       return { error: "Mật khẩu mới phải có ít nhất 6 ký tự." };
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getSignedInUser(supabase);
     if (!user?.email) {
       return { error: "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại." };
     }
+
+    const factor = verifiedFactor(user);
+    const digits = code?.replace(/\s/g, "") ?? "";
+    if (factor && !/^\d{6}$/.test(digits)) return { error: "Mã gồm đúng 6 chữ số." };
 
     // Kẻ ngồi vào một máy đã đăng nhập sẵn không được đoán mật khẩu hiện tại mãi.
     const blocked = await attemptBlocked(user.email);
     if (blocked) return { error: blocked };
 
+    const { data: before } = factor ? await supabase.auth.getSession() : { data: { session: null } };
     const { error: wrongCurrent } = await supabase.auth.signInWithPassword({
       email: user.email,
       password: currentPassword,
@@ -210,6 +216,16 @@ export async function changePassword(currentPassword: string, newPassword: strin
 
     if (wrongCurrent) {
       return { error: "Mật khẩu hiện tại không đúng." };
+    }
+
+    if (factor) {
+      const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code: digits });
+      if (error) {
+        // Trả lại phiên cũ đã đủ hai lớp, không thì gõ sai một mã là bị đẩy ra màn
+        // hình nhập mã.
+        if (before.session) await supabase.auth.setSession(before.session);
+        return { error: authErrorMessage(error) };
+      }
     }
 
     const { error } = await supabase.auth.updateUser({ password: newPassword });
@@ -232,10 +248,7 @@ export async function updatePassword(password: string) {
 
     // Phải kiểm tra có phiên đăng nhập: nếu không, bất kỳ ai mở /reset-password
     // cũng gọi được hàm này. Link trong email mới tạo ra phiên đó.
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-
+    const user = await getSignedInUser(supabase);
     if (!user) {
       return { error: "Link đặt lại mật khẩu đã hết hạn. Hãy yêu cầu link mới." };
     }

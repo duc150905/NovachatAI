@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ThumbsDown, ThumbsUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { isOwner } from "@/lib/owner";
 import { getFeedbackEntries } from "../feedback-actions";
 import { getModelDisplayName } from "@/lib/models";
@@ -18,9 +19,7 @@ import { getModelDisplayName } from "@/lib/models";
  */
 export default async function FeedbackPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
 
   if (!isOwner(user?.id)) notFound();
 

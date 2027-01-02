@@ -10,6 +10,7 @@ import {
   type UIMessage,
 } from "ai";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { MAX_MESSAGE_CHARS } from "@/lib/message-limits";
 import { db } from "@/db";
 import { chats, messages as dbMessages, userSettings } from "@/db/schema";
@@ -22,7 +23,7 @@ import { isQuotaTier, MODEL_TIERS, toModelTier, TITLE_MODEL } from "@/lib/models
 import { hasDocument, languageModelFor, localModelMessages, pickActiveModel, wakeSelfHosted } from "@/lib/model-provider";
 import { forgetAwake } from "@/lib/model-wakeup";
 import { DEFAULT_CHAT_TITLE } from "@/lib/chat-title";
-import { checkAndConsume, consumeLocalTurn, consumeSearchRewrite, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
+import { checkAndConsume, consumeLocalTurn, consumeRewrite, consumeSearchRewrite, consumeWebSearch, type RateLimitDecision } from "@/lib/rate-limit";
 import { formatRateLimited } from "@/lib/rate-limit-notice";
 import { classifyModelError, pickModel, recordCooldown } from "@/lib/model-cooldown";
 import { applyHistoryWindow } from "@/lib/history-window";
@@ -33,6 +34,7 @@ import { isPathOwnedBy } from "@/lib/storage-paths";
 import { inlineStoredFileParts, storedObjectSizes } from "@/lib/attachment-bytes";
 import { geminiEmbedder, novaEmbedder } from "@/lib/rag/embed";
 import { indexInBackground } from "@/lib/rag/background";
+import { rephraseForDocument } from "@/lib/rag/rephrase";
 import { messageSources } from "@/lib/message-sources";
 import { needsWebSearch } from "@/lib/needs-web-search";
 import { isFollowUpToSearch, rewriteSearchQuery } from "@/lib/search-rewrite";
@@ -222,12 +224,8 @@ export async function POST(req: Request) {
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const user = await getSignedInUser(supabase);
+    if (!user) {
       return new Response("Unauthorized", { status: 401 });
     }
     userId = user.id;
@@ -505,7 +503,15 @@ export async function POST(req: Request) {
           selectedModel.provider === "ollama"
             ? {
                 forLocalModel: { question: lastUserMessageText },
-                search: { ...search, embedder: novaEmbedder },
+                search: {
+                  ...search,
+                  embedder: novaEmbedder,
+                  // Chỉ cho Nova: Gemini không thấy trong đoạn trích thì còn đọc được cả tệp.
+                  rephrase: async (query) =>
+                    (await consumeRewrite(user.id, now))
+                      ? rephraseForDocument(query, { userId: user.id, signal: req.signal })
+                      : null,
+                },
               }
             : {
                 search: {

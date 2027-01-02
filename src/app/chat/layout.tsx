@@ -4,6 +4,7 @@ import ChatShell from "@/components/chat/chat-shell";
 import ChatMenu from "@/components/chat/chat-menu";
 import { ToastProvider } from "@/components/ui/toast";
 import { createClient } from "@/lib/supabase/server";
+import { getSignedInUser } from "@/lib/two-factor";
 import { isOwner } from "@/lib/owner";
 import { redirect } from "next/navigation";
 import type { ChatSession } from "@/components/chat/sidebar-chat-item";
@@ -18,9 +19,7 @@ export default async function ChatLayout({
   // Tính ở server: biến môi trường xác định chủ app không được phép lọt xuống
   // client. Truyền xuống một boolean thì id vẫn nằm nguyên ở server.
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getSignedInUser(supabase);
   // CHỐT CHẶN THẬT của mọi trang dưới /chat.
   //
   // Trước đây việc này do `proxy.ts` làm một mình. Từ khi proxy đổi thành

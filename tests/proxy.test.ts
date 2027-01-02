@@ -117,3 +117,49 @@ describe("proxy chạy bình thường", () => {
     expect(await rows()).toHaveLength(0);
   });
 });
+
+describe("CSP gắn cho từng trang", () => {
+  const nonceOf = (csp: string | null) => csp?.match(/'nonce-([^']+)'/)?.[1];
+
+  it("Next nhận cùng một mã với trình duyệt, và mỗi lượt một mã khác", async () => {
+    // Next đọc mã từ header của REQUEST để gắn vào thẻ script. Lệch với header
+    // gửi về trình duyệt thì mọi script của app bị chặn và trang trắng.
+    const seen: (string | null)[] = [];
+    sessionImpl = async (request) => {
+      seen.push(request.headers.get("content-security-policy"));
+      return NextResponse.next({ request });
+    };
+
+    const first = await goi();
+    const second = await goi();
+
+    const firstCsp = first.headers.get("content-security-policy");
+    expect(nonceOf(firstCsp)).toBeTruthy();
+    expect(seen[0]).toBe(firstCsp);
+    expect(nonceOf(second.headers.get("content-security-policy"))).not.toBe(nonceOf(firstCsp));
+  });
+
+  it("vẫn có CSP khi Supabase hỏng", async () => {
+    sessionImpl = async () => {
+      throw new Error("hỏng");
+    };
+    expect(nonceOf((await goi()).headers.get("content-security-policy"))).toBeTruthy();
+  });
+
+  it("trang chia sẻ có CSP mà không phải chờ hỏi Supabase", async () => {
+    const session = vi.fn(async () => NextResponse.next());
+    sessionImpl = session;
+    const res = await goi("/share/abc");
+    expect(nonceOf(res.headers.get("content-security-policy"))).toBeTruthy();
+    expect(session).not.toHaveBeenCalled();
+  });
+
+  it("chạy cho trang, không chạy cho API và tệp tĩnh", async () => {
+    const { config } = await import("@/proxy");
+    const matches = (path: string) => new RegExp(`^${config.matcher[0]}$`).test(path);
+    for (const path of ["/", "/login", "/chat/abc", "/share/abc"]) expect(matches(path)).toBe(true);
+    for (const path of ["/api/chat", "/_next/static/a.js", "/robots.txt", "/icon.svg"]) {
+      expect(matches(path)).toBe(false);
+    }
+  });
+});

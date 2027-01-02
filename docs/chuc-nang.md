@@ -158,6 +158,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 - Đăng ký, đăng nhập bằng email hoặc Google. Mật khẩu tối thiểu 6 ký tự.
 - Đăng ký bằng email thì có thư xác nhận. Bấm link trong thư, tab đang chờ cũng tự vào chat.
 - Link trong thư mở ở máy nào cũng được. Link hỏng thì trang đăng nhập nói lý do.
+- Xác thực 2 lớp, tự bật ở trang tài khoản: sau mật khẩu hoặc Google phải nhập thêm mã 6 số trên điện thoại.
 - Quên mật khẩu, đặt lại qua email. Đổi mật khẩu phải nhập đúng mật khẩu cũ.
 - Lời dặn riêng cho AI, tối đa 2.000 ký tự, áp dụng cho mọi đoạn chat.
 - Xem hạn mức Nova còn lại trong trang Tài khoản.
@@ -166,6 +167,7 @@ Code: [schema.ts](../src/db/schema.ts), [migrations](../supabase/migrations)
 Code: [(auth)/actions.ts](<../src/app/(auth)/actions.ts>),
 [auth/callback/route.ts](../src/app/auth/callback/route.ts) (Google),
 [auth/confirm/route.ts](../src/app/auth/confirm/route.ts) (link trong thư),
+[two-factor.ts](../src/lib/two-factor.ts) (xác thực 2 lớp),
 [account-settings.tsx](../src/components/account/account-settings.tsx)
 
 ## 6. Chat với AI
@@ -227,7 +229,7 @@ Mỗi loại AI nhận tệp theo một cách:
 | Tệp | Gemini | Nova, Nova Code |
 |---|---|---|
 | Ảnh | Ảnh gốc | Ảnh thu nhỏ còn tối đa 1.280 px |
-| PDF | Tệp gốc | Chữ của từng trang, kèm ảnh chụp tối đa 4 trang có hình |
+| PDF | Tệp gốc | Chữ của từng trang, kèm ảnh chụp tối đa 4 trang có hình hay biểu đồ |
 | Word | Chữ và ảnh bóc ra từ tệp | Chữ và ảnh bóc ra, ảnh được đánh số |
 | TXT, MD, CSV | Nguyên văn | Nguyên văn |
 
@@ -249,6 +251,8 @@ các đoạn đó cho AI:
 1. **Cắt** chữ trong tệp thành đoạn khoảng 900 ký tự, hai đoạn cạnh nhau trùng một ít.
 2. **Tạo vector** cho từng đoạn. Vector là dãy số thể hiện nghĩa, đoạn gần nghĩa thì số gần nhau.
 3. **Tìm** bằng hai cách rồi gộp lại: gần nghĩa (vector) và trùng từ khoá (BM25).
+   Nova còn tìm thêm bằng câu hỏi được Gemini viết lại theo từ của tài liệu, ví dụ "ô sin" thành "người giúp
+   việc gia đình".
 4. **Gửi** 8 đoạn hợp nhất, kèm số trang để AI dẫn lại.
 
 | | Nova, Nova Code | Gemini |
@@ -268,7 +272,8 @@ các đoạn đó cho AI:
 
 Code: [rag/turn.ts](../src/lib/rag/turn.ts) quyết định gửi gì, [rag/chunk.ts](../src/lib/rag/chunk.ts) cắt
 đoạn, [rag/embed.ts](../src/lib/rag/embed.ts) tạo vector, [rag/store.ts](../src/lib/rag/store.ts) lưu và
-tìm, [rag/rank.ts](../src/lib/rag/rank.ts) xếp hạng, [rag/background.ts](../src/lib/rag/background.ts)
+tìm, [rag/rank.ts](../src/lib/rag/rank.ts) xếp hạng,
+[rag/rephrase.ts](../src/lib/rag/rephrase.ts) viết lại câu hỏi, [rag/background.ts](../src/lib/rag/background.ts)
 chuẩn bị ngầm cho Gemini
 
 ## 10. Quản lý, chia sẻ, xuất tệp
@@ -403,7 +408,7 @@ Tệp mới dài thì lịch sử cũ nhường chỗ, luôn giữ lượt ngay 
 | Nginx, chat | 12 lượt/phút mỗi IP, dồn thêm được 6 |
 | Nginx, phần còn lại | 20 request/giây mỗi IP, dồn thêm được 60 |
 | Nginx, kích thước gửi lên | 20 MB |
-| Đăng nhập, đăng ký, quên và đổi mật khẩu | 20 lần mỗi IP, 10 lần mỗi email, trong 15 phút |
+| Đăng nhập, đăng ký, quên và đổi mật khẩu, nhập mã 2 lớp | 20 lần mỗi IP, 10 lần mỗi email, trong 15 phút |
 | Báo lỗi ẩn danh | 20 lần/giờ mỗi IP |
 | GPU | 1 máy, 2 câu cùng lúc |
 
@@ -436,6 +441,8 @@ quyền cao hơn RLS, nên lớp kiểm tra trong code là bắt buộc. Riêng 
 | SQL injection | Truy vấn có tham số |
 | XSS (chèn mã vào trang) | Không hiển thị HTML thô từ AI |
 | CSRF (trang khác gửi lệnh thay bạn) | Next.js so địa chỉ gửi với địa chỉ server |
+| Chèn script lạ vào trang | CSP: chỉ script mang mã ngẫu nhiên của đúng lượt tải đó mới chạy |
+| Biết mật khẩu rồi đăng nhập | Xác thực 2 lớp nếu người dùng bật; chặn cả trong app lẫn RLS |
 | Nhúng trang vào web khác | CSP và `X-Frame-Options` |
 | Bắt server tải địa chỉ nội bộ (SSRF) | Không nhận địa chỉ tệp lạ từ trình duyệt |
 | Lệnh độc cài trong trang web | Đánh dấu là không đáng tin, AI không có công cụ để bị lợi dụng |
@@ -521,10 +528,9 @@ Code: [ci.yml](../.github/workflows/ci.yml), [image.yml](../.github/workflows/im
 - **Giới hạn số lần** xuất PDF/Word, tạo đoạn chat, tạo link.
 - **Tách Supabase**: hiện dùng chung một project cho cả thử nghiệm lẫn chạy thật.
 - **Sao lưu database và cảnh báo khi app sập.**
-- **CSP chặn script lạ, xác thực 2 lớp**: để sau được.
-- **RAG có thể tìm sót đoạn**: khi đó AI nói không thấy dù tệp có. Biểu đồ vẽ bằng nét (Excel xuất ra) không
-  được nhận ra là hình.
-- **Mức 50 MB không tuyệt đối**: tệp cuối có thể vượt 5 MB, tải song song thì vượt thêm vài tệp.
+- **RAG vẫn có thể tìm sót đoạn**, tuy ít hơn: khi đó AI nói không thấy dù tệp có. Biểu đồ chỉ toàn chấm rời
+  chưa được nhận ra là hình.
+- **Mất cả điện thoại lẫn mã khoá của xác thực 2 lớp** thì phải nhờ chủ app gỡ trong Supabase dashboard.
 
 ## 18. Nên đọc code theo thứ tự nào
 

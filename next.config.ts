@@ -82,21 +82,15 @@ const nextConfig: NextConfig = {
    * và trước đây nhúng được vào iframe của bất kỳ ai — tức là dựng một trang
    * giả bọc quanh nội dung thật của người dùng là chuyện dễ dàng.
    *
-   * CSP ở đây CỐ Ý chưa có `script-src`. Next chèn script khởi động nội tuyến,
-   * nên một `script-src` đúng nghĩa phải đi kèm nonce sinh theo từng request
-   * (làm trong proxy.ts, không làm được ở tệp cấu hình tĩnh này). Đặt bừa một
-   * `script-src` mà không có nonce sẽ hoặc phải mở `unsafe-inline` — tức là
-   * không bảo vệ gì — hoặc làm trắng toàn bộ ứng dụng. Bốn chỉ thị dưới đây thì
-   * không đụng gì tới việc nạp script, nên chúng an toàn tuyệt đối và vẫn đóng
-   * được những cửa thật:
+   * CSP ở đây chỉ có bốn chỉ thị không đụng tới việc nạp script, cho những đường
+   * dẫn mà `proxy.ts` không chạy qua (API, tệp tĩnh). TRANG thì nhận bản đầy đủ từ
+   * proxy, xem `src/lib/csp.ts`: bản đó cần một mã sinh theo từng request, không
+   * viết được ở tệp cấu hình tĩnh này.
    *
    *   frame-ancestors  — không ai nhúng được app vào iframe (gồm cả /share)
    *   base-uri         — chặn thẻ <base> bị chèn để đổi đích của mọi URL tương đối
    *   form-action      — form chỉ gửi được về chính origin này
    *   object-src       — không <object>/<embed>, những thứ không nơi nào cần
-   *
-   * Muốn CSP đầy đủ thì việc tiếp theo là sinh nonce trong proxy.ts rồi thêm
-   * `script-src 'self' 'nonce-...'`.
    */
   async headers() {
     return [

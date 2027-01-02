@@ -124,37 +124,48 @@ grant execute on function private.attachment_is_shared(text, timestamptz)
 -- chính là userId. So NGUYÊN MỘT ĐOẠN chứ không so tiền tố chuỗi — cùng lý do
 -- đã ghi trong src/lib/storage-paths.ts: `name like uid || '%'` sẽ nhận cả một
 -- thư mục khác chỉ tình cờ bắt đầu bằng cùng chuỗi ký tự.
+--
+-- `private.second_factor_ok()` (migration 0028): người bật xác thực 2 lớp mà mới nhập
+-- mật khẩu thì chưa được đụng tới tệp. Hàm đó phải có TRƯỚC khi chạy tệp này.
 drop policy if exists "attachments_owner_select" on storage.objects;
 create policy "attachments_owner_select" on storage.objects
   for select to authenticated
   using (
     bucket_id = 'attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (select private.second_factor_ok())
   );
 
 -- ── Mức tải lên: 50 MB trong 24 giờ gần nhất, mỗi tài khoản ────────────────
 --
 -- Phải nằm ở đây: trình duyệt nạp tệp THẲNG lên Storage, không qua server của app.
 --
--- Xét phần ĐÃ nạp, chưa biết dung lượng tệp đang tới, nên tệp cuối cùng có thể
--- vượt tối đa 5 MB, và nhiều tệp nạp song song thì vượt thêm vài tệp nữa.
+-- Storage hỏi policy này HAI lần cho mỗi tệp (đọc mã nguồn supabase/storage
+-- v1.112.1, đúng bản project này chạy, ngày 02/01/2027):
+--   1. Trước khi nhận tệp: `metadata` chưa có `size`. Hết chỗ thì từ chối luôn,
+--      khỏi nạp.
+--   2. Lúc ghi hàng thật: `metadata.size` là số byte đã nhận, không phải số người
+--      gửi khai. Lần này mới quyết định được tệp có vừa chỗ còn lại hay không.
+-- Nhiều tệp song song chỉ lọt thêm nếu xong đúng cùng vài mili giây, trước khi hàng
+-- của tệp kia được ghi.
 --
 -- `security invoker` (mặc định): người dùng vốn đọc được các hàng của chính mình
 -- qua policy SELECT ở trên, nên không cần mượn quyền của ai.
-create or replace function private.attachment_upload_allowed()
+create or replace function private.attachment_upload_allowed(new_size bigint)
 returns boolean
 language sql
 stable
 set search_path = ''
 as $$
-  select coalesce(sum((metadata->>'size')::bigint), 0) < 52428800 -- 50 MB
+  -- Chưa biết dung lượng thì coi là 1 byte: còn chỗ cho 1 byte thì cứ nạp thử.
+  select coalesce(sum((metadata->>'size')::bigint), 0) + coalesce(new_size, 1) <= 52428800 -- 50 MB
   from storage.objects
   where bucket_id = 'attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
     and created_at > now() - interval '24 hours';
 $$;
 
-grant execute on function private.attachment_upload_allowed() to authenticated;
+grant execute on function private.attachment_upload_allowed(bigint) to authenticated;
 
 drop policy if exists "attachments_owner_insert" on storage.objects;
 create policy "attachments_owner_insert" on storage.objects
@@ -162,8 +173,12 @@ create policy "attachments_owner_insert" on storage.objects
   with check (
     bucket_id = 'attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
-    and (select private.attachment_upload_allowed())
+    and (select private.second_factor_ok())
+    and private.attachment_upload_allowed((metadata->>'size')::bigint)
   );
+
+-- Bản cũ không tính tệp đang tới. Gỡ SAU policy ở trên, vì policy cũ còn dùng nó.
+drop function if exists private.attachment_upload_allowed();
 
 -- CỐ Ý KHÔNG có policy UPDATE, và dòng dưới gỡ bản cũ. App luôn tạo tệp mới với
 -- tên ngẫu nhiên, không bao giờ ghi đè. Cho ghi đè là mở lối né mức 50 MB: gieo
@@ -176,6 +191,7 @@ create policy "attachments_owner_delete" on storage.objects
   using (
     bucket_id = 'attachments'
     and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (select private.second_factor_ok())
   );
 
 -- ── Policy cho TRANG CHIA SẺ CÔNG KHAI ─────────────────────────────────────

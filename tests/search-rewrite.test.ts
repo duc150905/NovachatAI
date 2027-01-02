@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { MockLanguageModelV3 } from "ai/test";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { errorLog, tokenUsage } from "@/db/schema";
+import { rephraseForDocument } from "@/lib/rag/rephrase";
 import { isFollowUpToSearch, rewriteSearchQuery } from "@/lib/search-rewrite";
 
 const USER = "11111111-1111-1111-1111-111111111111";
@@ -109,6 +110,18 @@ describe("rewriteSearchQuery", () => {
     const started = Date.now();
     expect(await rewrite("còn hôm qua?", "còn hôm qua?")).toBe("còn hôm qua?");
     expect(Date.now() - started).toBeLessThan(4_500);
+  });
+
+  it("câu tìm trong tệp: trả dòng đã viết lại; hỏng, rỗng hoặc dài bất thường thì null", async () => {
+    model.reply = "Người giúp việc gia đình báo trước bao nhiêu ngày\nthừa";
+    const rephrase = () => rephraseForDocument("Ô sin nghỉ phải báo trước mấy ngày?", { userId: USER });
+    expect(await rephrase()).toBe("Người giúp việc gia đình báo trước bao nhiêu ngày");
+    expect(model.prompt).toContain("Ô sin nghỉ");
+    for (const reply of ["", "a".repeat(500), new Error("Gemini hỏng")]) {
+      model.reply = reply;
+      expect(await rephrase()).toBeNull();
+    }
+    expect((await testDb.select().from(errorLog)).map((row) => row.context)).toEqual(["rag/rephrase"]);
   });
 
   it("token được đếm riêng, không lẫn với câu trả lời", async () => {

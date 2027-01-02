@@ -216,13 +216,20 @@ async function semanticRank(
  *
  * `requireVectors`: ném lỗi thay vì chỉ còn từ khoá, cho model đọc được cả tệp.
  * `ensured`: đường dẫn những tệp chắc chắn phải có mặt (mặc định là mọi tệp).
+ * `alsoSearch`: cùng câu hỏi nhưng viết bằng từ khác, xếp hạng riêng rồi gộp chung.
  */
 export async function searchDocuments(
   scope: Scope,
   searched: SearchableDocument[],
   query: string,
   embedder: Embedder,
-  options: { limit?: number; ensured?: string[]; requireVectors?: boolean; signal?: AbortSignal } = {}
+  options: {
+    limit?: number;
+    ensured?: string[];
+    requireVectors?: boolean;
+    alsoSearch?: string | null;
+    signal?: AbortSignal;
+  } = {}
 ): Promise<Passage[]> {
   // Mọi đoạn của mọi tệp nối thành một danh sách, để xếp hạng chỉ bằng chỉ số.
   const passages: Passage[] = [];
@@ -236,10 +243,14 @@ export async function searchDocuments(
     return offset;
   });
 
-  const ranking = fuseRanks([
-    await semanticRank(scope, searched, offsets, query, embedder, options),
-    keywordRank(query, passages.map((passage) => passage.chunk.content)),
-  ]);
+  const texts = passages.map((passage) => passage.chunk.content);
+  const rankings = await Promise.all(
+    [query, options.alsoSearch].filter((wording) => !!wording).map(async (wording) => [
+      await semanticRank(scope, searched, offsets, wording!, embedder, options),
+      keywordRank(wording!, texts),
+    ])
+  );
+  const ranking = fuseRanks(rankings.flat());
   return pickPassages(ranking, documentOf, {
     limit: options.limit ?? SEARCH_LIMIT,
     minimum: searched.map(({ path }) =>

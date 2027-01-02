@@ -1,5 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { missingSecondFactor } from "@/lib/two-factor";
+
+const VERIFY_CODE_PATH = "/verify-code";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -41,6 +44,21 @@ export async function updateSession(request: NextRequest) {
   if (!user && request.nextUrl.pathname.startsWith("/chat")) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    return NextResponse.redirect(url);
+  }
+
+  // BẢO MẬT: đã qua mật khẩu nhưng chưa nhập mã của lớp thứ hai. Cả trang đặt mật khẩu
+  // mới cũng vậy: ai chiếm được hộp thư thì vẫn chưa có điện thoại.
+  const { pathname } = request.nextUrl;
+  if (
+    user &&
+    (["/", "/login", "/reset-password"].includes(pathname) || pathname.startsWith("/chat")) &&
+    (await missingSecondFactor(supabase, user))
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = VERIFY_CODE_PATH;
+    url.search = "";
+    if (pathname !== "/" && pathname !== "/login") url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
 

@@ -8,6 +8,7 @@ import { deleteAccount, deleteAllChatSessions } from "@/app/chat/actions";
 import { saveCustomInstructions } from "@/app/chat/settings-actions";
 import { MAX_CUSTOM_INSTRUCTIONS_LENGTH } from "@/lib/system-prompt";
 import type { NovaUsageView } from "@/app/chat/nova-usage-actions";
+import TwoFactorSection from "@/components/account/two-factor-section";
 import NovaUsageBar from "@/components/nova-usage-bar";
 import ConfirmDialog from "@/components/chat/confirm-dialog";
 import PublicLinksDialog from "@/components/chat/public-links-dialog";
@@ -24,6 +25,7 @@ interface AccountSettingsProps {
    * đúng", vì không có mật khẩu hiện tại nào cả.
    */
   hasPassword: boolean;
+  twoFactorEnabled: boolean;
   /** null = chưa đặt gì. Xem `normalizeCustomInstructions`. */
   initialCustomInstructions: string | null;
   novaUsage: NovaUsageView;
@@ -32,6 +34,7 @@ interface AccountSettingsProps {
 export default function AccountSettings({
   email,
   hasPassword,
+  twoFactorEnabled,
   initialCustomInstructions,
   novaUsage,
 }: AccountSettingsProps) {
@@ -46,6 +49,7 @@ export default function AccountSettings({
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [code, setCode] = useState("");
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   // Bản đã LƯU, giữ riêng khỏi nội dung đang gõ. Không có nó thì không biết
@@ -64,11 +68,13 @@ export default function AccountSettings({
     e.preventDefault();
     setPasswordError(null);
     startPasswordTransition(async () => {
-      const result = await changePassword(currentPassword, newPassword);
+      const result = await changePassword(currentPassword, newPassword, twoFactorEnabled ? code : undefined);
       if (result.error) {
         setPasswordError(result.error);
+        setCode("");
         return;
       }
+      setCode("");
       setCurrentPassword("");
       setNewPassword("");
       showToast(result.message ?? "Đã đổi mật khẩu.");
@@ -186,6 +192,22 @@ export default function AccountSettings({
                 style={inputStyle}
               />
 
+              {twoFactorEnabled && (
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  required
+                  maxLength={7}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="Mã 6 số trong ứng dụng xác thực"
+                  aria-label="Mã 6 số để đổi mật khẩu"
+                  className={inputClass}
+                  style={inputStyle}
+                />
+              )}
+
               {passwordError && (
                 <p className="text-[13px] text-red-400">{passwordError}</p>
               )}
@@ -207,6 +229,8 @@ export default function AccountSettings({
             </p>
           )}
         </section>
+
+        <TwoFactorSection initialEnabled={twoFactorEnabled} />
 
         {/* ── Lời dặn riêng ── */}
         <section className="space-y-3">

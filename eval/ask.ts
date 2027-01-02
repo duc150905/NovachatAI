@@ -9,6 +9,7 @@ import type { TurnFile } from "@/lib/rag/turn";
 import { buildSystemPrompt } from "@/lib/system-prompt";
 import { DOCUMENTS, readDocument } from "./documents";
 import { pagesInPrompt, type Question } from "./grade";
+import { rephraseForDocument } from "@/lib/rag/rephrase";
 import { EVAL_SCOPE } from "./search";
 
 /**
@@ -87,6 +88,9 @@ export async function buildPrompt(
           question: q.question,
           scope: EVAL_SCOPE,
           embedder,
+          rephrase: isLocal
+            ? (query: string) => rephraseForDocument(query, { userId: EVAL_SCOPE.userId })
+            : undefined,
           indexLater: isLocal ? undefined : (files) => void (notIndexed = files),
         },
       }

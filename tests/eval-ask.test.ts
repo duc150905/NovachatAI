@@ -9,6 +9,7 @@ import { closeTestDb, resetTables } from "./helpers/db";
 // Không có GPU ở đây: phần tìm đoạn tự lùi về chỉ dùng từ khoá.
 // Nạp ngầm giãn nhịp theo phút thật.
 vi.mock("node:timers/promises", () => ({ setTimeout: async () => {} }));
+vi.mock("@/lib/rag/rephrase", () => ({ rephraseForDocument: async () => null }));
 vi.mock("@/lib/rag/embed", () => ({
   geminiEmbedder: {
     model: "gemini-embedding-2",

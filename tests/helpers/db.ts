@@ -59,6 +59,10 @@ export async function ensureTestSchema() {
     CREATE SCHEMA IF NOT EXISTS auth;
     CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid
       LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
+    -- Cho migration 0028. tests/two-factor-rls.test.ts thay bằng bản có dữ liệu.
+    CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb
+      LANGUAGE sql STABLE AS $$ SELECT NULL::jsonb $$;
+    CREATE TABLE IF NOT EXISTS auth.mfa_factors (user_id uuid, status text);
     -- Bản tối giản của auth.users: chỉ cần cột id để migration 0016 gắn được
     -- khoá ngoại. Postgres thuần không có schema auth như Supabase.
     CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY);

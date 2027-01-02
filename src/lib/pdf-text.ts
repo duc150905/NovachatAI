@@ -1,6 +1,7 @@
 import { extractText, getDocumentProxy, inspectPages, renderPageAsImage } from "unpdf";
 import { capLocalDocText, cutNote } from "./local-context";
 import type { LocalDocument } from "./local-attachments";
+import { findDrawingPages } from "./pdf-drawings";
 
 /**
  * PDF cho model TỰ HOST: chữ của từng trang, cộng ảnh CHỤP của vài trang có
@@ -9,7 +10,7 @@ import type { LocalDocument } from "./local-attachments";
  *
  * Vì sao CHỤP TRANG chứ không lấy ảnh ra như với Word: ảnh trong Word là tệp
  * PNG/JPEG nằm nguyên trong zip, còn PDF là danh sách lệnh vẽ. Ảnh trong đó là
- * khối điểm ảnh thô đủ kiểu nén và hệ màu, và biểu đồ xuất từ Excel thường được
+ * khối điểm ảnh thô đủ kiểu nén và hệ màu, và nhiều biểu đồ (Matplotlib, LaTeX) được
  * VẼ bằng đường kẻ — không có ảnh nào để lấy ra cả. Chụp nguyên trang thì được
  * tất cả: ảnh, biểu đồ vẽ tay, chú thích, bố cục.
  */
@@ -49,7 +50,7 @@ const MIN_PAGES_FOR_BACKGROUND = 5;
 const MIN_MEANINGFUL_CHARS = 20;
 
 /** Câu hỏi nhắc tới hình ảnh: khi đó trang được nhắc tên sẽ được chụp, kể cả
- * khi không có ảnh nào — biểu đồ vẽ bằng đường kẻ không được tính là ảnh. */
+ * khi app không nhận ra hình nào ở đó. */
 const VISUAL_WORDS =
   /(?<!(?:tình|điển|loại|mô) )hình(?! (?:thức|thành|phạt|sự|dung))|ảnh(?! hưởng)|biểu đồ|sơ đồ|đồ thị|bảng|chart|figure|diagram|graph|table/i;
 
@@ -102,11 +103,15 @@ async function pageTextsOf(pdf: PdfDocument): Promise<string[]> {
 
 /**
  * Trang có hình riêng của nó. Bộ slide thì không trang nào được tính: hình ở đó là
- * ảnh nền của template, xem `BACKGROUND_SHARE`.
+ * ảnh nền của template, xem `BACKGROUND_SHARE`. Hình gồm cả ảnh lẫn biểu đồ vẽ bằng
+ * nét (`pdf-drawings.ts`).
  */
 async function findFigurePages(pdf: PdfDocument): Promise<{ figurePages: number[]; hasBackground: boolean }> {
   const { pages } = await inspectPages(pdf);
-  const covered = pages.flatMap((page, index) => (page.imageCoverage >= FIGURE_COVERAGE ? [index + 1] : []));
+  const drawn = new Set(await findDrawingPages(pdf));
+  const covered = pages.flatMap((page, index) =>
+    page.imageCoverage >= FIGURE_COVERAGE || drawn.has(index + 1) ? [index + 1] : []
+  );
   const hasBackground =
     pages.length >= MIN_PAGES_FOR_BACKGROUND && covered.length >= pages.length * BACKGROUND_SHARE;
   return { figurePages: hasBackground ? [] : covered, hasBackground };
@@ -114,8 +119,7 @@ async function findFigurePages(pdf: PdfDocument): Promise<{ figurePages: number[
 
 /**
  * Tệp có hình, kể cả hình không chắc: bộ slide phủ ảnh nền thì không tách được hình
- * thật ra, nên tính là có. Biểu đồ vẽ bằng đường kẻ thì KHÔNG thấy được. Đọc hỏng
- * cũng tính là có, để tệp được gửi nguyên.
+ * thật ra, nên tính là có. Đọc hỏng cũng tính là có, để tệp được gửi nguyên.
  */
 export async function pdfHasFigures(data: Buffer): Promise<boolean> {
   try {
