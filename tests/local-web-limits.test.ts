@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeTestDb, ensureTestSchema, resetTables, testDb } from "./helpers/db";
 import { tokenUsage, usageCounters } from "@/db/schema";
-import { novaUsage, remainingPercent } from "@/lib/nova-quota";
+import { novaAppUsage, novaUsage, remainingPercent } from "@/lib/nova-quota";
 import { checkAndConsume, consumeEmbedding, consumeLocalTurn, consumeSearchRewrite, consumeWebSearch } from "@/lib/rate-limit";
 
 /** Trần của GPU tự thuê và của credit Tavily — hai thứ không nằm trong hạn mức Google. */
 
 const USER_A = "11111111-1111-1111-1111-111111111111";
 const USER_B = "22222222-2222-2222-2222-222222222222";
+const USER_C = "33333333-3333-3333-3333-333333333333";
 const NOW = new Date("2026-12-16T05:00:10Z");
 /** Một lượt Nova đã chạy xong. Mặc định tốn đúng 100: đọc 80, viết 2 (tính gấp 10). */
 const ran = (row: Partial<typeof tokenUsage.$inferInsert> = {}) =>
@@ -101,6 +102,63 @@ describe("consumeLocalTurn", () => {
       Array.from({ length: 12 }, () => consumeLocalTurn(USER_A, "local", false, NOW))
     );
     expect(results.filter((r) => r.allowed)).toHaveLength(2);
+  });
+});
+
+describe("mức Nova chung của cả app", () => {
+  beforeEach(() => {
+    vi.stubEnv("RATE_LIMIT_NOVA_APP_DAILY_TOKENS", "1500");
+  });
+
+  it("nhiều người cộng lại chạm mức thì chặn cả người chưa dùng gì, và mời sang Gemini", async () => {
+    await ran({ inputTokens: 900, outputTokens: 0 });
+    await ran({ userId: USER_B, inputTokens: 599, outputTokens: 0 });
+    expect((await consumeLocalTurn(USER_C, "local", false, NOW)).allowed).toBe(true);
+
+    await ran({ userId: USER_B, inputTokens: 1, outputTokens: 0 });
+    expect(await consumeLocalTurn(USER_C, "local-code", false, NOW)).toMatchObject({
+      allowed: false,
+      blocked: { fast: null, smart: null, local: "app-daily" },
+    });
+  });
+
+  it("hết mức của mình thì nói về mức của mình, kể cả khi cả app cũng hết", async () => {
+    await ran({ inputTokens: 1500, outputTokens: 0 });
+    expect(await consumeLocalTurn(USER_A, "local", false, NOW)).toMatchObject({ blocked: { local: "user-daily" } });
+  });
+
+  it("lượt bị chặn không ăn vào trần phút, và hôm sau lại mở", async () => {
+    await ran({ inputTokens: 1500, outputTokens: 0 });
+    await consumeLocalTurn(USER_B, "local", false, NOW);
+    expect(await testDb.select().from(usageCounters)).toHaveLength(0);
+    expect((await consumeLocalTurn(USER_B, "local", false, minutesLater(24 * 60))).allowed).toBe(true);
+  });
+
+  it("chủ app không bị chặn bởi mức chung, và cũng không ăn vào nó", async () => {
+    vi.stubEnv("RATE_LIMIT_OWNER_USER_ID", USER_A);
+    await ran({ inputTokens: 900, outputTokens: 0 });
+    expect((await novaAppUsage(NOW)).used).toBe(0);
+    await ran({ userId: USER_B, inputTokens: 1500, outputTokens: 0 });
+    expect((await consumeLocalTurn(USER_A, "local", false, NOW)).allowed).toBe(true);
+    expect((await consumeLocalTurn(USER_C, "local", false, NOW)).allowed).toBe(false);
+  });
+
+  // Xoá tài khoản thì `user_id` thành trống. Bỏ sót những hàng đó thì dùng hết mức,
+  // xoá tài khoản rồi tạo lại là cả app có lại mức mới.
+  it.each(["", USER_A])("tài khoản đã xoá vẫn tính vào mức chung (chủ app: '%s')", async (owner) => {
+    vi.stubEnv("RATE_LIMIT_OWNER_USER_ID", owner);
+    await ran({ userId: null, inputTokens: 1500, outputTokens: 0 });
+    expect((await novaAppUsage(NOW)).used).toBe(1500);
+    expect(await consumeLocalTurn(USER_B, "local", false, NOW)).toMatchObject({ blocked: { local: "app-daily" } });
+  });
+
+  it("dùng cùng công thức với mức mỗi người, và mặc định là 1.000.000", async () => {
+    vi.stubEnv("RATE_LIMIT_NOVA_APP_DAILY_TOKENS", "");
+    await ran({ inputTokens: 1000, cachedInputTokens: 900, outputTokens: 5 });
+    await ran({ kind: "title" });
+    await ran({ model: "gemini-3.5-flash-lite" });
+    await ran({ createdAt: new Date("2026-12-15T07:59:59Z") });
+    expect(await novaAppUsage(NOW)).toEqual({ used: 150, limit: 1_000_000 });
   });
 });
 

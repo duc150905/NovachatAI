@@ -1,8 +1,8 @@
-import { and, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { tokenUsage } from "@/db/schema";
 import { SELF_HOSTED_MODEL_IDS } from "./models";
-import { isOwner } from "./owner";
+import { isOwner, ownerId } from "./owner";
 import { envInt, quotaDayStart } from "./quota-day";
 
 /**
@@ -21,11 +21,17 @@ import { envInt, quotaDayStart } from "./quota-day";
 export const NOVA_OUTPUT_WEIGHT = 10;
 
 const DEFAULT_DAILY_TOKENS = 100_000;
+/**
+ * Cho cả app, bằng mười người dùng hết mức. Với tốc độ đo được ở trên thì tối đa
+ * khoảng 75 phút GPU chạy liên tục. Mức mỗi người không đủ giữ tiền thuê GPU, vì một
+ * người có thể lập nhiều tài khoản.
+ */
+const DEFAULT_APP_DAILY_TOKENS = 1_000_000;
 
 export type NovaUsage = { used: number; limit: number };
 
 /** Đặt tên chat, vector của tệp, và lượt đã chuyển sang Gemini đều không tính. */
-export async function novaUsage(userId: string, now: Date = new Date()): Promise<NovaUsage> {
+async function usedToday(now: Date, whose: SQL | undefined): Promise<number> {
   const { inputTokens, cachedInputTokens, outputTokens } = tokenUsage;
   const [row] = await db
     .select({
@@ -37,17 +43,35 @@ export async function novaUsage(userId: string, now: Date = new Date()): Promise
     .from(tokenUsage)
     .where(
       and(
-        eq(tokenUsage.userId, userId),
+        whose,
         eq(tokenUsage.kind, "answer"),
         inArray(tokenUsage.model, SELF_HOSTED_MODEL_IDS),
         gte(tokenUsage.createdAt, quotaDayStart(now))
       )
     );
+  return row.used;
+}
 
+export async function novaUsage(userId: string, now: Date = new Date()): Promise<NovaUsage> {
   const limit = isOwner(userId)
     ? envInt("RATE_LIMIT_NOVA_OWNER_DAILY_TOKENS", DEFAULT_DAILY_TOKENS)
     : envInt("RATE_LIMIT_NOVA_USER_DAILY_TOKENS", DEFAULT_DAILY_TOKENS);
-  return { used: row.used, limit };
+  return { used: await usedToday(now, eq(tokenUsage.userId, userId)), limit };
+}
+
+/**
+ * Mọi người cộng lại, trừ chủ app: chủ app có mức riêng, như ở các quỹ Gemini.
+ *
+ * `is distinct from` chứ không phải `<>`: xoá tài khoản thì `user_id` thành NULL, và
+ * `<>` bỏ qua NULL. Khi đó dùng hết mức rồi xoá tài khoản là cả app có lại mức mới.
+ */
+export async function novaAppUsage(now: Date = new Date()): Promise<NovaUsage> {
+  const owner = ownerId();
+  const notOwner = owner ? sql`${tokenUsage.userId}::text is distinct from ${owner}` : undefined;
+  return {
+    used: await usedToday(now, notOwner),
+    limit: envInt("RATE_LIMIT_NOVA_APP_DAILY_TOKENS", DEFAULT_APP_DAILY_TOKENS),
+  };
 }
 
 /** Làm tròn LÊN: chỉ ghi 0% khi thật sự hết, nếu không người dùng thấy 0% mà vẫn chat được. */

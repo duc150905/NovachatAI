@@ -95,6 +95,9 @@ function whatHappened({ tier, blocked, gpuDown }: RateLimit): string {
   const pool = poolOf(tier);
   if (blocked[pool] === "user-minute") return `Bạn gửi cho ${nova} hơi nhanh.`;
   if (blocked[pool] === "app-hourly") return `Mức ${labelOf(pool)} đang quá tải trong giờ này.`;
+  if (pool === "local" && blocked.local === "app-daily") {
+    return `Hôm nay cả app đã dùng hết mức ${nova} (tính chung với ${MODEL_TIERS["local-code"].label}).`;
+  }
   if (blocked[pool] === "app-daily") return `Hôm nay mức ${labelOf(pool)} đã hết lượt chung của cả app.`;
 
   // Chỉ gộp những quỹ mà CHÍNH người này đã dùng hết.

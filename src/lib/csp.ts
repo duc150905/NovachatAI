@@ -6,7 +6,7 @@
  * ngẫu nhiên sinh mới cho từng lượt tải trang (`proxy.ts`), kẻ chèn không đoán được.
  *
  * Nonce chỉ gắn được vào trang dựng theo từng request. Một trang tĩnh (dựng sẵn lúc
- * build) thì mọi script của nó bị chặn, nên layout gốc gọi `connection()`.
+ * build) thì mọi script của nó bị chặn, nên layout gốc đọc header ở mỗi request.
  */
 
 export function buildCsp(

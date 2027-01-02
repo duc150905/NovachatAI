@@ -6,7 +6,7 @@ import type { LocalTier, QuotaTier } from "./models";
 import type { RateLimit, RateLimitReason } from "./rate-limit-notice";
 import { isOwner } from "./owner";
 import { envInt, nextQuotaReset, quotaDay } from "./quota-day";
-import { novaUsage } from "./nova-quota";
+import { novaAppUsage, novaUsage, type NovaUsage } from "./nova-quota";
 
 /**
  * Trần số lượt gọi model, để một người — hoặc một script — không vét sạch hạn
@@ -203,15 +203,22 @@ const localMinuteKey = (userId: string, now: Date) =>
   `u:${userId}:local:m:${now.toISOString().slice(0, 16)}`; // YYYY-MM-DDTHH:MM
 const localMinuteLimit = () => envInt("RATE_LIMIT_LOCAL_USER_MINUTE", DEFAULTS.localUserMinute);
 
-async function novaUsedUp(userId: string, now: Date): Promise<boolean> {
-  const { used, limit } = await novaUsage(userId, now);
-  return used >= limit;
+/** Hết token trong ngày thì vì mức nào. Mức của mình xét trước: nói "cả app hết" lúc đó là nói sai. */
+async function novaDayBlock(userId: string, now: Date): Promise<"user-daily" | "app-daily" | null> {
+  const isUsedUp = ({ used, limit }: NovaUsage) => used >= limit;
+  const [own, app] = await Promise.all([
+    novaUsage(userId, now),
+    isOwner(userId) ? null : novaAppUsage(now),
+  ]);
+  if (isUsedUp(own)) return "user-daily";
+  return app && isUsedUp(app) ? "app-daily" : null;
 }
 
 /** Quỹ Nova có nhận thêm một lượt không — chỉ đọc, KHÔNG trừ. */
 async function localBlock(userId: string, now: Date): Promise<RateLimitReason | null> {
   // Hạn mức ngày xét TRƯỚC: bảo người ta "chờ một phút" lúc đã hết ngày là nói sai.
-  if (await novaUsedUp(userId, now)) return "user-daily";
+  const dayBlock = await novaDayBlock(userId, now);
+  if (dayBlock) return dayBlock;
   const [row] = await db
     .select({ count: usageCounters.count })
     .from(usageCounters)
@@ -300,7 +307,7 @@ export async function consumeLocalTurn(
   now: Date = new Date()
 ): Promise<RateLimitDecision> {
   // Hạn mức ngày trước: lượt bị chặn vì hết token không được ăn vào trần phút.
-  if (!(await novaUsedUp(userId, now)) && (await tryConsume(localMinuteKey(userId, now), 1, localMinuteLimit()))) {
+  if (!(await novaDayBlock(userId, now)) && (await tryConsume(localMinuteKey(userId, now), 1, localMinuteLimit()))) {
     return { allowed: true, titleGranted: true };
   }
   return refused(userId, tier, willGenerateTitle, await readQuota(userId, now), now);
