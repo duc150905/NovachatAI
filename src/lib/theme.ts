@@ -36,14 +36,10 @@ export function readStoredTheme(): Theme {
 }
 
 /**
- * Đoạn script chạy CHẶN, nhúng vào `<head>` qua `next/script` với strategy
- * `beforeInteractive` (xem layout.tsx).
+ * Đoạn script chạy CHẶN, đứng đầu `<body>` (xem layout.tsx).
  *
  * Phải là script nội tuyến chứ không phải một effect của React: nó cần chạy
- * xong TRƯỚC khung hình đầu tiên, mà mọi effect đều chạy sau đó. `next/script`
- * nhận nội dung nội tuyến cùng với `beforeInteractive` — tài liệu chỉ nêu ví
- * dụ kèm `src`, nhưng đã thử trong trình duyệt: script nằm trong `<head>` và
- * class được gắn đúng cho cả hai lựa chọn sáng/tối.
+ * xong TRƯỚC khung hình đầu tiên, mà mọi effect đều chạy sau đó.
  *
  * Ghép chuỗi từ chính các hằng số ở trên chứ không viết tay lại "theme" hay
  * "dark": script này không import được gì (nó chạy trước cả bundle), nên đây là

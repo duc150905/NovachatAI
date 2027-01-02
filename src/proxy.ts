@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/session";
 import { logError } from "@/lib/error-log";
+import { buildCsp } from "@/lib/csp";
 
 /**
  * Chạy trước mọi request khớp `config.matcher` bên dưới, để kiểm và làm mới
@@ -48,7 +49,28 @@ const PROXY_LOG_INTERVAL_MS = 60_000;
 
 let lastLoggedAt = 0;
 
+/**
+ * Gắn CSP cho trang, rồi làm mới phiên.
+ *
+ * Cùng một chuỗi đi hai nơi: vào header của REQUEST để Next đọc ra nonce và gắn vào
+ * các thẻ script của nó, và vào header của RESPONSE để trình duyệt thi hành.
+ */
 export async function proxy(request: NextRequest) {
+  const csp = buildCsp(Buffer.from(crypto.randomUUID()).toString("base64"), {
+    isDev: process.env.NODE_ENV === "development",
+    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  });
+  request.headers.set("Content-Security-Policy", csp);
+
+  // Trang chia sẻ là công khai: không có phiên nào để kiểm, nên không bắt người xem
+  // chờ một vòng gọi Supabase.
+  const isPublicShare = request.nextUrl.pathname.startsWith("/share/");
+  const response = isPublicShare ? NextResponse.next({ request }) : await refreshSession(request);
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
+async function refreshSession(request: NextRequest): Promise<NextResponse> {
   try {
     return await updateSession(request);
   } catch (error) {
@@ -89,14 +111,11 @@ export const config = {
      *   vòng gọi mạng tới Supabase trước khi model được gọi, làm chậm rõ rệt
      *   thời gian bắt đầu trả lời. (`/auth/callback` không nằm dưới /api nên
      *   vẫn được proxy xử lý bình thường.)
-     * - share/* — trang công khai, người xem KHÔNG có phiên đăng nhập. Để
-     *   proxy chạy ở đây nghĩa là mỗi lượt xem phải chờ thêm một vòng gọi
-     *   Supabase để kiểm một phiên vốn không tồn tại.
      * - manifest.webmanifest, robots.txt, sitemap.xml — ba tệp do trình duyệt
-     *   và bot tải về, không bao giờ kèm phiên đăng nhập. Cùng lý do với
-     *   share/*: để proxy chạy ở đây thì mỗi lượt bot ghé qua lại tốn một
-     *   vòng gọi Supabase để kiểm một phiên không tồn tại.
+     *   và bot tải về, không bao giờ kèm phiên đăng nhập. Để proxy chạy ở đây
+     *   thì mỗi lượt bot ghé qua lại tốn một vòng gọi Supabase để kiểm một
+     *   phiên không tồn tại.
      */
-    "/((?!api/|share/|_next/static|_next/image|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/|_next/static|_next/image|favicon.ico|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

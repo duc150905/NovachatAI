@@ -6,7 +6,7 @@ import "./globals.css";
 // lại là một lần chèn style.
 import "katex/dist/katex.min.css";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from "@/lib/site";
-import Script from "next/script";
+import { headers } from "next/headers";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 import GlobalErrorReporter from "@/components/global-error-reporter";
 
@@ -44,11 +44,15 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Đọc header còn có một việc nữa: nó buộc mọi trang dựng theo từng request. Trang
+  // dựng sẵn lúc build không có nonce, nên CSP chặn hết script của nó. Xem `@/lib/csp`.
+  const nonce = (await headers()).get("content-security-policy")?.match(/'nonce-([^']+)'/)?.[1];
+
   return (
     <html
       lang="vi"
@@ -56,24 +60,17 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
-        {/* Gắn class giao diện TRƯỚC khung hình đầu tiên. Next đặt script
-            `beforeInteractive` vào <head>, nên nó chạy xong trước khi trình
-            duyệt dựng tới phần thân — không có khoảnh khắc nào trang được vẽ
-            bằng bảng màu sai. Làm việc này trong một effect thì luôn muộn: mọi
-            effect đều chạy sau khung hình đầu tiên.
+        {/* Gắn class giao diện TRƯỚC khung hình đầu tiên: trình duyệt chạy script này
+            xong mới dựng tiếp phần thân. Làm trong một effect thì luôn muộn, trang sẽ
+            nháy một lần bằng bảng màu sai.
 
-            Dùng <Script> của Next chứ không phải thẻ <script> trần. Thẻ trần
-            cũng chạy đúng, nhưng React 19 cảnh báo "Encountered a script tag
-            while rendering React component" ở mọi lần tải trang trong dev —
-            đúng về mặt kỹ thuật (React không chạy script khi render ở client)
-            nhưng vô hại ở đây, vì thứ cần chạy là HTML server gửi xuống. Đổi
-            sang <Script> vừa hết cảnh báo vừa được đưa lên <head>, tức còn
-            sớm hơn.
+            KHÔNG dùng <Script> của Next: nó không cho đặt `suppressHydrationWarning`.
+            Trình duyệt giấu `nonce` khỏi DOM, nên thiếu thuộc tính đó thì React cảnh báo
+            lệch HTML ở mọi lần tải trang lúc dev.
 
-            `suppressHydrationWarning` trên <html> ở trên là BẮT BUỘC vì chỗ
-            này: script sửa class của <html> trước khi React kịp hydrate, nên
-            HTML server gửi xuống và DOM lúc hydrate cố tình khác nhau. */}
-        <Script id="theme-init" strategy="beforeInteractive" dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+            `suppressHydrationWarning` trên <html> cũng BẮT BUỘC: script sửa class của
+            <html> trước khi React kịp hydrate. */}
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         {/* Bắt lỗi ném ra ngoài mọi khối catch và promise bị từ chối không ai
             bắt. Chúng KHÔNG đi qua ranh giới lỗi của React — React chỉ bắt lỗi
             trong lúc render — nên nếu không có dòng này, một lỗi trong event
